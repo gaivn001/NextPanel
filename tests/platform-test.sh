@@ -559,6 +559,14 @@ has data/kangle/nodewww/webftp/framework/runtime.php 'Cache-Control: no-store' \
 # 字体与图片，每次访问都回源（首屏变慢）；面板自身 js/css 依赖 ?v= 换 URL，
 # 白名单一旦被整体移除，升级后的脚本同样会长期读缓存。
 CONFIG_XML=data/kangle/etc/config.xml
+_sensitive_chain="$(awk '/<!-- 面板敏感文件禁止 HTTP 下载/{f=1} f{print} f&&/<\/chain>/{exit}' "$ROOT/$CONFIG_XML")"
+if grep -Fq "<chain action='deny'>" <<<"$_sensitive_chain" \
+   && grep -Fq "<acl_listen_ports split='|'>3312</acl_listen_ports>" <<<"$_sensitive_chain" \
+   && grep -Fq "<acl_file_ext icase='1' split='|'>sql|xml|log|bak|old|orig|inc</acl_file_ext>" <<<"$_sensitive_chain"; then
+  ok "3312 禁止直接下载 SQL/XML/日志与备份配置"
+else
+  bad "3312 仍可未认证下载面板 SQL/XML/日志与备份配置"
+fi
 has "$CONFIG_XML" "mark_cache_control" && has "$CONFIG_XML" "max_age='31536000'" \
   && ok "引擎保留静态资源长期缓存" || bad "引擎静态资源长期缓存被移除"
 missing_ext=""

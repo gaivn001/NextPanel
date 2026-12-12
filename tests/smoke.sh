@@ -116,6 +116,23 @@ integration_check() {
   if curl -sS -m 5 -o /dev/null http://127.0.0.1:3311/; then ok "3311 引擎核心管理端口"; else bad "3311"; fi
   if curl -sS -m 5 -o /dev/null http://127.0.0.1:3312/; then ok "3312 NextPanel 后台"; else bad "3312"; fi
 
+  # 文档根内确有这些文件，必须靠请求链拒绝，不能用 404 掩盖部署缺失。
+  local sensitive_path sensitive_code public_code
+  for sensitive_path in admin/control/upgrade.sql admin/control/kangle.sql access.xml; do
+    sensitive_code="$(curl -sS -m 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:3312/${sensitive_path}" 2>/dev/null || true)"
+    if [[ "$sensitive_code" == 403 ]]; then
+      ok "3312 敏感文件拒绝下载: ${sensitive_path}"
+    else
+      bad "3312 敏感文件可下载: ${sensitive_path}（HTTP ${sensitive_code:-超时}）"
+    fi
+  done
+  public_code="$(curl -sS -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:3312/style/jquery.js 2>/dev/null || true)"
+  if [[ "$public_code" == 200 ]]; then
+    ok "3312 公共静态资源仍可访问"
+  else
+    bad "3312 敏感文件规则误伤公共 JS（HTTP ${public_code:-超时}）"
+  fi
+
   # 面板安全响应头与会话 Cookie：runtime.php 在输出前统一 header()，但只要有任何
   # 文件先吐出字节（BOM、多余空行、调试 echo），headers_sent() 变真，整组安全头
   # 会静默丢失而页面照常渲染——静态 grep 只能证明「代码里写了」，这里证明「真的发出来了」。

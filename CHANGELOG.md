@@ -56,6 +56,13 @@
   （面板大量内联 `<script>`，限死 script-src 会整站失效）；已核实面板所有表单
   同站提交、无 `<base>`/`<object>`/`<iframe>`，故不影响现有功能。`kangle-test`
   新增三条指令的静态断言，`smoke.sh` 容器实测同步校验响应头真实携带这三条。
+- 3312 面板文档根内的敏感静态文件不再允许匿名下载。`_webftp` 直接以
+  `nodewww/webftp` 为文档根，`admin/control/upgrade.sql`、`kangle.sql` 等文件
+  不经过 PHP 鉴权即可按路径请求，泄露 `skey/password/token` 等表结构；`access.xml`
+  与其他 XML、日志、备份配置也属于非公开资源。现于全局请求链增加仅匹配 3312 的
+  `sql|xml|log|bak|old|orig|inc` 拒绝规则，PHP 与引擎磁盘读取不受影响。
+  `platform-test` 新增配置门禁，`smoke.sh` 增加三个真实 URL 的 403 断言及公共 JS
+  200 对照，避免误伤正常静态资源。
 - 3311 引擎管理端口不再在口令兜底失败时携带公开默认凭据启动。旧入口在随机口令
   生成或 `config.xml` 注入失败时只打印警告，随后仍可能以仓库默认 `admin/kangle`
   对外提供管理服务。现于所有保留、生成和注入分支结束后统一回读最终管理口令：
