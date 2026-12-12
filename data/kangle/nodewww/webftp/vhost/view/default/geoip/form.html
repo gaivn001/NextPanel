@@ -137,7 +137,7 @@
 
   <script>
   // 地区树由 GeoAPI::regions() 内联（源：上游 style/geo-regions.json 全量转写）
-  var EP_GEO_TREE = {{if $regions_json}}{{$regions_json}}{{else}}{}{{/if}};
+  var EP_GEO_TREE = {{if $regions_json}}{{$regions_json|ep_js_source}}{{else}}{}{{/if}};
 
   // 封禁/放行两张卡各带一组三级下拉，用后缀 d/a 区分
   function geo_fill_country(sfx) {

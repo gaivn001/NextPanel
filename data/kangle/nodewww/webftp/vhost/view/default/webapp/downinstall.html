@@ -43,7 +43,7 @@ function epAppFetch(url, method) {
 }
 
 function ajaxInstall() {
-  epAppFetch('?c=webapp&a=ajaxInstall&appid={{$appid|escape:'url'}}&appname={{$appname|escape:'url'}}&appver={{$appver|escape:'url'}}&domain={{$domain|escape:'url'}}&dir={{$dir|escape:'url'}}&id={{$id}}', 'POST')
+  epAppFetch('?c=webapp&a=ajaxInstall&appid={{$appid|escape:'url'}}&appname={{$appname|escape:'url'}}&appver={{$appver|escape:'url'}}&domain={{$domain|escape:'url'}}&dir={{$dir|escape:'url'}}&id={{$id|ep_json_for_script}}', 'POST')
     .then(function (data) {
       if (!data) {
         epAppMsg('有问题,请联系管理员.');

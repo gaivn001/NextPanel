@@ -64,17 +64,17 @@ function changeTemplete(templete)
 {
   ep_load_templete('subtemplete', 'subtemplete',
     '?c=vhostproduct&a=ajaxListSubTemplete&node=localhost&templete=' + encodeURIComponent(templete),
-    '{{$vhost.subtemplete|escape}}', null);
+    '{{$vhost.subtemplete|escape:'javascript'}}', null);
 }
 function changeNode()
 {
   ep_load_templete('templete', 'templete',
     '?c=vhostproduct&a=ajaxListTemplete&node=localhost',
-    '{{$vhost.templete|escape}}', changeTemplete)
+    '{{$vhost.templete|escape:'javascript'}}', changeTemplete)
     .then(function (matched) {
       {{if $vhost.templete!=''}}
       if (matched === false) {
-        alert('Warning: The node have not templete : {{$vhost.templete|escape}}');
+        alert('Warning: The node have not templete : {{$vhost.templete|escape:'javascript'}}');
       }
       {{/if}}
       var host = ep_id('templete');

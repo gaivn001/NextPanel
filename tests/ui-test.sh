@@ -1679,6 +1679,72 @@ fi
 has admin/view/default/backup/remote.html '留空表示不修改' \
   && ok "远程备份凭据字段带留空不修改提示" || bad "远程备份凭据字段缺少留空不修改提示"
 
+# 2.25) inline <script> 内的输出转义：XSS 的脚本上下文闸
+#   2.23 只管 HTML 正文里的 {{$x}}，并且显式跳过 <script> 块——但脚本块里
+#   裸输出 {{$x}} 或 HTML 转义 |escape 仍然危险：HTML 实体在 <script> 里不会
+#   被解码，引号/</script> 一旦出现就能闭合字符串或脚本块，变成存储型 XSS。
+#   规则：内联 <script>（无 src=）里的 {{...}} 输出必须经 ep_json_for_script /
+#   ep_js_source / escape:'javascript' / escape:'url' 之一；纯算术与常量放行。
+#   唯一例外：该脚本块把数据写进 innerHTML / HTML 属性（出现 value= / content:
+#   / innerHTML 等汇点），此时 |escape（HTML 转义）才是正确选择，予以豁免。
+if command -v python3 >/dev/null 2>&1; then
+  if python3 - "$WEB" <<'PY'
+import re, sys, pathlib
+
+web = pathlib.Path(sys.argv[1])
+roots = [web / 'admin/view', web / 'vhost/view']
+
+expr_re = re.compile(r'\{\{([^{}]*)\}\}')
+script_re = re.compile(r'<script\b(?![^>]*\bsrc=)[^>]*>(.*?)</script>', re.S | re.I)
+skip_re = re.compile(r'^(if |elseif |/if|else\b|assign |foreach |/foreach|section |include |'
+                     r'literal|/literal|strip|capture|/capture|config_load|break|continue|'
+                     r'php|/php|for |/for|\*|function |/function|block |/block)')
+safe_mod = re.compile(r'\|(ep_json_for_script|ep_js_source)\b')
+safe_jsesc = re.compile(r"\|escape\s*:\s*['\"](javascript|url)['\"]")
+html_esc = re.compile(r"\|escape\b")
+arith = re.compile(r'^[\$A-Za-z0-9_.\[\]()\'"]+(\s*[+\-*/]\s*[\$A-Za-z0-9_.\[\]()\'"]+)+$')
+# HTML 汇点：块内出现这些模式说明数据最终写进 innerHTML / 属性，|escape 正确，豁免。
+sink_re = re.compile(r'innerHTML|outerHTML|insertAdjacentHTML|\.html\(|document\.write|value\s*=|content\s*:')
+
+bad = []
+for root in roots:
+    for path in root.rglob('*'):
+        if not path.is_file():
+            continue
+        text = path.read_text(errors='replace')
+        rel = path.relative_to(web)
+        for m in script_re.finditer(text):
+            body = m.group(1)
+            base = text[:m.start(1)].count('\n') + 1
+            block_has_sink = bool(sink_re.search(body))
+            for i, line in enumerate(body.splitlines(), base):
+                for em in expr_re.finditer(line):
+                    inner = em.group(1).strip()
+                    if skip_re.match(inner):
+                        continue
+                    if safe_mod.search(inner) or safe_jsesc.search(inner):
+                        continue
+                    if arith.match(inner) and not re.search(r"['\"]", inner.split('|')[0]):
+                        continue
+                    if not re.search(r'\$[A-Za-z_]', inner):
+                        continue
+                    if html_esc.search(inner) and block_has_sink:
+                        continue
+                    bad.append('%s:%d  %s' % (rel, i, inner[:100]))
+if bad:
+    print('inline <script> 内存在不安全输出（须用 ep_json_for_script / ep_js_source / escape:javascript / escape:url）:')
+    print('\n'.join(bad[:30]))
+sys.exit(1 if bad else 0)
+PY
+  then
+    ok "inline script 输出均经 JS 安全转义"
+  else
+    bad "inline script 存在裸输出或误用 HTML 转义（须改用 JS 安全修饰器）"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 python3，跳过脚本块输出转义扫描\n'
+fi
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

@@ -36,6 +36,18 @@
   保证「保存后复测」按钮仍可用。新增 `ui-test` 门禁扫描所有模板的 `value=` /
   `<textarea>` 不得出现密文变量，以及 `kangle-test` 门禁校验三个控制器存在
   preserve-on-empty 标记。
+- 封堵 inline `<script>` 块内的不安全输出（脚本上下文 XSS）。`ui-test` 既有的
+  模板转义门禁只扫 HTML 正文，并显式跳过 `<script>` 块——但脚本块里裸输出
+  `{{$x}}` 或 HTML 转义 `|escape` 仍然危险：HTML 实体在 `<script>` 里不会被解码，
+  数据里一旦出现引号或 `</script>` 就能闭合字符串或提前结束脚本块。本轮把 9 个
+  模板共 20 处内联输出全部改为 JS 安全修饰器：数值/值字面量用 `ep_json_for_script`
+  （HEX 编码 `<>&'"`，无法跳出脚本上下文），JS 源码片段（流量图的数组/对象字面量、
+  地区树 JSON）用 `ep_js_source`（重写 `</` → `<\/`），字符串用 `escape:'javascript'`
+  （Smarty 内建，同样重写 `</` 并转义引号/反斜杠/换行）。`kfinfo` 的提示消息与
+  `slave` 的服务器名仍保留 `|escape`，因为它们最终写进 `innerHTML` / HTML 属性，
+  HTML 转义在那里才是正确选择。新增 `ui-test` 门禁（2.25）扫描所有内联 `<script>`
+  块：输出必须经上述四种修饰器之一，纯算术/常量放行，含 HTML 汇点的块豁免 `|escape`，
+  防止后续再有人把 `{{$name}}` 裸拼进脚本。
 - 连接列表页的内联数据经新增的 `ep_js_source` 修饰器处理。Kangle 的
   `core.whm / get_connection` 返回的是一段 JS 数组字面量，元素是当前连接的
   源地址、请求 URI、Host 与 Referer——全部由任意访客控制。这段文本原本被原样

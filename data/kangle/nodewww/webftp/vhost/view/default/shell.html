@@ -36,7 +36,7 @@ function whm_result(code)
 	}
 }
 $(document).ready(function(){
-	var code={{$code}};
+	var code={{$code|ep_json_for_script}};
 	whm_result(code);
 });
 </script>

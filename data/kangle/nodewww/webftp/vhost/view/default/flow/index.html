@@ -10,13 +10,13 @@ function size_format(size){
   return size.toFixed(2)+units;
 }
 $(document).ready(function () {
-  $('#flow-total').text(size_format({{$flow_total}}));
-  $('#flow-cache').text(size_format({{$flow_cache_total}}));
-  $('#flow-rate').text('{{$cache_rate}}%');
+  $('#flow-total').text(size_format({{$flow_total|ep_json_for_script}}));
+  $('#flow-cache').text(size_format({{$flow_cache_total|ep_json_for_script}}));
+  $('#flow-rate').text('{{$cache_rate|escape:'javascript'}}%');
   new EpChart('#flow', {
-    title: '当{{$datename}}流量示意图（按量级自动换算单位）',
-    categories: [{{$cate}}],
-    series: [{ {{$flow}} },{ {{$flow_cache}} }],
+    title: '当{{$datename|escape:'javascript'}}流量示意图（按量级自动换算单位）',
+    categories: [{{$cate|ep_js_source}}],
+    series: [{ {{$flow|ep_js_source}} },{ {{$flow_cache|ep_js_source}} }],
     valueFormatter: function (v) { return size_format(v); }
   });
 });

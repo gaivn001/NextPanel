@@ -27,18 +27,18 @@ jQuery(document).ready(function() {
 		var dlog = art.dialog({id:'id232',time:3,content:msg,title:'提示',icon: 'warning',top:'53%'});
 	}
 });
-var webmit = '{{$user.web_quota}}';
+var webmit = '{{$user.web_quota|escape:'javascript'}}';
 if (webmit == '') {
 	webmit = 0;
 }
 if (webmit > 0) {
-	var web_used = '{{$quota.web_used}}';
+	var web_used = '{{$quota.web_used|escape:'javascript'}}';
 	if (web_used == '') {
 		web_used = 0;
 	}
 	var web_use_len = (web_used / webmit) * 100;
-	var dbmit = '{{$quota.db_limit}}';
-	var db_used = '{{$quota.db_used}}';
+	var dbmit = '{{$quota.db_limit|escape:'javascript'}}';
+	var db_used = '{{$quota.db_used|escape:'javascript'}}';
 	if (db_used == '') {
 		db_used = 0;
 	}

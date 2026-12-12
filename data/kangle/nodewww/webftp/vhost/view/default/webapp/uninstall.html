@@ -55,7 +55,7 @@ function checkUninstall() {
       back.className = 'btn btn-sm btn-secondary';
       back.textContent = '[点这里返回]';
       back.addEventListener('click', function () {
-        epPost('?c=webapp&a=uninstallComplete&id={{$app.id}}');
+        epPost('?c=webapp&a=uninstallComplete&id={{$app.id|ep_json_for_script}}');
       });
       box.appendChild(back);
     })
