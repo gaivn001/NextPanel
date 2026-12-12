@@ -3944,6 +3944,50 @@ grep -Fq 'function ep_api_nonce_db_consume' "$RT" \
   && ok "API 防重放判重写入共享业务库（多机部署同样生效）" \
   || bad "API 防重放仍只存在本机"
 
+# 文件回退必须在锁内检查并写入消费标记；判重设施不可用时只能失败关闭。
+# 直接提取并执行 runtime 中的真实函数，避免复制一份实现造成测试失真。
+_nonce_tmp="$(mktemp -d 2>/dev/null || true)"
+_nonce_rc=1
+_nonce_out=""
+if [ -n "$_nonce_tmp" ]; then
+  _nonce_out="$(php -r '
+    $src = file_get_contents($argv[1]);
+    foreach (array("ep_api_nonce_db_consume", "ep_api_nonce_consume") as $fn) {
+      $start = strpos($src, "function " . $fn . "(");
+      $open = $start === false ? false : strpos($src, "{", $start);
+      if ($open === false) exit(2);
+      $depth = 0; $end = -1; $len = strlen($src);
+      for ($i = $open; $i < $len; ++$i) {
+        if ($src[$i] === "{") ++$depth;
+        else if ($src[$i] === "}" && --$depth === 0) { $end = $i; break; }
+      }
+      if ($end < 0) exit(2);
+      eval(substr($src, $start, $end - $start + 1));
+    }
+    $GLOBALS["safe_dir"] = $argv[2];
+    $nonce = "nonce-" . bin2hex(random_bytes(6));
+    $first = ep_api_nonce_consume($nonce, 600);
+    $replay = ep_api_nonce_consume($nonce, 600);
+    $GLOBALS["safe_dir"] = "";
+    $unavailable = ep_api_nonce_consume($nonce . "-closed", 600);
+    printf("first=%s replay=%s unavailable=%s\n", var_export($first, true), var_export($replay, true), var_export($unavailable, true));
+    exit($first === false && $replay === true && $unavailable === true ? 0 : 1);
+  ' "$RT" "$_nonce_tmp" 2>&1)"
+  _nonce_rc=$?
+fi
+_nonce_fn="$(awk '/^function ep_api_nonce_consume\(/,/^function ep_request_host\(/' "$RT")"
+if [ "$_nonce_rc" -eq 0 ] \
+   && body_has "$_nonce_fn" '@fopen($file, '\''c+b'\'')' \
+   && body_has "$_nonce_fn" 'fstat($fp)' \
+   && body_has "$_nonce_fn" 'flock($fp, LOCK_EX)' \
+   && body_has "$_nonce_fn" 'fwrite($fp, $stamp)'; then
+  ok "API 文件防重放原子消费且基础设施失败时拒绝"
+else
+  bad "API 文件防重放仍可并发双通过或基础设施失败时放行"
+  printf '       nonce_probe_rc=%s %s\n' "$_nonce_rc" "$_nonce_out"
+fi
+[ -z "$_nonce_tmp" ] || rm -rf -- "$_nonce_tmp"
+
 # ── API 签名 v2：参数级 HMAC + 滚动升级兼容窗口 ──
 grep -Fq 'function ep_api_sig2_payload' "$RT" \
   && grep -Fq 'EPAPI2' "$RT" \

@@ -1664,29 +1664,66 @@ function ep_api_nonce_consume($nonce, $ttl = 600)
 
 	$base = isset($GLOBALS['safe_dir']) ? rtrim($GLOBALS['safe_dir'], '/\\') : '';
 
-	// 缓存目录不可用时无法持久化判重；不因此拒绝合法请求（可用性优先），
-	// 但时间戳窗口仍然生效，可把重放限制在 5 分钟以内。
+	// 无法持久化判重时若仍放行，同一签名请求可在时间窗内任意重放，必须失败关闭。
 	if ($base === '') {
-		return false;
+		return true;
 	}
 
 	$dir = $base . '/.ep-cache/api-nonce';
 
 	if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
-		return false;
+		return true;
 	}
 
 	@chmod($dir, 0700);
 
 	$file = $dir . '/' . hash('sha256', $nonce);
 	$now = time();
+	$existed = is_file($file);
+	$fp = @fopen($file, 'c+b');
 
-	if (is_file($file) && ($now - intval(@filemtime($file))) < $ttl) {
+	if (!$fp) {
 		return true;
 	}
 
-	@touch($file);
 	@chmod($file, 0600);
+
+	// is_file + touch 之间存在并发窗口：多个进程可同时判定首次并放行。
+	// 在独占锁内重新读取状态并写入时间戳，保证同一 nonce 只有一个消费者。
+	if (!@flock($fp, LOCK_EX)) {
+		fclose($fp);
+		return true;
+	}
+
+	$stat = fstat($fp);
+	$mtime = is_array($stat) && isset($stat['mtime']) ? intval($stat['mtime']) : 0;
+	$size = is_array($stat) && isset($stat['size']) ? intval($stat['size']) : 0;
+
+	if (($existed || $size > 0) && $mtime > 0 && ($now - $mtime) < $ttl) {
+		@flock($fp, LOCK_UN);
+		fclose($fp);
+		return true;
+	}
+
+	$stamp = (string) $now;
+	$ok = @ftruncate($fp, 0);
+
+	if ($ok) {
+		rewind($fp);
+		$written = @fwrite($fp, $stamp);
+		$ok = ($written === strlen($stamp));
+	}
+
+	if ($ok) {
+		$ok = @fflush($fp);
+	}
+
+	@flock($fp, LOCK_UN);
+	fclose($fp);
+
+	if (!$ok) {
+		return true;
+	}
 
 	// 低频清理，避免判重目录无限增长。
 	if (($now % 17) === 0) {
