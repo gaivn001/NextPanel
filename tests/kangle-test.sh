@@ -1082,6 +1082,25 @@ grep -Fq 'if [ -z "$KANGLE_ADMIN_PASSWORD" ]' "$ENTRY" \
   && ok "入口脚本覆盖变量缺失（老部署升级）场景" || bad "变量缺失时 3311 仍用配置内默认口令"
 grep -Fq 'umask 077' "$ENTRY" \
   && ok "持久化口令文件按 0600 创建" || bad "持久化口令文件权限未收敛"
+# 最终启动门禁必须拒绝公开默认/不可读口令，同时不妨碍已有自定义口令。
+_entry_guard_block="$(awk '/^# 启动前管理口令最终确认/{f=1} /^# 同步更新 NextPanel 节点配置文件/{f=0} f{print}' "$ENTRY")"
+_entry_guard_probe() {
+  local candidate="$1"
+  eval "$(awk '/^current_panel_admin_password\(\)/{f=0} /^panel_admin_password_is_weak\(\)/{f=1} f{print}' "$ENTRY")"
+  current_panel_admin_password() { printf '%s' "$candidate"; }
+  warn() { :; }
+  eval "$_entry_guard_block"
+}
+( _entry_guard_probe 'kangle' ) >/dev/null 2>&1
+_entry_weak_rc=$?
+( _entry_guard_probe 'custom-strong-password' ) >/dev/null 2>&1
+_entry_strong_rc=$?
+if [ "$_entry_weak_rc" -ne 0 ] && [ "$_entry_strong_rc" -eq 0 ] \
+   && body_has "$_entry_guard_block" 'exit 1'; then
+  ok "3311 最终口令为公开默认值时拒绝启动"
+else
+  bad "3311 随机口令或注入失败仍可能以公开默认口令启动"
+fi
 if grep -Fq 'KANGLE_ADMIN_PASSWORD=kangle' "$ROOT/.env.example"; then
   bad ".env.example 仍内置公开默认口令 kangle"
 else

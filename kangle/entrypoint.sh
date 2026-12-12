@@ -428,7 +428,7 @@ if [ -n "$KANGLE_ADMIN_PASSWORD" ]; then
         if [ "$_inj_ok" -eq 1 ]; then
             log "admin password injected"
         else
-            warn "admin password NOT injected（配置未匹配 admin/passwd 字段或写入失败），将继续用旧口令启动"
+            warn "admin password NOT injected（配置未匹配 admin/passwd 字段或写入失败）；公开默认口令将在最终检查中拒绝启动"
         fi
     fi
 fi
@@ -450,12 +450,19 @@ if [ -z "$KANGLE_ADMIN_PASSWORD" ]; then
             if [ "$_inj_ok" -eq 1 ]; then
                 warn ".env 未设置 KANGLE_ADMIN_PASSWORD：已生成随机口令并注入（存于 /vhs/kangle/etc/.panel_admin_pass，可用 docker exec nextpanel cat 查看）"
             else
-                warn ".env 未设置 KANGLE_ADMIN_PASSWORD：随机口令注入失败，3311 可能仍沿用配置内口令，请手动设置"
+                warn ".env 未设置 KANGLE_ADMIN_PASSWORD：随机口令注入失败，公开默认口令将在最终检查中拒绝启动"
             fi
         else
-            warn ".env 未设置 KANGLE_ADMIN_PASSWORD 且随机口令生成失败，3311 将沿用配置内口令，请立即手动设置"
+            warn ".env 未设置 KANGLE_ADMIN_PASSWORD 且随机口令生成失败，公开默认口令将在最终检查中拒绝启动"
         fi
     fi
+fi
+
+# 启动前管理口令最终确认：生成或注入失败时不得回落到公开默认口令。
+# 已存在自定义口令的部署不受影响；空值/无法读取同样拒绝，避免默认 admin/kangle 暴露 3311。
+if panel_admin_password_is_weak "$(current_panel_admin_password)"; then
+    warn "管理口令仍为公开默认值或无法读取，拒绝启动 3311"
+    exit 1
 fi
 
 # 同步更新 NextPanel 节点配置文件中的 MySQL root 密码
