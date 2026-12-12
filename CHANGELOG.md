@@ -56,6 +56,13 @@
   （面板大量内联 `<script>`，限死 script-src 会整站失效）；已核实面板所有表单
   同站提交、无 `<base>`/`<object>`/`<iframe>`，故不影响现有功能。`kangle-test`
   新增三条指令的静态断言，`smoke.sh` 容器实测同步校验响应头真实携带这三条。
+- DA 兼容 API 的登录、建站初始密码与改密不再接受 URL/GET 凭据。`da.php` 入口不限制
+  请求方法，API 的 CSRF 守卫按机器通道设计跳过；`CMD_LOGIN`、`CMD_API_ACCOUNT_USER`
+  与 `CMD_API_USER_PASSWD` 又都从 `$_REQUEST` 取参，使密码可经查询串进入访问日志、
+  浏览器历史或 Referer。现三个动作统一先执行 `require_post()`，并显式只从 `$_POST`
+  读取登录凭据、含初始 `passwd` 的建站参数和新密码；即使 POST URL 携带查询串也不会
+  回退读取。`kangle-test` 新增逐方法请求体来源门禁，旧关键参数断言同步到安全口径，
+  已验证旧代码失败、修复代码通过。
 - 在线编辑保存失败不再截断原文件。`webftp.editsave` 虽然已使用 `tempnam` + `rename`，
   但临时文件创建或真实目录校验失败时仍回退 `$target = $file` 并 `fopen($target, 'wb')`：
   目录不允许新建文件但原文件可写、磁盘满或写入中断时，旧内容会先被截断，所谓原子

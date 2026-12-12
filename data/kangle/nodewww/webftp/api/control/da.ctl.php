@@ -37,6 +37,7 @@ class DaControl extends Control
 
 	public function CMD_LOGIN()
 	{
+		$this->require_post();
 		ep_session_start();
 
 		/* 与面板用户端共用 IP 节流计数：同一账号在任意入口失败都会累计，
@@ -48,8 +49,9 @@ class DaControl extends Control
 			exit('登录错误：尝试过于频繁，请 ' . $guard_wait . ' 秒后再试');
 		}
 
-		$username = ep_request_str('username', '', null, false);
-		$password = ep_request_str('password', '', null, false);
+		// $_REQUEST 同时合并 URL 查询串；登录凭据只能来自 POST 正文。
+		$username = ep_request_str('username', '', $_POST, false);
+		$password = ep_request_str('password', '', $_POST, false);
 		$user = apicall('vhost', 'checkPassword', array(filterParam($username), filterParam($password)));
 
 		if (!$user) {
@@ -117,17 +119,19 @@ class DaControl extends Control
 
 	public function CMD_API_ACCOUNT_USER()
 	{
+		$this->require_post();
 		$this->checkAuth();
-		$arr = $_REQUEST;
-		$package = ep_request_str('package');
+		// 建站参数包含初始 passwd，不能把 URL 查询串合并进业务数据。
+		$arr = $_POST;
+		$package = ep_request_str('package', '', $_POST);
 
 		if ($package === '') {
-			$package = ep_request_str('quota');
+			$package = ep_request_str('quota', '', $_POST);
 		}
 
 		$arr['product_name'] = $package;
-		$arr['name'] = ep_request_str('username');
-		$arr['vhost_domains'] = ep_request_str('domain');
+		$arr['name'] = ep_request_str('username', '', $_POST);
+		$arr['vhost_domains'] = ep_request_str('domain', '', $_POST);
 
 		// 原实现忽略建站结果，外部计费/迁移系统会收到「创建成功」但站点实际不存在。
 		if (!apicall('vhost', 'addVhost', array($arr))) {
@@ -139,9 +143,11 @@ class DaControl extends Control
 
 	public function CMD_API_USER_PASSWD()
 	{
+		$this->require_post();
 		$this->checkAuth();
 
-		if (apicall('vhost', 'changePassword', array('localhost', ep_request_str('username'), ep_request_str('passwd', '', null, false)))) {
+		// 新密码只从 POST 正文读取，禁止经 URL 查询串进入访问日志。
+		if (apicall('vhost', 'changePassword', array('localhost', ep_request_str('username', '', $_POST), ep_request_str('passwd', '', $_POST, false)))) {
 			exit('error=0 Password Changed');
 		}
 

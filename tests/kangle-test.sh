@@ -840,12 +840,34 @@ for fn in CMD_API_MODIFY_USER CMD_API_MANAGE_RESELLER_PACKAGES CMD_ACCOUNT_RESEL
     bad "$fn 缺少 checkAuth"
   fi
 done
-if grep -Fq "ep_request_str('username', '', null, false)" "$ROOT/data/kangle/nodewww/webftp/api/control/da.ctl.php" \
-   && grep -Fq "ep_request_str('package')" "$ROOT/data/kangle/nodewww/webftp/api/control/da.ctl.php" \
+if grep -Fq "ep_request_str('username', '', \$_POST, false)" "$ROOT/data/kangle/nodewww/webftp/api/control/da.ctl.php" \
+   && grep -Fq "ep_request_str('package', '', \$_POST)" "$ROOT/data/kangle/nodewww/webftp/api/control/da.ctl.php" \
    && ! grep -Fq "intval(ep_request_str('package'))" "$ROOT/data/kangle/nodewww/webftp/api/control/da.ctl.php"; then
   ok "DA API 关键参数标量校验且不把产品名转整数"
 else
   bad "DA API 关键参数未做标量校验或产品名被 intval 截断"
+fi
+# $_REQUEST 同时合并 URL 查询串与 POST 正文。只加 require_post 仍不够：
+# POST 请求缺少同名字段时会继续读 URL 中的密码，必须显式限定 $_POST。
+_da_ctl="$ROOT/data/kangle/nodewww/webftp/api/control/da.ctl.php"
+_da_login="$(awk '/public function CMD_LOGIN\(\)/,/public function CMD_API_MANAGE_USER_PACKAGES\(\)/' "$_da_ctl")"
+_da_account="$(awk '/public function CMD_API_ACCOUNT_USER\(\)/,/public function CMD_API_USER_PASSWD\(\)/' "$_da_ctl")"
+_da_passwd="$(awk '/public function CMD_API_USER_PASSWD\(\)/,/public function CMD_API_SELECT_USERS\(\)/' "$_da_ctl")"
+if body_has "$_da_login" '$this->require_post();' \
+   && body_has "$_da_login" "ep_request_str('username', '', \$_POST, false)" \
+   && body_has "$_da_login" "ep_request_str('password', '', \$_POST, false)" \
+   && body_has "$_da_account" '$this->require_post();' \
+   && body_has "$_da_account" '$arr = $_POST;' \
+   && body_has "$_da_account" "ep_request_str('package', '', \$_POST)" \
+   && body_has "$_da_account" "ep_request_str('quota', '', \$_POST)" \
+   && body_has "$_da_account" "ep_request_str('username', '', \$_POST)" \
+   && body_has "$_da_account" "ep_request_str('domain', '', \$_POST)" \
+   && body_has "$_da_passwd" '$this->require_post();' \
+   && body_has "$_da_passwd" "ep_request_str('username', '', \$_POST)" \
+   && body_has "$_da_passwd" "ep_request_str('passwd', '', \$_POST, false)"; then
+  ok "DA 登录、建站和改密凭据仅接受 POST 请求体"
+else
+  bad "DA 登录、建站或改密仍可从 URL/GET 读取凭据"
 fi
 for f in api/index.php; do
   if grep -Fq 'hash_equals(md5($urls), $s)' "$ROOT/data/kangle/nodewww/webftp/$f" \
