@@ -1101,6 +1101,19 @@ fi
 has admin/view/default/scripts/server.js "class='ep-form'" \
   && grep -q '^\.epdlg \.form-group' "$WEB/style/ep-theme.css" \
   && ok "服务器弹层表单已纳入主题样式" || bad "服务器弹层表单无样式"
+# checkSlave 的 msg 来自辅助 DNS 节点的 XML error。节点文本即使经 JSON 传输，
+# 拼进 title 属性再 .html() 仍可闭合属性并插入元素；必须用 DOM 属性/文本 API。
+_dns_status_tpl="$WEB/admin/view/default/servers/pagelist.html"
+if grep -Fq "var badge = \$('<span>')" "$_dns_status_tpl" \
+    && grep -Fq ".attr('title', String(msg['msg']))" "$_dns_status_tpl" \
+    && grep -Fq ".text('状态')" "$_dns_status_tpl" \
+    && grep -Fq '.empty().append(badge)' "$_dns_status_tpl" \
+    && ! grep -Fq '.html(img)' "$_dns_status_tpl" \
+    && ! grep -Fq 'img +=' "$_dns_status_tpl"; then
+  ok "辅助 DNS 状态错误经 DOM 文本/属性 API 渲染"
+else
+  bad "辅助 DNS 状态错误仍拼 HTML（恶意节点可触发 DOM XSS）"
+fi
 has vhost/view/default/js/connection.js 'class="ep-table"' \
   && ok "连接信息表格使用统一表格样式" || bad "连接信息表格仍是旧 table 样式"
 has vhost/view/default/shell.html 'ep-status-info' \

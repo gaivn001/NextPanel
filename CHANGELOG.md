@@ -56,6 +56,14 @@
   （面板大量内联 `<script>`，限死 script-src 会整站失效）；已核实面板所有表单
   同站提交、无 `<base>`/`<object>`/`<iframe>`，故不影响现有功能。`kangle-test`
   新增三条指令的静态断言，`smoke.sh` 容器实测同步校验响应头真实携带这三条。
+- 封堵辅助 DNS 状态检查的跨节点 DOM XSS。`WhmClient` 会解析辅助节点返回的 XML，
+  `slave.checkSlave` 将其中 `error` 文本原样放进 JSON；服务器列表页的 `check_slave`
+  此前把该文本拼进 `title="..."`，再交给 jQuery `.html()` 解析。恶意或被控辅节点可
+  返回带引号和标签的错误文本，在管理员查看服务器列表时于面板原点注入 HTML/脚本。
+  现改为先创建 `<span>` 节点，用 `addClass()` / `text()` 设置状态、用 `attr()` 设置
+  完整错误提示，最后 `empty().append()` 挂载；节点文本不再进入 HTML 解析器，状态颜色
+  与提示行为保持不变。`ui-test` 新增该数据链的安全 DOM 渲染门禁，禁止 `img +=` 与
+  `.html(img)` 回流，并已分别对旧代码验证失败、修复代码验证通过。
 - 封堵辅助服务器动态编辑与节点 JSON 列表的第二条 `skey` 泄露链。域名服务器页
   原先把 `{{$row.slaves[$i].skey}}` 写进修改按钮的 `data-ep-arg3`，`server.js`
   再把它回填到安全码输入框；`slaveGetAll` 与 `manynode.getNode` 也把 DAO 整行
