@@ -136,6 +136,13 @@ class BackupremoteControl extends Control
 
 		$s3_timeout = $this->cleanTimeout('s3_timeout');
 
+		// 表单留空表示不修改：机密字段沿用库里已保存的值，避免偶发保存清空凭据。
+		// 必须在 validateType() 之前回填，否则编辑已有 sftp/s3 配置时留空会触发必填校验失败。
+		$sftp_passwd = $this->preserveSecret($sftp_passwd, 'sftp_passwd');
+		$webdav_passwd = $this->preserveSecret($webdav_passwd, 'webdav_passwd');
+		$s3_access_key = $this->preserveSecret($s3_access_key, 's3_access_key');
+		$s3_secret_key = $this->preserveSecret($s3_secret_key, 's3_secret_key');
+
 		// ---- 按类型做必填校验（仅当备份会用到远程时才强制，本地保存允许留空） ----
 		// trim() 参数加 is_scalar 守卫：PHP 8 下 $_* 可能为数组，trim(array) 抛 TypeError，未定义或数组时降级为空串。
 		$save_place = ep_request_str('backup_save_place');
@@ -364,6 +371,25 @@ class BackupremoteControl extends Control
 		}
 
 		return '未知的远程存储类型';
+	}
+
+	/**
+	 * 机密字段留空时沿用库中已保存的值（表单不再回显口令，留空即不修改）
+	 * @param string $value 表单提交值
+	 * @param string $key   setting 表键名
+	 * @return string
+	 */
+	private function preserveSecret($value, $key)
+	{
+		if ($value === '') {
+			$saved = daocall('setting', 'get', array($key));
+
+			if ($saved !== null && $saved !== '') {
+				return $saved;
+			}
+		}
+
+		return $value;
 	}
 
 	/**

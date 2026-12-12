@@ -133,7 +133,7 @@ function testDnsdun()
             <label>mysql数据库:</label>
     <div class="controls">
               账号:<input name="db_user" id='db_user' value="{{if $node.db_user}}{{$node.db_user|escape}}{{/if}}" style="width:100px;">
-              密码:<input name="db_passwd" type="password" id='db_passwd' value="{{$node.db_passwd|escape}}" autoComplete='off' style="width:100px;">
+              密码:<input name="db_passwd" type="password" id='db_passwd' value="" autoComplete='off' placeholder="{{if $node.db_passwd}}已保存（留空表示不修改）{{else}}请输入密码{{/if}}" style="width:100px;">
               端口:<input name="db_port" id='db_port' value="{{$node.db_port|escape}}" style="width:60px;">
               主机:<input name="db_host" id='db_host' value="{{$node.db_host|escape}}" style="width:120px;">
               <label class="ep-checkbox-label"><input name="del_test_database" type='checkbox' value=1 {{if !$node.db_user&&!$node.db_passwd}}checked{{/if}}>删除test数据库</label>

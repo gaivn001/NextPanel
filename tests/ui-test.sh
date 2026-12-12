@@ -1611,6 +1611,74 @@ else
   ok "PHP / MySQL / phpMyAdmin 保持通用命名"
 fi
 
+# 2.24) 设置表单不得回显存储的凭据明文
+#   口令 / API Key / Secret 等机密字段写进 value= 或 textarea 后，任何能看到
+#   页面源码的人（截图、 shoulder surfing、浏览器扩展、查看源代码）都能直接读到
+#   明文。统一改为 value="" + 占位提示「已保存（留空表示不修改）」，留空提交时
+#   由控制器 preserve-on-empty 沿用库中旧值，避免偶发保存清空凭据。
+#   只扫描 value="..." 与 <textarea> 正文内的变量，占位提示里的 {{if $x}} 不计。
+if command -v python3 >/dev/null 2>&1; then
+  if python3 - "$WEB" <<'PY'
+import re, sys, pathlib
+
+web = pathlib.Path(sys.argv[1])
+roots = [web / 'admin/view', web / 'vhost/view']
+secret_re = re.compile(r'(passwd|password|pass|secret|api[_-]?key|apikey|'
+                       r'access[_-]?key|private|credential|token)', re.I)
+exclude_re = re.compile(r'(csrf|_token|login_.*_ph|secret_sign|secret_pass|'
+                        r'secret_token)', re.I)
+var_re = re.compile(r'\$([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*)')
+expr_re = re.compile(r'\{\{(.*?)\}\}', re.S)
+# 控制语句（{{if ...}}/{{elseif ...}} 等）里的变量只用于条件判断，不是输出；
+# 只检查真正输出位置的变量，避免把 $e.password 这类「是否为口令」的布尔标记误报。
+skip_re = re.compile(r'^\s*(if|elseif|/if|else\b|unless|/unless|foreach|/foreach|'
+                     r'foreachelse|section|/section|include|assign|literal|/literal|'
+                     r'strip|capture|/capture|config_load|break|continue|for|/for|'
+                     r'php|/php|switch|/switch|case|default|while|/while|\*)\b', re.I)
+value_re = re.compile(r'''value\s*=\s*(["'])(.*?)\1''', re.I)
+ta_re = re.compile(r'<textarea\b[^>]*>(.*?)</textarea>', re.I | re.S)
+
+def output_hits(content):
+    hits = []
+    for em in expr_re.finditer(content):
+        if skip_re.match(em.group(1)):
+            continue
+        for vm in var_re.finditer(em.group(1)):
+            var = vm.group(1)
+            if secret_re.search(var) and not exclude_re.search(var):
+                hits.append(var)
+    return hits
+
+bad = []
+for root in roots:
+    for path in root.rglob('*.html'):
+        text = path.read_text(errors='replace')
+        rel = str(path.relative_to(web))
+        for m in value_re.finditer(text):
+            for var in output_hits(m.group(2)):
+                ln = text.count('\n', 0, m.start()) + 1
+                bad.append('%s:%d $%s (in value=)' % (rel, ln, var))
+        for m in ta_re.finditer(text):
+            for var in output_hits(m.group(1)):
+                ln = text.count('\n', 0, m.start()) + 1
+                bad.append('%s:%d $%s (in textarea)' % (rel, ln, var))
+if bad:
+    print('模板仍回显凭据明文到 value=/textarea:')
+    print('\n'.join(bad[:20]))
+sys.exit(1 if bad else 0)
+PY
+  then
+    ok "设置表单不再回显存储的凭据明文"
+  else
+    bad "设置表单仍回显凭据明文（需改为 value=\"\" + 留空不修改）"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 python3，跳过凭据回显扫描\n'
+fi
+# 占位提示锁：至少一个已整改字段带「留空表示不修改」提示，防止回退到裸 value。
+has admin/view/default/backup/remote.html '留空表示不修改' \
+  && ok "远程备份凭据字段带留空不修改提示" || bad "远程备份凭据字段缺少留空不修改提示"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

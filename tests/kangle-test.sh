@@ -271,7 +271,7 @@ for pair in \
   'vhost/view/default/info/showErrorPage.html|value="{{$info.name|escape}}"' \
   'admin/view/default/manynode/addfrom.html|value="{{$node.host|escape}}"' \
   'admin/view/default/acmessl/view.html|{{$v.name|escape}}' \
-  'admin/view/default/backup/index.html|{{$setting.ftp_passwd|escape}}' \
+  'admin/view/default/backup/index.html|placeholder="{{if $setting.ftp_passwd}}已保存（留空表示不修改）' \
   'admin/view/default/health/list.html|{{$nd.name|escape}}'; do
   f="${pair%%|*}"; pat="${pair#*|}"
   grep -Fq "$pat" "$ROOT/data/kangle/nodewww/webftp/$f" \
@@ -5490,6 +5490,28 @@ if [[ -z "$php8_bad" ]]; then
 else
   bad "存在 PHP 8 已移除的函数调用"
   printf '%s\n' "$php8_bad" | head -5
+fi
+
+# 机密字段留空不修改（preserve-on-empty）：表单不再回显口令后，控制器必须在
+# 留空时沿用库中旧值，否则偶发保存会把凭据清空；backupremote 还必须在
+# validateType() 之前回填，否则编辑已有 sftp/s3 配置会误报必填。
+_preserve_web="$ROOT/data/kangle/nodewww/webftp/admin/control"
+preserve_ok=1
+grep -Fq 'function preserveSecret' "$_preserve_web/backupremote.ctl.php" \
+  && grep -Fq 'preserveSecret($sftp_passwd' "$_preserve_web/backupremote.ctl.php" \
+  && grep -Fq 'preserveSecret($webdav_passwd' "$_preserve_web/backupremote.ctl.php" \
+  && grep -Fq 'preserveSecret($s3_access_key' "$_preserve_web/backupremote.ctl.php" \
+  && grep -Fq 'preserveSecret($s3_secret_key' "$_preserve_web/backupremote.ctl.php" \
+  || preserve_ok=0
+grep -Fq "daocall('setting', 'get', array('ftp_passwd'))" "$_preserve_web/backup.ctl.php" \
+  && grep -Fq "daocall('setting', 'get', array('backup_passwd'))" "$_preserve_web/backup.ctl.php" \
+  || preserve_ok=0
+grep -Fq "node_cfg'][\$name]['db_passwd']" "$_preserve_web/nodes.ctl.php" \
+  || preserve_ok=0
+if [[ "$preserve_ok" -eq 1 ]]; then
+  ok "机密字段留空提交时控制器沿用旧值（preserve-on-empty）"
+else
+  bad "存在控制器缺少 preserve-on-empty（备份/远程备份/节点）"
 fi
 
 printf '\n----------------------------------------------\n'

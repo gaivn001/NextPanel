@@ -26,6 +26,16 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 设置表单不再回显存储的凭据明文。备份设置页（FTP 密码、加密密码）、远程备份页
+  （SFTP / WebDAV / S3 密码、S3 AccessKey / SecretKey、只读 FTP 密码）与节点编辑页
+  （MySQL 密码）共 8 处 `value=` 原先直接输出 `{{$setting.x|escape}}`，任何能查看
+  页面源码的人都能读到明文。现统一改为 `value=""` 加占位提示「已保存（留空表示不修改）」，
+  并在三个控制器里实现 preserve-on-empty：留空提交时沿用库中旧值，避免偶发保存清空凭据。
+  `backupremote` 的回填放在 `validateType()` 之前，否则编辑已有 sftp/s3 配置会误报必填；
+  `backup` 的测试连接与 `backupremote` 的 `testRemote` 在表单留空时回退用已保存值，
+  保证「保存后复测」按钮仍可用。新增 `ui-test` 门禁扫描所有模板的 `value=` /
+  `<textarea>` 不得出现密文变量，以及 `kangle-test` 门禁校验三个控制器存在
+  preserve-on-empty 标记。
 - 连接列表页的内联数据经新增的 `ep_js_source` 修饰器处理。Kangle 的
   `core.whm / get_connection` 返回的是一段 JS 数组字面量，元素是当前连接的
   源地址、请求 URI、Host 与 Referer——全部由任意访客控制。这段文本原本被原样

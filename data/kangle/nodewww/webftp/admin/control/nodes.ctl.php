@@ -317,6 +317,12 @@ class NodesControl extends Control
 		$db_host = ep_request_str('db_host');
 		$db_user = ep_request_str('db_user');
 		$db_passwd = ep_request_str('db_passwd', '', null, false);
+
+		// 表单留空表示不修改：编辑节点时沿用原库口令，避免偶发保存把口令置空导致 fixPriv 失败。
+		if ($db_passwd === '' && isset($GLOBALS['node_cfg'][$name]['db_passwd'])) {
+			$db_passwd = $GLOBALS['node_cfg'][$name]['db_passwd'];
+		}
+
 		$GLOBALS['node_cfg'][$name]['db_user'] = $db_user;
 		$GLOBALS['node_cfg'][$name]['dev'] = ep_request_str('dev');
 		$GLOBALS['node_cfg'][$name]['ep_port'] = ep_request_str('ep_port') ?: '3312';

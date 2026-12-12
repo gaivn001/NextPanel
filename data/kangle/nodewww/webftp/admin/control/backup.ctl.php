@@ -197,12 +197,24 @@ class BackupControl extends control
 			exit('目录中不能包含空格');
 		}
 
+		// 表单留空表示不修改：机密字段沿用库里已保存的值，避免偶发保存清空口令。
+		$ftp_passwd_val = ep_request_str('ftp_passwd');
+		if ($ftp_passwd_val === '') {
+			$saved = daocall('setting', 'get', array('ftp_passwd'));
+			$ftp_passwd_val = ($saved !== null && $saved !== '') ? $saved : '';
+		}
+		$backup_passwd_val = ep_request_str('backup_passwd');
+		if ($backup_passwd_val === '') {
+			$saved = daocall('setting', 'get', array('backup_passwd'));
+			$backup_passwd_val = ($saved !== null && $saved !== '') ? $saved : '';
+		}
+
 		$settings = array(
 			'backup' => ep_request_str('backup'),
 			'ftp_host' => $ftp_host,
 			'ftp_port' => ep_request_str('ftp_port'),
 			'ftp_user' => ep_request_str('ftp_user'),
-			'ftp_passwd' => ep_request_str('ftp_passwd'),
+			'ftp_passwd' => $ftp_passwd_val,
 			'backup_all_date' => intval(ep_request_str('backup_all_date')),
 			'backup_date' => intval(ep_request_str('backup_date')),
 			'volumn_size' => ep_request_str('volumn_size') ?: '200',
@@ -213,7 +225,7 @@ class BackupControl extends control
 			'backup_dir' => $backsavedir,
 			'ftp_dir' => $ftp_dir,
 			'backup_mysql' => intval(ep_request_str('backup_mysql')),
-			'backup_passwd' => ep_request_str('backup_passwd'),
+			'backup_passwd' => $backup_passwd_val,
 			'backup_save_day' => ep_request_str('backup_save_day'),
 			'backup_web' => intval(ep_request_str('backup_web')),
 		);
@@ -236,6 +248,20 @@ class BackupControl extends control
 		$host = ep_request_str('host');
 		$passwd = ep_request_str('passwd');
 		$port = ep_request_str('port');
+
+		// 编辑页不再回显口令：表单留空时回退用库里已保存的值，便于「保存后复测」。
+		if ($host === '') {
+			$saved = daocall('setting', 'get', array('ftp_host'));
+			$host = ($saved !== null && $saved !== '') ? $saved : '';
+		}
+		if ($user === '') {
+			$saved = daocall('setting', 'get', array('ftp_user'));
+			$user = ($saved !== null && $saved !== '') ? $saved : '';
+		}
+		if ($passwd === '') {
+			$saved = daocall('setting', 'get', array('ftp_passwd'));
+			$passwd = ($saved !== null && $saved !== '') ? $saved : '';
+		}
 
 		// 连接失败时 ftp_connect 返回 false，原实现继续把 false 传给 ftp_login，
 		// PHP 8 直接抛 TypeError（500），前端只能显示异常而不是「failed」。
