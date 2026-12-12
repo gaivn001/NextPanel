@@ -56,6 +56,13 @@
   （面板大量内联 `<script>`，限死 script-src 会整站失效）；已核实面板所有表单
   同站提交、无 `<base>`/`<object>`/`<iframe>`，故不影响现有功能。`kangle-test`
   新增三条指令的静态断言，`smoke.sh` 容器实测同步校验响应头真实携带这三条。
+- 在线编辑保存失败不再截断原文件。`webftp.editsave` 虽然已使用 `tempnam` + `rename`，
+  但临时文件创建或真实目录校验失败时仍回退 `$target = $file` 并 `fopen($target, 'wb')`：
+  目录不允许新建文件但原文件可写、磁盘满或写入中断时，旧内容会先被截断，所谓原子
+  保存实际存在直达原文件的旁路。现改为临时文件不可用即报错并清理，不再退回直写；
+  正常路径只打开 `$tmp`，完整写入与 `fclose` 校验、原权限继承和原子替换保持不变。
+  `kangle-test` 在既有 `tempnam`/`rename` 检查之外新增失败回退门禁，要求整个保存过程
+  不再出现 `$use_tmp` / `fopen($target)`，并已验证旧代码失败、修复代码通过。
 - 封堵辅助 DNS 状态检查的跨节点 DOM XSS。`WhmClient` 会解析辅助节点返回的 XML，
   `slave.checkSlave` 将其中 `error` 文本原样放进 JSON；服务器列表页的 `check_slave`
   此前把该文本拼进 `title="..."`，再交给 jQuery `.html()` 解析。恶意或被控辅节点可

@@ -754,6 +754,18 @@ if grep -Fq 'tempnam($dir' "$ROOT/data/kangle/nodewww/webftp/vhost/control/webft
 else
   bad "文件编辑仍直接截断原文件"
 fi
+# 只有 tempnam+rename 不够：旧代码在临时文件不可用时回退 target=file + fopen(wb)，
+# 仍会先截断原文件。必须失败关闭，且整个 editsave 不再有 use_tmp/目标文件直写分支。
+_edit_ctl="$ROOT/data/kangle/nodewww/webftp/vhost/control/webftp.ctl.php"
+if grep -Fq 'if ($tmp === false || $tmp_dir === false || $real_dir === false || $tmp_dir !== $real_dir) {' "$_edit_ctl" \
+   && grep -Fq '无法创建编辑临时文件' "$_edit_ctl" \
+   && grep -Fq '@fopen($tmp' "$_edit_ctl" \
+   && ! grep -Fq '$use_tmp' "$_edit_ctl" \
+   && ! grep -Fq '@fopen($target' "$_edit_ctl"; then
+  ok "在线编辑临时文件不可用时保留原文件"
+else
+  bad "在线编辑临时文件失败仍回退截断原文件"
+fi
 grep -Fq 'old_prefix = rtrim($oldfile' "$ROOT/data/kangle/nodewww/webftp/vhost/control/webftp.ctl.php" \
   && ok "文件复制按路径边界判断自身/子目录" \
   || bad "复制仍用裸前缀匹配，可能误跳过相邻目录"

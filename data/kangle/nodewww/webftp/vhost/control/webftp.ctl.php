@@ -168,20 +168,23 @@ class WebftpControl extends Control
 
 		/* 先写同目录临时文件再 rename：原实现直接 fopen('wb') 会先截断原文件，
 		 * 磁盘满/进程中断时旧内容已丢失且新内容不完整。临时文件必须落在同目录
-		 * （同一文件系统）才能原子替换；tempnam 失败时退回直接写，保持可用性。 */
+		 * （同一文件系统）才能原子替换；临时文件不可用必须失败，不能退回直写原文件。 */
 		$dir = dirname($file);
 		$tmp = @tempnam($dir, '.epedit');
 		$tmp_dir = $tmp !== false ? realpath(dirname($tmp)) : false;
 		$real_dir = realpath($dir);
-		$use_tmp = ($tmp !== false && $tmp_dir !== false && $real_dir !== false && $tmp_dir === $real_dir);
-		$target = $use_tmp ? $tmp : $file;
-		$fp = @fopen($target, 'wb');
 
-		if (!$fp) {
-			if ($use_tmp) {
+		if ($tmp === false || $tmp_dir === false || $real_dir === false || $tmp_dir !== $real_dir) {
+			if ($tmp !== false) {
 				@unlink($tmp);
 			}
+			exit('无法创建编辑临时文件');
+		}
 
+		$fp = @fopen($tmp, 'wb');
+
+		if (!$fp) {
+			@unlink($tmp);
 			exit('不能打开文件:' . $file);
 		}
 
@@ -191,22 +194,17 @@ class WebftpControl extends Control
 		$closed = fclose($fp);
 
 		if ($written !== strlen($content) || !$closed) {
-			if ($use_tmp) {
-				@unlink($tmp);
-			}
-
+			@unlink($tmp);
 			exit('编辑失败');
 		}
 
-		if ($use_tmp) {
-			// 保留原文件权限（站点用户可能手动设过 0640 等），replace 后不继承。
-			$mode = @fileperms($file);
-			@chmod($tmp, $mode !== false ? ($mode & 0777) : 0644);
+		// 保留原文件权限（站点用户可能手动设过 0640 等），replace 后不继承。
+		$mode = @fileperms($file);
+		@chmod($tmp, $mode !== false ? ($mode & 0777) : 0644);
 
-			if (!@rename($tmp, $file)) {
-				@unlink($tmp);
-				exit('编辑失败');
-			}
+		if (!@rename($tmp, $file)) {
+			@unlink($tmp);
+			exit('编辑失败');
 		}
 
 		exit('编辑成功');
