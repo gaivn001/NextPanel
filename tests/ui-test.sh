@@ -1745,6 +1745,60 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 python3，跳过脚本块输出转义扫描\n'
 fi
 
+# 2.26) 外链 target=_blank 必须带 rel=noopener/noreferrer（反向标签劫持 + Referer 泄露）
+#   面板多处用新窗口打开外链：phpMyAdmin、kangle 控制台、在线 FTP、域名列表里
+#   跳到用户站点。缺 rel=noopener 时，新页面拿到 window.opener，可把原面板标签
+#   重定向到钓鱼登录页（reverse tabnabbing）；多租户下用户站点可能就是恶意的。
+#   现代浏览器虽已默认 noopener，但旧浏览器 / 嵌入式 WebView 仍有风险，且
+#   noreferrer 还能阻止把面板内网地址经 Referer 送给外部站点。rel=noreferrer
+#   在现代浏览器隐含 noopener，故两种写法都放行。同站 POST 的 <form target=_blank>
+#   不属于外链，不在此列。JS 里 a.target='_blank' 的，整文件须出现 noopener。
+if command -v python3 >/dev/null 2>&1; then
+  if python3 - "$WEB" <<'PY'
+import re, sys, pathlib
+
+web = pathlib.Path(sys.argv[1])
+roots = [web / 'admin/view', web / 'vhost/view']
+
+a_tag = re.compile(r'<a\b[^>]*>', re.I | re.S)
+blank = re.compile(r'target\s*=\s*([\'"])_blank\1', re.I)
+rel_attr = re.compile(r'rel\s*=\s*([\'"])(.*?)\1', re.I | re.S)
+safe_rel = re.compile(r'noopener|noreferrer', re.I)
+js_blank = re.compile(r'\.target\s*=\s*([\'"])_blank\1', re.I)
+js_safe = re.compile(r'noopener|noreferrer', re.I)
+
+bad = []
+for root in roots:
+    for path in root.rglob('*'):
+        if not path.is_file():
+            continue
+        text = path.read_text(errors='replace')
+        rel = str(path.relative_to(web))
+        for m in a_tag.finditer(text):
+            tag = m.group(0)
+            if not blank.search(tag):
+                continue
+            rm = rel_attr.search(tag)
+            if rm and safe_rel.search(rm.group(2)):
+                continue
+            ln = text.count('\n', 0, m.start()) + 1
+            bad.append('%s:%d  <a> target=_blank 缺 rel=noopener/noreferrer' % (rel, ln))
+        if js_blank.search(text) and not js_safe.search(text):
+            bad.append('%s  JS target=_blank 未配 rel=noopener' % rel)
+if bad:
+    print('外链 target=_blank 缺 rel=noopener/noreferrer（反向标签劫持/Referer 泄露）:')
+    print('\n'.join(bad[:30]))
+sys.exit(1 if bad else 0)
+PY
+  then
+    ok "外链 target=_blank 均带 noopener/noreferrer"
+  else
+    bad "外链 target=_blank 缺 rel=noopener（反向标签劫持风险）"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 python3，跳过外链 rel 扫描\n'
+fi
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

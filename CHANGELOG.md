@@ -48,6 +48,17 @@
   HTML 转义在那里才是正确选择。新增 `ui-test` 门禁（2.25）扫描所有内联 `<script>`
   块：输出必须经上述四种修饰器之一，纯算术/常量放行，含 HTML 汇点的块豁免 `|escape`，
   防止后续再有人把 `{{$name}}` 裸拼进脚本。
+- 外链 `target="_blank"` 统一补 `rel="noopener noreferrer"`，封堵反向标签劫持
+  （reverse tabnabbing）与 Referer 泄露。后台顶栏的 MySQL/phpMyAdmin 入口、
+  主页的 kangle 控制台按钮、站点端的在线 FTP、`kfinfo` 的 phpMyAdmin 卡片、
+  域名列表里跳到用户站点的链接共 5 处 `<a>` 原先没有任何 `rel`。新窗口页面
+  可通过 `window.opener` 把原面板标签重定向到钓鱼登录页——多租户面板里用户
+  站点本身就可能是恶意的；同时 `noreferrer` 阻止把面板内网地址经 Referer
+  送给外部站点。已有的 `rel='noreferrer'`（现代浏览器隐含 noopener）与 JS 里
+  `a.rel='noopener'` 的写法保持合规；同站 POST 的 `<form target=_blank>` 非外链，
+  不在处理范围。新增 `ui-test` 门禁（2.26）扫描所有 `<a target=_blank>`，要求
+  同标签带 `rel=noopener` 或 `noreferrer`，并检查内联脚本里动态 `a.target`
+  是否配了 `rel`，防止回退。
 - 连接列表页的内联数据经新增的 `ep_js_source` 修饰器处理。Kangle 的
   `core.whm / get_connection` 返回的是一段 JS 数组字面量，元素是当前连接的
   源地址、请求 URI、Host 与 Referer——全部由任意访客控制。这段文本原本被原样

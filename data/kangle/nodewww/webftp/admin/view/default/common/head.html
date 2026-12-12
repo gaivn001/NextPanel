@@ -211,7 +211,7 @@ document.addEventListener('DOMContentLoaded', function(){
         <li><a href="?c=index&amp;a=main" class="{{if $smarty.get.c|default:'index'=='index'}}active{{/if}}"><i data-lucide="monitor"></i>{{$lang.nav_server_info|default:'Server Info'}}</a></li>
         <li><a href="?c=nodes&amp;a=editForm&amp;name=localhost" class="{{if $smarty.get.c=='nodes' && $smarty.get.a=='editForm'}}active{{/if}}"><i data-lucide="settings"></i>{{$lang.nav_server_settings|default:'Server Settings'}}</a></li>
         <li><a href="?c=nodes&amp;a=initForm&amp;name=localhost" class="{{if $smarty.get.c=='nodes' && $smarty.get.a=='initForm'}}active{{/if}}"><i data-lucide="refresh-cw"></i>{{$lang.nav_server_init|default:'Initialize Server'}}</a></li>
-        {{if $dbadmin_url}}<li><a href="{{$dbadmin_url}}" target="_blank"><i data-lucide="database"></i>{{$lang.nav_mysql|default:'MySQL'}}</a></li>{{/if}}
+        {{if $dbadmin_url}}<li><a href="{{$dbadmin_url}}" target="_blank" rel="noopener noreferrer"><i data-lucide="database"></i>{{$lang.nav_mysql|default:'MySQL'}}</a></li>{{/if}}
         <li><a href="?c=nodes&amp;a=virtualhost" class="{{if $smarty.get.c=='nodes' && $smarty.get.a=='virtualhost'}}active{{/if}}"><i data-lucide="globe"></i>{{$lang.nav_vhost_settings|default:'Virtual Hosts'}}</a></li>
       </ul>
 
