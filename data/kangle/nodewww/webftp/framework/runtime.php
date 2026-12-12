@@ -3094,9 +3094,13 @@ register_shutdown_function('session_write_close');
 if (PHP_SAPI !== 'cli' && !headers_sent()) {
 	header('X-Content-Type-Options: nosniff');
 	header('X-Frame-Options: SAMEORIGIN');
-	/* CSP 只声明 frame-ancestors：拦截第三方页面通过 iframe 嵌套面板（点击劫持），
-	   不限制内联脚本/样式——面板大量使用 onclick 与内联 <script>，限死会整站失效。 */
-	header("Content-Security-Policy: frame-ancestors 'self'");
+	/* CSP 仍不限制内联脚本/样式——面板大量使用内联 <script>，限死会整站失效。
+	   在 frame-ancestors（防点击劫持）之外补三条「即便 HTML 被注入也兜底」的指令：
+	   - object-src 'none'：禁 <object>/<embed> 插件，注入的恶意插件不加载；
+	   - base-uri 'self'：注入的 <base href=外站> 失效，相对 URL 不被劫持；
+	   - form-action 'self'：注入的 <form action=外站> 无法把数据提交出本 origin。
+	   面板全部表单均为同站提交、无 <base>/<object>/<iframe>，故不影响现有功能。 */
+	header("Content-Security-Policy: frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'");
 	header('Referrer-Policy: same-origin');
 	header('Permissions-Policy: geolocation=(), microphone=(), camera=()');
 	header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');

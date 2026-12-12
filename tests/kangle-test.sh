@@ -3758,6 +3758,12 @@ grep -Fq "frame-ancestors 'self'" "$RT" \
   && grep -Fq "if (is_https())" "$RT" \
   && ok "CSP frame-ancestors 与 HTTPS-only HSTS 已下发" || bad "缺少点击劫持/HSTS 响应头"
 
+# ── CSP 纵深指令：即便 HTML 被注入也兜底阻断插件/base 劫持/外站表单 ──
+grep -Fq "object-src 'none'" "$RT" \
+  && grep -Fq "base-uri 'self'" "$RT" \
+  && grep -Fq "form-action 'self'" "$RT" \
+  && ok "CSP 已加 object-src/base-uri/form-action 纵深指令" || bad "CSP 缺少 object-src/base-uri/form-action 纵深指令"
+
 # ── 3313 端口注释与实际组件一致（phpMyAdmin 仍在 full 模式运行）────
 # 取证：config.xml 监听 3313、dbadmin/mysql 内置 PMA、admin 链接 :3313、
 # install.sh 在 full 模式提示、security.sh 对非 cdn 放行——故端口/提示/防火墙均正确，

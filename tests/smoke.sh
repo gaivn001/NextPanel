@@ -132,6 +132,9 @@ integration_check() {
     'X-Content-Type-Options:[[:space:]]*nosniff'
     'X-Frame-Options:[[:space:]]*SAMEORIGIN'
     "Content-Security-Policy:[[:space:]]*frame-ancestors 'self'"
+    "Content-Security-Policy:.*object-src 'none'"
+    "Content-Security-Policy:.*base-uri 'self'"
+    "Content-Security-Policy:.*form-action 'self'"
     'Referrer-Policy:[[:space:]]*same-origin'
     'Cache-Control:.*no-store'
   )
@@ -140,7 +143,7 @@ integration_check() {
     grep -Eqi "^${want}" <<<"$sec_hdr" || miss_hdr="${miss_hdr} [${want%%:*}]"
   done
   if [[ -z "$miss_hdr" ]]; then
-    ok "面板响应实际携带 nosniff/SAMEORIGIN/CSP-frame-ancestors/Referrer-Policy/no-store"
+    ok "面板响应实际携带 nosniff/SAMEORIGIN/CSP(frame-ancestors/object-src/base-uri/form-action)/Referrer-Policy/no-store"
   else
     bad "面板响应缺失安全头:${miss_hdr}（最终响应: ${sec_meta}；常见原因：有文件在 header() 前输出字节）"
     printf '%s\n' "$sec_hdr" | tail -20 | sed 's/^/    /'

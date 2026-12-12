@@ -48,6 +48,14 @@
   HTML 转义在那里才是正确选择。新增 `ui-test` 门禁（2.25）扫描所有内联 `<script>`
   块：输出必须经上述四种修饰器之一，纯算术/常量放行，含 HTML 汇点的块豁免 `|escape`，
   防止后续再有人把 `{{$name}}` 裸拼进脚本。
+- CSP 在 `frame-ancestors 'self'` 之外补三条纵深指令：`object-src 'none'`、
+  `base-uri 'self'`、`form-action 'self'`。原 CSP 只防点击劫持，一旦攻击者注入
+  HTML 仍缺少兜底。新增指令在「即便 HTML 被注入」时也能阻断：注入的
+  `<object>/<embed>` 插件不加载、`<base href=外站>` 失效使相对 URL 不被劫持、
+  `<form action=外站>` 无法把数据提交出本 origin。三条均不触碰内联脚本/样式
+  （面板大量内联 `<script>`，限死 script-src 会整站失效）；已核实面板所有表单
+  同站提交、无 `<base>`/`<object>`/`<iframe>`，故不影响现有功能。`kangle-test`
+  新增三条指令的静态断言，`smoke.sh` 容器实测同步校验响应头真实携带这三条。
 - 外链 `target="_blank"` 统一补 `rel="noopener noreferrer"`，封堵反向标签劫持
   （reverse tabnabbing）与 Referer 泄露。后台顶栏的 MySQL/phpMyAdmin 入口、
   主页的 kangle 控制台按钮、站点端的在线 FTP、`kfinfo` 的 phpMyAdmin 卡片、
