@@ -5532,6 +5532,31 @@ grep -Fq "if (\$migrate_skey === '')" "$_preserve_web/migrate.ctl.php" \
   && ok "迁移源服务器安全码留空时沿用会话旧值" \
   || bad "迁移安全码未实现留空沿用会话"
 
+# JSON 列表只返回调用方真正使用的标识字段；不能把 DAO 整行（含 skey）交给浏览器。
+_json_manynode="$_preserve_web/manynode.ctl.php"
+_json_slave="$_preserve_web/slave.ctl.php"
+if grep -Fq "\$ret['nodes'] = array_map(function (\$node) {" "$_json_manynode" \
+    && grep -Fq "return array('name' => \$node['name']);" "$_json_manynode" \
+    && grep -Fq "\$json['slaves'] = array_map(function (\$slave) {" "$_json_slave" \
+    && grep -Fq "return array('server' => \$slave['server'], 'slave' => \$slave['slave']);" "$_json_slave" \
+    && ! grep -Fq "\$ret['nodes'] = \$nodes;" "$_json_manynode" \
+    && ! grep -Fq "\$json['slaves'] = \$slaves;" "$_json_slave"; then
+  ok "节点/辅助服务器 JSON 列表按白名单剔除 skey"
+else
+  bad "节点/辅助服务器 JSON 列表仍返回 DAO 原始行（含 skey）"
+fi
+
+# 辅助服务器编辑不再取得旧 skey，后端必须在空值时沿用旧记录，未知记录不得写入空密钥。
+_json_slave_api="$ROOT/data/kangle/nodewww/webftp/framework/api/slave.api.php"
+if grep -Fq "if (\$arr['skey'] === '') {" "$_json_slave_api" \
+    && grep -Fq "isset(\$slave['skey'])" "$_json_slave_api" \
+    && grep -Fq "\$arr['skey'] = \$slave['skey'];" "$_json_slave_api" \
+    && grep -Fq "if (\$arr['server'] == '' || \$arr['slave'] == '' || \$arr['ns'] == '') {" "$_json_slave"; then
+  ok "辅助服务器编辑 skey 留空沿用旧值"
+else
+  bad "辅助服务器编辑缺少 skey 留空沿用或空密钥防护"
+fi
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

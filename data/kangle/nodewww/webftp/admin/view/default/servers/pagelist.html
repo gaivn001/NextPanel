@@ -82,7 +82,7 @@ function check_slave(server,slave) {
                     <td>
                       <div class="btn-group">
                         <button type="button" class="btn btn-sm btn-danger" data-ep-call="slave_del" data-ep-arg0="{{$row.slaves[$i].server|escape}}" data-ep-arg1="{{$row.slaves[$i].slave|escape}}"><i data-lucide="trash"></i> 删除</button>
-                        <button type="button" class="btn btn-sm" data-ep-call="ep_slave_update" data-ep-arg0="{{$row.slaves[$i].server|escape}}" data-ep-arg1="{{$row.slaves[$i].slave|escape}}" data-ep-arg2="{{$row.slaves[$i].ns|escape}}" data-ep-arg3="{{$row.slaves[$i].skey|escape}}"><i data-lucide="edit"></i> 修改</button>
+                        <button type="button" class="btn btn-sm" data-ep-call="ep_slave_update" data-ep-arg0="{{$row.slaves[$i].server|escape}}" data-ep-arg1="{{$row.slaves[$i].slave|escape}}" data-ep-arg2="{{$row.slaves[$i].ns|escape}}"><i data-lucide="edit"></i> 修改</button>
                       </div>
                     </td>
                     <td>{{$row.slaves[$i].slave|escape}}</td>

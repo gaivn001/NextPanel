@@ -220,14 +220,14 @@ function ep_slave_add(server)
 	$(".epdlg-content").append(msg);
 }
 var slaveupdate = 0;
-function ep_slave_update(server,slave,ns,skey)
+function ep_slave_update(server,slave,ns)
 {
 	var dlog = art.dialog({id:'id22',content:'', icon: 'face-smile',left:'50%',top:'20%'});
 	dlog.content('');
 	var msg = "<form name='slave' action='?' method='post' class='ep-form'>";
 		msg += "<div class='form-group'><label>服务器IP</label><div class='controls'><input name='slave' id='slave' value='" + slave + "'></div></div>";
 		msg += "<div class='form-group'><label>NS</label><div class='controls'><input id='ns' name='ns' value='" + ns + "'></div></div>";
-		msg += "<div class='form-group'><label>安全码</label><div class='controls'><input id='skey' name='skey' value='" + skey + "'></div></div>";
+		msg += "<div class='form-group'><label>安全码</label><div class='controls'><input id='skey' name='skey' type='password' value='' autocomplete='off' placeholder='已保存（留空表示不修改）'></div></div>";
 		msg += "<div class='ep-flex ep-gap-2 ep-mt-4'><button type='button' class='btn btn-primary' data-ep-call='slave_update' data-ep-arg0='" + server + "' data-ep-arg1='" + slave + "'>提交</button></div>";
 		msg += "</form>";
 	$(".epdlg-content").append(msg);
@@ -241,7 +241,7 @@ function slave_update(server,oldslave)
 	if (server == "" || oldslave == ""){
 		return alert('程序错误');
 	}
-	if (newslave == "" || ns == "" || skey == "") {
+	if (newslave == "" || ns == "") {
 		return alert("输入各项参数不能为空");
 	}
 	var data = 'server=' + server +'&slave=' + newslave + '&ns=' + ns + '&skey=' + skey + '&oldslave=' +oldslave;

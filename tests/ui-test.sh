@@ -1315,6 +1315,17 @@ hasf vhost/view/default/domain/add.html '{{$default_subdir|escape}}' \
 # 任何能查看页面源码的人都不应再读到节点通信安全码。
 hasf admin/view/default/nodes/addnode.html "name='skey' value=\"\"" \
   && ok "节点 skey 不再回显存储值（留空不修改）" || bad "节点 skey 仍回显存储的安全码"
+# 辅助服务器动态编辑走 data-ep-arg → JS → innerHTML，整条链都不得携带存储的 skey。
+# 留空只表示不修改，新增辅助服务器的 slave_add 仍保持必填。
+if hasf admin/view/default/scripts/server.js 'function ep_slave_update(server,slave,ns)' \
+    && hasf admin/view/default/scripts/server.js "<input id='skey' name='skey' type='password' value='' autocomplete='off'" \
+    && hasf admin/view/default/scripts/server.js 'if (newslave == "" || ns == "") {' \
+    && not_has admin/view/default/scripts/server.js "value='\" + skey + \"'" \
+    && ! grep -Fq 'data-ep-arg3="{{$row.slaves[$i].skey|escape}}"' "$WEB/admin/view/default/servers/pagelist.html"; then
+  ok "辅助服务器动态编辑不回显 skey 且允许留空"
+else
+  bad "辅助服务器动态编辑仍传递/回显 skey 或强制填写旧安全码"
+fi
 hasf admin/view/default/nodes/addnode.html '{{$setting.footer|escape}}' \
   && ok "节点页脚代码回显已转义" || bad "节点页脚代码回显仍原样输出"
 hasf admin/view/default/backup/remote.html '{{$setting.sftp_host|escape}}' \
@@ -1820,7 +1831,8 @@ skip_re = re.compile(r'^\s*(if|elseif|/if|else\b|unless|/unless|foreach|/foreach
                      r'foreachelse|section|/section|include|assign|literal|/literal|'
                      r'strip|capture|/capture|config_load|break|continue|for|/for|'
                      r'php|/php|switch|/switch|case|default|while|/while|\*)\b', re.I)
-var_re = re.compile(r'\$([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*)')
+# 同时识别点号与数组下标路径：$row.slaves[$i].skey 不能只截成 $row.slaves。
+var_re = re.compile(r'\$([A-Za-z_][A-Za-z0-9_]*(?:(?:\.[A-Za-z0-9_]+)|(?:\[[^\]]*\]))*)')
 secret_re = re.compile(r'(passwd|password|db_passwd|ftp_passwd|secret|api[_-]?key|apikey|'
                        r'access[_-]?key|secretkey|private[_-]?key|credential|token|(?<![a-zA-Z])skey)', re.I)
 exclude_re = re.compile(r'(csrf|_token|login_.*_ph|secret_sign|secret_pass|secret_token|_ph\b)', re.I)

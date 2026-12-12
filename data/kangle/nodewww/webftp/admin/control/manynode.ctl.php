@@ -46,7 +46,10 @@ class ManynodeControl extends control
 
 		$ret['status'] = $status;
 		$ret['count'] = $count;
-		$ret['nodes'] = $nodes;
+		/* 浏览器只用 name 触发逐节点状态检查；DAO 整行含 skey，不能交给前端。 */
+		$ret['nodes'] = array_map(function ($node) {
+			return array('name' => $node['name']);
+		}, $nodes);
 		echo json_encode($ret);
 	}
 

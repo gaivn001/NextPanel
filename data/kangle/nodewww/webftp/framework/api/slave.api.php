@@ -13,6 +13,14 @@ class SlaveAPI extends API
 			$slave = array();
 		}
 
+		/* 编辑表单不再回显 skey；留空沿用旧记录，记录不存在或旧值为空时拒绝写入。 */
+		if ($arr['skey'] === '') {
+			if (!isset($slave['skey']) || $slave['skey'] === '') {
+				return false;
+			}
+			$arr['skey'] = $slave['skey'];
+		}
+
 		if (!daocall('slaves', 'slaveUpdate', array($arr['server'], $oldslave, $arr))) {
 			trigger_error('更新数据库失败');
 			return false;

@@ -41,7 +41,10 @@ class SlaveControl extends Control
 		}
 
 		$json['count'] = count($slaves);
-		$json['slaves'] = $slaves;
+		/* 页面只按 server/slave 发起状态检查，响应不得携带 DAO 行里的 skey。 */
+		$json['slaves'] = array_map(function ($slave) {
+			return array('server' => $slave['server'], 'slave' => $slave['slave']);
+		}, $slaves);
 		exit(json_encode($json));
 	}
 
@@ -133,7 +136,8 @@ class SlaveControl extends Control
 			exit('参数错误');
 		}
 
-		if ($arr['server'] == '' || $arr['slave'] == '' || $arr['ns'] == '' || $arr['skey'] == '') {
+		/* 编辑时 skey 留空表示不修改，由 SlaveAPI 从旧记录回填并拒绝空密钥。 */
+		if ($arr['server'] == '' || $arr['slave'] == '' || $arr['ns'] == '') {
 			exit('参数错误');
 		}
 
