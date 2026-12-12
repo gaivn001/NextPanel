@@ -124,7 +124,7 @@
               <td>{{$row.name|escape}}</td>
               <td>{{if $row.region}}{{$row.region|escape}}{{else}}<span class="text-muted">未分组</span>{{/if}}</td>
               <td>{{$row.host|escape}}:{{$row.port|escape}}{{if $row.backup_host}}<div class="help-text">备用: {{$row.backup_host|escape}}</div>{{/if}}</td>
-              <td>{{$row.skey|escape}}</td>
+              <td>{{if $row.skey}}<span class="text-muted">••••••••</span>{{/if}}</td>
               <td>{{$row.mem|escape}}</td>
               <td>{{if $row.synctime}}{{date('Y-m-d H:i:s',$row.synctime)}}{{/if}}</td>
               <td>{{if $row.syncstatus==1}}<span class="badge badge-success">成功</span>{{elseif $row.syncstatus==0}}<span class="badge badge-warning">等待同步</span>{{else}}<span class="badge badge-danger">失败</span>{{/if}}</td>

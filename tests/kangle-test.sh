@@ -5520,6 +5520,18 @@ else
   bad "存在控制器缺少 preserve-on-empty（备份/远程备份/节点）"
 fi
 
+# ── 多节点/迁移安全码：留空不修改（preserve-on-empty）──
+# 模板已不再回显 skey，若后端不支持留空沿用，编辑时提交空值会把节点安全码
+# 清空导致无法连接；新增则必须强制填写，故新增必填下沉到后端。
+grep -Fq "\$skey = isset(\$old['skey'])" "$_preserve_web/manynode.ctl.php" \
+  && grep -Fq '新增节点必须填写节点安全码' "$_preserve_web/manynode.ctl.php" \
+  && ok "多节点编辑安全码留空沿用旧值、新增必填下沉后端" \
+  || bad "多节点安全码缺少留空不修改或新增必填校验"
+grep -Fq "if (\$migrate_skey === '')" "$_preserve_web/migrate.ctl.php" \
+  && grep -Fq "\$_SESSION['migrate_skey']" "$_preserve_web/migrate.ctl.php" \
+  && ok "迁移源服务器安全码留空时沿用会话旧值" \
+  || bad "迁移安全码未实现留空沿用会话"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

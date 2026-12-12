@@ -56,6 +56,17 @@
   （面板大量内联 `<script>`，限死 script-src 会整站失效）；已核实面板所有表单
   同站提交、无 `<base>`/`<object>`/`<iframe>`，故不影响现有功能。`kangle-test`
   新增三条指令的静态断言，`smoke.sh` 容器实测同步校验响应头真实携带这三条。
+- 封堵节点/辅助服务器/迁移的「安全码 skey」泄露。此前的凭据回显门禁只扫
+  `value=`/`<textarea>` 且词表不含 `skey`，导致五处安全码从盲区漏出：辅助服务器
+  列表与多节点列表的 `<td>{{$row.skey}}</td>` 直接显示明文，节点设置、多节点编辑、
+  数据迁移三个表单的 `value="{{$x.skey}}"` 回显存储的安全码。任何能查看页面源码的
+  人都能读到这些可控制节点的共享密钥。修复：两个列表改为固定掩码 `••••••••`
+  （不显示任何真实位）；三个表单改为 `value=""` 加「已保存（留空表示不修改）」
+  占位，其中 `manynode` 后端补 preserve-on-empty（编辑留空沿用旧值、新增必填下沉
+  后端）、`migrate` 后端改为留空时沿用 session 旧值，`nodes` 后端本已支持留空不修改。
+  `ui-test` 既有门禁词表补 `skey`（负向后顾防误伤），并新增 2.27 全输出位置凭据扫描
+  （正文/列表/属性均在列，跳过控制语句与 `$lang`），`kangle-test` 补多节点/迁移的
+  留空沿用断言。
 - 外链 `target="_blank"` 统一补 `rel="noopener noreferrer"`，封堵反向标签劫持
   （reverse tabnabbing）与 Referer 泄露。后台顶栏的 MySQL/phpMyAdmin 入口、
   主页的 kangle 控制台按钮、站点端的在线 FTP、`kfinfo` 的 phpMyAdmin 卡片、

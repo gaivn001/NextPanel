@@ -37,7 +37,7 @@
         <div class="form-group">
           <label>节点安全码:</label>
     <div class="controls">
-    <input name='skey' type='text' value="{{$node.skey|escape}}"  required>
+    <input name='skey' type='text' value="" autocomplete='off' placeholder="{{if $node.skey}}已保存（留空表示不修改）{{else}}请输入节点安全码{{/if}}">
   </div>
   </div>
         <div class="form-group">

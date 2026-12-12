@@ -28,7 +28,7 @@ function migrate(val)
           <div class="form-group">
             <label>源服务器安全码</label>
     <div class="controls">
-    <input name="migrate_skey" type="text" value="{{$session.migrate_skey|escape}}" >
+    <input name="migrate_skey" type="password" value="" autocomplete='off' placeholder="{{if $session.migrate_skey}}已保存（留空表示不修改）{{else}}请输入源服务器安全码{{/if}}" >
   </div>
   </div>
           <div class="form-group">

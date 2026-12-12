@@ -153,6 +153,12 @@ class MigrateControl extends Control
 		$_SESSION['migrate_port'] = $migrate_port;
 		$migrate_skey = ep_request_str('migrate_skey');
 
+		/* 模板不再回显 session 中的源服务器安全码，留空表示沿用上次输入；
+		 * 仅在会话里也没有时才是真正的未设置。 */
+		if ($migrate_skey === '') {
+			$migrate_skey = isset($_SESSION['migrate_skey']) ? strval($_SESSION['migrate_skey']) : '';
+		}
+
 		if (!$migrate_skey) {
 			exit('目标服务器安全码未设置');
 		}

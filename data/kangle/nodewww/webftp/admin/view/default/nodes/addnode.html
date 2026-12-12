@@ -110,7 +110,7 @@ function testDnsdun()
           <div class="form-group">
             <label>面板通信安全码:</label>
     <div class="controls">
-              <input name='skey' value="{{$setting.skey|escape}}"><button type="button" class="btn btn-sm" data-ep-call="ep_call_field" data-ep-arg0="rand_skey" data-ep-arg1="skey"><i data-lucide="refresh-cw"></i> 随机</button>
+              <input name='skey' value="" autocomplete='off' placeholder="{{if $setting.skey}}已保存（留空表示不修改）{{else}}请输入或点随机生成{{/if}}"><button type="button" class="btn btn-sm" data-ep-call="ep_call_field" data-ep-arg0="rand_skey" data-ep-arg1="skey"><i data-lucide="refresh-cw"></i> 随机</button>
             </div>
   </div>
           <div class="form-group">

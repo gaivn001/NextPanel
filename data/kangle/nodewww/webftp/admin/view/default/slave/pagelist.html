@@ -76,7 +76,7 @@ function slave_del(s,sl)
               <td>{{$row.server|escape}}</td>
               <td>{{$row.slave|escape}}</td>
               <td>{{$row.ns|escape}}</td>
-              <td>{{$row.skey|escape}}</td>
+              <td>{{if $row.skey}}<span class="text-muted">••••••••</span>{{/if}}</td>
             </tr>
             {{foreachelse}}
             <tr>

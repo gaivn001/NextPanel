@@ -1311,8 +1311,10 @@ hasf vhost/view/default/hsts/form.html '{{$current_value|escape}}' \
   && ok "HSTS 当前头值输出已转义" || bad "HSTS 当前头值仍原样输出"
 hasf vhost/view/default/domain/add.html '{{$default_subdir|escape}}' \
   && ok "域名绑定目录回显已转义" || bad "域名绑定目录回显仍原样输出"
-hasf admin/view/default/nodes/addnode.html '{{$setting.skey|escape}}' \
-  && ok "节点 skey 回显已转义" || bad "节点 skey 回显仍原样输出"
+# 节点安全码由「回显已转义」升级为「不回显存储值」：value 置空 + 留空不修改占位，
+# 任何能查看页面源码的人都不应再读到节点通信安全码。
+hasf admin/view/default/nodes/addnode.html "name='skey' value=\"\"" \
+  && ok "节点 skey 不再回显存储值（留空不修改）" || bad "节点 skey 仍回显存储的安全码"
 hasf admin/view/default/nodes/addnode.html '{{$setting.footer|escape}}' \
   && ok "节点页脚代码回显已转义" || bad "节点页脚代码回显仍原样输出"
 hasf admin/view/default/backup/remote.html '{{$setting.sftp_host|escape}}' \
@@ -1624,7 +1626,7 @@ import re, sys, pathlib
 web = pathlib.Path(sys.argv[1])
 roots = [web / 'admin/view', web / 'vhost/view']
 secret_re = re.compile(r'(passwd|password|pass|secret|api[_-]?key|apikey|'
-                       r'access[_-]?key|private|credential|token)', re.I)
+                       r'access[_-]?key|private|credential|token|(?<![a-zA-Z])skey)', re.I)
 exclude_re = re.compile(r'(csrf|_token|login_.*_ph|secret_sign|secret_pass|'
                         r'secret_token)', re.I)
 var_re = re.compile(r'\$([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*)')
@@ -1797,6 +1799,60 @@ PY
   fi
 else
   printf '\033[1;33m[SKIP]\033[0m 无 python3，跳过外链 rel 扫描\n'
+fi
+
+# 2.27) 存储凭据不得出现在模板的任何输出位置（含列表/正文，不止 value=/textarea）
+#   2.24 只扫 value= 与 <textarea>，且词表不含 skey，导致节点/辅助服务器/多节点/
+#   迁移的「安全码 skey」从两处漏出：列表页 <td>{{$row.skey}}</td> 直接显示明文、
+#   编辑表单 value="{{$x.skey}}" 回显存储值。本门禁把扫描扩到所有 {{...}} 输出
+#   表达式（正文、属性、列表均在列），词表纳入 skey（负向后顾防 whiskey 误伤）。
+#   跳过控制语句（{{if $x.skey}} 这类「是否已配置」判断不泄露）、$lang 翻译与
+#   $smarty 请求参数；csrf/_token 等为非凭据字段，予以排除。留空不修改的占位
+#   提示（{{if $x.skey}}已保存{{/if}}）是控制语句，不会误报。
+if command -v python3 >/dev/null 2>&1; then
+  if python3 - "$WEB" <<'PY'
+import re, sys, pathlib
+
+web = pathlib.Path(sys.argv[1])
+roots = [web / 'admin/view', web / 'vhost/view']
+expr_re = re.compile(r'\{\{(.*?)\}\}', re.S)
+skip_re = re.compile(r'^\s*(if|elseif|/if|else\b|unless|/unless|foreach|/foreach|'
+                     r'foreachelse|section|/section|include|assign|literal|/literal|'
+                     r'strip|capture|/capture|config_load|break|continue|for|/for|'
+                     r'php|/php|switch|/switch|case|default|while|/while|\*)\b', re.I)
+var_re = re.compile(r'\$([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*)')
+secret_re = re.compile(r'(passwd|password|db_passwd|ftp_passwd|secret|api[_-]?key|apikey|'
+                       r'access[_-]?key|secretkey|private[_-]?key|credential|token|(?<![a-zA-Z])skey)', re.I)
+exclude_re = re.compile(r'(csrf|_token|login_.*_ph|secret_sign|secret_pass|secret_token|_ph\b)', re.I)
+
+bad = []
+for root in roots:
+    for path in root.rglob('*.html'):
+        text = path.read_text(errors='replace')
+        rel = str(path.relative_to(web))
+        for m in expr_re.finditer(text):
+            inner = m.group(1)
+            if skip_re.match(inner):
+                continue
+            if '$lang.' in inner or '$smarty.' in inner:
+                continue
+            for vm in var_re.finditer(inner):
+                var = vm.group(1)
+                if secret_re.search(var) and not exclude_re.search(var):
+                    ln = text.count('\n', 0, m.start()) + 1
+                    bad.append('%s:%d  $%s' % (rel, ln, var))
+if bad:
+    print('模板在输出位置暴露存储凭据（安全码/密码/密钥，须脱敏或留空不修改）:')
+    print('\n'.join(bad[:30]))
+sys.exit(1 if bad else 0)
+PY
+  then
+    ok "模板任何输出位置均无存储凭据明文"
+  else
+    bad "模板仍输出存储凭据（含 skey 安全码，需脱敏或留空不修改）"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 python3，跳过全位置凭据扫描\n'
 fi
 
 printf '\n----------------------------------------------\n'

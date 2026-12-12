@@ -162,6 +162,11 @@ class ManynodeControl extends control
 		$old = daocall($this->daoname, 'get', array($name));
 
 		if (is_array($old)) {
+			/* 编辑时安全码留空表示不修改：模板已不回显存储的 skey，
+			 * 留空提交若直接写入会把节点安全码清空，导致面板无法连接该节点。 */
+			if ($skey === '') {
+				$skey = isset($old['skey']) ? $old['skey'] : '';
+			}
 			$return = daocall($this->daoname, 'updateManynode', array($name, array(
 				'host' => $host,
 				'port' => $port,
@@ -174,6 +179,11 @@ class ManynodeControl extends control
 			$return = ($return !== false);
 		}
 		else {
+			/* 新增节点必须提供安全码（模板已去掉 required 以支持编辑留空，
+			 * 必填约束下沉到后端，避免新增被提交空 skey 而无法连接）。 */
+			if ($skey === '') {
+				exit('新增节点必须填写节点安全码');
+			}
 			$version = 0;
 			$return = daocall($this->daoname, 'add', array($name, $host, $port, $skey, $mem, $region, $backup_host, $version));
 		}
