@@ -130,11 +130,12 @@ class DnsControl extends Control
 		$salt = '';
 		$i = 0;
 
+		/* 本方法的输出会作为新域名的默认管理口令与 salt 下发，属于凭据。
+		 * rand() 是可预测的进程级伪随机序列：srand() 固定种子即可完整复现，
+		 * 攻击者可据此推测客户的默认 DNS 管理口令。改用 CSPRNG（random_int，
+		 * PHP 7.0+ 内置），不保留 rand() 回退——凭据不允许降级为可预测实现。 */
 		while ($i < $leng) {
-			// 原实现 rand(0, strlen($str)) 会取到越界下标：PHP 8 下产生
-			// Uninitialized string offset 警告且该位补空，削弱 salt 随机性。
-			$round = rand(0, $str_len - 1);
-			$salt .= $str[$round];
+			$salt .= $str[random_int(0, $str_len - 1)];
 			++$i;
 		}
 

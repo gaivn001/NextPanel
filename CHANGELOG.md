@@ -26,6 +26,15 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- DNS 域名的默认管理口令与 salt 改用 CSPRNG 生成。`api/control/dns.ctl.php::get_salt()`
+  原先用 `rand()` 逐个取字符，而该函数的输出会作为新域名的默认管理口令（`get_salt(6)`）
+  与 salt（`get_salt()`）直接下发。`rand()` 是可预测的进程级伪随机序列，`srand()`
+  固定种子即可完整复现，掌握种子的一方能够推算客户的默认 DNS 管理口令。现改用
+  PHP 7.0+ 内置的 `random_int()`（密码学安全随机源），不保留 `rand()` 回退——
+  凭据不允许降级为可预测实现。`kangle-test` 新增行为探针：提取真实 `get_salt()`
+  方法体验证长度与字符集，并在固定 `srand()` 种子后连续调用，断言两次输出不得相同；
+  同时把原来「断言仍使用 `rand(0, $str_len - 1)`」的旧门禁更新为「必须使用
+  `random_int` 且不残留 `rand(0, $str_len` 调用」。
 - 设置表单不再回显存储的凭据明文。备份设置页（FTP 密码、加密密码）、远程备份页
   （SFTP / WebDAV / S3 密码、S3 AccessKey / SecretKey、只读 FTP 密码）与节点编辑页
   （MySQL 密码）共 8 处 `value=` 原先直接输出 `{{$setting.x|escape}}`，任何能查看

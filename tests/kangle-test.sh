@@ -621,6 +621,59 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过文件名清洗验证\n'
 fi
 
+# ── DNS 默认口令/盐必须来自 CSPRNG，不能是可预测的 rand() ─────────
+# api/control/dns.ctl.php::get_salt() 同时用于生成新域名的默认管理口令与 salt。
+# rand() 是进程级伪随机序列：外部只要掌握 srand 种子（时间/pid 推导或同进程
+# 其他调用）就能复现整串输出，从而预测客户的默认 DNS 管理口令。
+# 探针直接提取真实方法体：固定 srand(seed) 后连续两次调用若得到同一串，说明
+# 仍依赖可预测随机源；CSPRNG（random_int）不受 srand 影响。
+_dns_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_dns_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_dns_tmp/probe.php" <<'PHPEOF'
+<?php
+$src = file_get_contents($argv[1]);
+$start = strpos($src, 'private function get_salt(');
+if ($start === false) exit(2);
+$open = strpos($src, '{', $start);
+$depth = 0;
+$end = -1;
+$len = strlen($src);
+for ($i = $open; $i < $len; ++$i) {
+    if ($src[$i] === '{') ++$depth;
+    elseif ($src[$i] === '}' && --$depth === 0) { $end = $i; break; }
+}
+if ($end < 0) exit(2);
+$body = substr($src, $start, $end - $start + 1);
+$body = preg_replace('/^\s*private\s+function/', 'public function', $body, 1);
+eval('class DnsSaltProbe { ' . $body . ' }');
+$p = new DnsSaltProbe();
+$alpha = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+$bad = array();
+$v6 = $p->get_salt(6);
+if (strlen($v6) !== 6) $bad[] = 'len6';
+if ($v6 !== '' && strspn($v6, $alpha) !== strlen($v6)) $bad[] = 'charset';
+if (strlen($p->get_salt()) !== 8) $bad[] = 'len8';
+$long = $p->get_salt(200);
+if (!preg_match('/[0-9]/', $long) || !preg_match('/[a-z]/', $long) || !preg_match('/[A-Z]/', $long)) $bad[] = 'classes';
+srand(20261213); $a = $p->get_salt(8);
+srand(20261213); $b = $p->get_salt(8);
+if ($a === $b) $bad[] = 'reproducible';
+printf("dns_salt %s sample=%s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok', $v6);
+exit($bad ? 1 : 0);
+PHPEOF
+  _dns_out="$(php "$_dns_tmp/probe.php" "$ROOT/data/kangle/nodewww/webftp/api/control/dns.ctl.php" 2>&1)"
+  _dns_rc=$?
+  rm -rf -- "$_dns_tmp"
+  if [ "$_dns_rc" -eq 0 ]; then
+    ok "DNS 默认口令与 salt 使用 CSPRNG，固定种子不可复现"
+  else
+    bad "DNS 默认口令/盐可由 rand() 种子复现（可预测凭据）"
+    printf '       dns_salt_probe_rc=%s %s\n' "$_dns_rc" "$_dns_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 DNS 凭据随机性验证\n'
+fi
+
 # ── phpMyAdmin SSO 令牌必须绑定客户端，不能跨主机重放 ────────────
 # 令牌以 HttpOnly Cookie 下发，本身就是一次性凭据：只带 db 与过期时间时，
 # 任何拿到它的一方（日志 / 浏览历史 / Referer）在 TTL 内都能换到数据库登录。
@@ -3477,10 +3530,10 @@ grep -Fq '同步节点失败' "$ROOT/data/kangle/nodewww/webftp/admin/control/ma
   && ok "辅节点同步失败会如实提示" \
   || bad "manynode sync 仍忽略 sync_node 结果"
 
-grep -Fq '越界下标' "$ROOT/data/kangle/nodewww/webftp/api/control/dns.ctl.php" \
-  && grep -Fq 'rand(0, $str_len - 1)' "$ROOT/data/kangle/nodewww/webftp/api/control/dns.ctl.php" \
-  && ok "DNS salt 生成不再越界取字符" \
-  || bad "get_salt 仍使用 rand(0, strlen)"
+grep -Fq 'random_int(0, $str_len - 1)' "$ROOT/data/kangle/nodewww/webftp/api/control/dns.ctl.php" \
+  && ! grep -Fq 'rand(0, $str_len' "$ROOT/data/kangle/nodewww/webftp/api/control/dns.ctl.php" \
+  && ok "DNS 默认口令/盐使用 CSPRNG（random_int）生成，不残留 rand() 调用" \
+  || bad "get_salt 仍使用可预测的 rand()"
 
 # 节点心跳缺 t / t 非数字时，'' - int 在 PHP 8 抛 TypeError 变 500。
 grep -Fq "intval(ep_request_str('t'))" "$ROOT/data/kangle/nodewww/webftp/api/control/dns.ctl.php" \
