@@ -56,6 +56,13 @@
   （面板大量内联 `<script>`，限死 script-src 会整站失效）；已核实面板所有表单
   同站提交、无 `<base>`/`<object>`/`<iframe>`，故不影响现有功能。`kangle-test`
   新增三条指令的静态断言，`smoke.sh` 容器实测同步校验响应头真实携带这三条。
+- admin / vhost 的 SSO 交接入口不再各自维护「只比主机名」的跳转校验。两端
+  `_safeSsoRedirect()` 是共享函数收紧前的副本，只要 `sso_allowed_hosts` 配的是
+  裸主机名，同机的其他端口（`https://panel:8443/`）和 HTTPS 页面里的明文地址
+  都会被放行，而该地址随后会拼上 `md5(r.name.sess_key.skey)` 登录签名。现两端
+  一律委托 `ep_sso_safe_redirect()`，只保留唯一实现；旧的静态门禁同步改为
+  「委托调用 + 共享函数仍拒绝 `//host` / 反斜杠」，`kangle-test` 新增真实方法
+  探针，按六种目标分别校验两端返回值。
 - 带签名的 SSO 跳转目标改为同源严格匹配。`ep_sso_safe_redirect()` 旧实现只比对
   主机名：`https://panel.local:8443/` 这类同机的其他服务、以及 HTTPS 页面里
   `http://` 的明文地址都会通过，而该地址后续会拼上 `md5(name.r.skey)` 登录签名，

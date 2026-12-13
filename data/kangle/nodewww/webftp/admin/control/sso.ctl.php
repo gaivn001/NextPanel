@@ -79,60 +79,16 @@ class SsoControl extends Control
 
 	private function _safeSsoRedirect($url)
 	{
-		/* 仅允许同源相对路径或 setting sso_allowed_hosts 配置的受信主机；
-		 * 其余一律回退到面板首页，杜绝任意外部跳转（钓鱼）。 */
-		if (!is_string($url) || $url === '') {
-			return 'index.php';
-		}
+		/* 统一走 runtime 的 ep_sso_safe_redirect()：同源按 scheme+host+port 严格比对，
+		 * sso_allowed_hosts 裸主机名只放行默认端口。
+		 *
+		 * 本方法此前与 vhost 端各自维护一份「只比主机名」的副本，与共享函数口径漂移：
+		 * 只要配置里是裸主机名，同机的其他端口（https://panel:8443/）与 HTTPS 页面
+		 * 里的明文地址都会被放行，而交接 URL 随后会拼上 md5(r.name.sess_key.skey)。
+		 * 只保留唯一实现，避免下次收紧时再漏一端。 */
+		$safe = ep_sso_safe_redirect(is_string($url) ? $url : '');
 
-		/* 控制字符可截断响应头；反斜杠在部分浏览器中等价于斜杠，可绕过前缀判断。 */
-		if (preg_match('#[\x00-\x1F\x7F]#', $url) || strpos($url, '\\') !== false) {
-			return 'index.php';
-		}
-
-		/* 仅放行 ? / # 相对路径与单斜杠路径；//host 是协议相对绝对 URL，必须走主机白名单。 */
-		if (preg_match('/^[?#]/', $url) || preg_match('#^/(?!/)#', $url)) {
-			return $url;
-		}
-
-		$parts = parse_url($url);
-
-		/* parse_url 解析失败（畸形 URL）一律拒绝，避免 false 被 empty() 误判为“无 host”而放行。 */
-		if ($parts === false || !is_array($parts)) {
-			return 'index.php';
-		}
-
-		/* 含非 http/https 协议（javascript:/data:/mailto: 等）一律拒绝。 */
-		if (isset($parts['scheme']) && !in_array(strtolower($parts['scheme']), array('http', 'https'), true)) {
-			return 'index.php';
-		}
-
-		/* 无 host：仅允许无协议的相对路径；http:/evil.com 这类畸形绝对 URL 必须拒绝。 */
-		if (empty($parts['host'])) {
-			return isset($parts['scheme']) ? 'index.php' : $url;
-		}
-
-		$host = strtolower($parts['host']);
-		$allowed = array();
-
-		if ($cfg = daocall('setting', 'get', array('sso_allowed_hosts'))) {
-			foreach (explode("\n", $cfg) as $h) {
-				$h = trim($h);
-
-				if ($h !== '') {
-					$allowed[] = strtolower($h);
-				}
-			}
-		}
-
-		$allowed[] = (isset($_SERVER['HTTP_HOST']) && is_string($_SERVER['HTTP_HOST']))
-			? strtolower($_SERVER['HTTP_HOST']) : '';
-
-		if (in_array($host, $allowed, true)) {
-			return $url;
-		}
-
-		return 'index.php';
+		return $safe === '' ? 'index.php' : $safe;
 	}
 }
 

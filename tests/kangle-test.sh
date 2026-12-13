@@ -566,6 +566,81 @@ else
 fi
 [ -z "$_sso_tmp" ] || rm -rf -- "$_sso_tmp"
 
+# ── SSO 交接入口：两端不得各自维护一份「只比主机名」的副本 ─────────
+# admin / vhost 的 sso.ctl.php 各有一份 _safeSsoRedirect()，逻辑与已收紧的
+# ep_sso_safe_redirect() 漂移：只要 sso_allowed_hosts 里是裸主机名，同机的
+# 其他端口（https://panel:8443/）与 HTTPS 页面里的明文地址都会被放行，而这些
+# 地址随后会拼上 md5(r.name.sess_key.skey) 登录签名。
+_ssoctl_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_ssoctl_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_ssoctl_tmp/probe.php" <<'PHPEOF'
+<?php
+$runtime = file_get_contents($argv[1]);
+function ep_extract_fn($src, $needle)
+{
+    $start = strpos($src, $needle);
+    if ($start === false) return '';
+    $open = strpos($src, '{', $start);
+    $depth = 0;
+    $len = strlen($src);
+    for ($i = $open; $i < $len; ++$i) {
+        if ($src[$i] === '{') ++$depth;
+        elseif ($src[$i] === '}' && --$depth === 0) return substr($src, $start, $i - $start + 1);
+    }
+    return '';
+}
+eval(ep_extract_fn($runtime, 'function ep_sso_safe_redirect('));
+/* 模拟 admin → 多节点/通信安全码页里配置的受信主机（裸主机名） */
+function daocall($m, $a = '', $args = array())
+{
+    return (isset($args[0]) && $args[0] === 'sso_allowed_hosts') ? 'panel.local' : '';
+}
+$_SERVER['HTTP_HOST'] = 'panel.local:3312';
+$_SERVER['HTTPS'] = 'on';
+$cases = array(
+    'relative'  => array('?c=webftp', '?c=webftp'),
+    'plain'     => array('index.php', 'index.php'),
+    'same'      => array('https://panel.local:3312/x', 'https://panel.local:3312/x'),
+    'evilhost'  => array('https://evil.example/x', 'index.php'),
+    'otherport' => array('https://panel.local:8443/x', 'index.php'),
+    'downgrade' => array('http://panel.local:3312/x', 'index.php'),
+);
+$failed = array();
+foreach (array('admin' => $argv[2], 'vhost' => $argv[3]) as $label => $file) {
+    $src = file_get_contents($file);
+    $body = ep_extract_fn($src, 'private function _safeSsoRedirect(');
+    if ($body === '') {
+        $failed[] = $label . ':missing';
+        continue;
+    }
+    $body = preg_replace('/^\s*private\s+function/', 'public function', $body, 1);
+    $cls = 'SsoProbe' . ucfirst($label);
+    eval('class ' . $cls . ' { ' . $body . ' }');
+    $obj = new $cls();
+    foreach ($cases as $name => $case) {
+        $got = $obj->_safeSsoRedirect($case[0]);
+        if ($got !== $case[1]) $failed[] = $label . ':' . $name . '=>' . $got;
+    }
+}
+printf("sso_controllers %s\n", $failed ? 'BAD:' . implode(' ', $failed) : 'all_ok');
+exit($failed ? 1 : 0);
+PHPEOF
+  _ssoctl_out="$(php "$_ssoctl_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/runtime.php" \
+    "$ROOT/data/kangle/nodewww/webftp/admin/control/sso.ctl.php" \
+    "$ROOT/data/kangle/nodewww/webftp/vhost/control/sso.ctl.php" 2>&1)"
+  _ssoctl_rc=$?
+  if [ "$_ssoctl_rc" -eq 0 ]; then
+    ok "admin/vhost SSO 交接入口与共享同源策略一致"
+  else
+    bad "SSO 交接入口仍可把签名送到别的端口或明文地址"
+    printf '       sso_controllers_probe_rc=%s %s\n' "$_ssoctl_rc" "$_ssoctl_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 SSO 交接入口验证\n'
+fi
+[ -z "$_ssoctl_tmp" ] || rm -rf -- "$_ssoctl_tmp"
+
 # ── 备份互斥锁：无法判定互斥时必须拒绝，不能 fail-open ────────────
 # 锁目录创建失败 / 锁文件打不开 / flock 失败时旧实现一律 return true，
 # 于是 cron 与手动备份可同时写同一 filesavedir 并互相 purge binlog，
@@ -748,7 +823,7 @@ has data/kangle/nodewww/webftp/framework/api/filemanager.api.php ' -- ' && ok "�
 has data/kangle/nodewww/webftp/framework/lib/vhostProduct.lib.php '@mkdir($webalizer_dir, 0700)' && ok "日志分析目录权限 0700" || bad "日志分析目录权限异常"
 # ── 认证 / 随机数 ────────────────────────────────────────
 has data/kangle/nodewww/webftp/vhost/control/sso.ctl.php 'random_int(0, $base_len - 1)' && ok "站点端 SSO 密钥用 CSPRNG" || bad "站点端 SSO 密钥用可预测随机"
-has data/kangle/nodewww/webftp/vhost/control/sso.ctl.php '#^/(?!/)#' && ok "站点端 SSO 拦截 //host 跳转" || bad "站点端 SSO 未拦截 //host 跳转"
+has data/kangle/nodewww/webftp/vhost/control/sso.ctl.php 'ep_sso_safe_redirect(' && ok "站点端 SSO 复用共享同源校验" || bad "站点端 SSO 未复用共享同源校验"
 has data/kangle/nodewww/webftp/vhost/control/sso.ctl.php '[\x00-\x1F\x7F]' && ok "站点端 SSO 拒绝控制字符跳转" || bad "站点端 SSO 未拒绝控制字符"
 if grep -rq 'srand((double)' "$ROOT/data/kangle/nodewww/webftp" --include='*.php' 2>/dev/null; then
   bad "仍存在 srand()（污染进程随机种子）"
@@ -1099,12 +1174,16 @@ else
 fi
 has data/kangle/nodewww/webftp/admin/control/sso.ctl.php 'session_regenerate_id(true)' \
   && ok "SSO 入口轮换会话 ID" || bad "SSO 入口未轮换会话 ID"
-if grep -Fq "preg_match('#^/(?!/)#', \$url)" "$ROOT/data/kangle/nodewww/webftp/admin/control/sso.ctl.php"; then
+# 协议相对 //host 与反斜杠绕过的拒绝逻辑集中在共享函数里，两端只允许委托调用；
+# 若某端自己又写一份副本，就会再次出现「一端收紧、另一端漂移」的问题。
+if grep -Fq 'ep_sso_safe_redirect(' "$ROOT/data/kangle/nodewww/webftp/admin/control/sso.ctl.php" \
+   && grep -Fq "preg_match('#^/(?!/)#', \$url)" "$ROOT/data/kangle/nodewww/webftp/framework/runtime.php"; then
   ok "SSO 拒绝协议相对 // 跳转"
 else
   bad "SSO 未拒绝协议相对 // 跳转"
 fi
-if grep -Fq "strpos(\$url, '\\\\') !== false" "$ROOT/data/kangle/nodewww/webftp/admin/control/sso.ctl.php"; then
+if grep -Fq 'ep_sso_safe_redirect(' "$ROOT/data/kangle/nodewww/webftp/admin/control/sso.ctl.php" \
+   && grep -Fq "strpos(\$url, '\\\\') !== false" "$ROOT/data/kangle/nodewww/webftp/framework/runtime.php"; then
   ok "SSO 拒绝反斜杠跳转"
 else
   bad "SSO 未拒绝反斜杠跳转"
