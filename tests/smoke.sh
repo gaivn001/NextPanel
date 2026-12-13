@@ -133,6 +133,14 @@ integration_check() {
     bad "3312 敏感文件规则误伤公共 JS（HTTP ${public_code:-超时}）"
   fi
 
+  local pma_code
+  pma_code="$(curl -sS -L --max-redirs 5 -m 15 -o /dev/null -w '%{http_code}' http://127.0.0.1:3313/ 2>/dev/null || true)"
+  if [[ "$pma_code" == 200 ]]; then
+    ok "3313 phpMyAdmin 随机密钥配置可正常加载"
+  else
+    bad "3313 phpMyAdmin 配置加载失败（HTTP ${pma_code:-超时}）"
+  fi
+
   # 面板安全响应头与会话 Cookie：runtime.php 在输出前统一 header()，但只要有任何
   # 文件先吐出字节（BOM、多余空行、调试 echo），headers_sent() 变真，整组安全头
   # 会静默丢失而页面照常渲染——静态 grep 只能证明「代码里写了」，这里证明「真的发出来了」。

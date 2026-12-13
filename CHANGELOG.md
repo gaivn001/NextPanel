@@ -56,6 +56,13 @@
   （面板大量内联 `<script>`，限死 script-src 会整站失效）；已核实面板所有表单
   同站提交、无 `<base>`/`<object>`/`<iframe>`，故不影响现有功能。`kangle-test`
   新增三条指令的静态断言，`smoke.sh` 容器实测同步校验响应头真实携带这三条。
+- phpMyAdmin 的 `blowfish_secret` 不再回退到公开固定值或可预测随机数。旧配置在
+  密钥文件不可写时使用仓库公开常量，`random_bytes` 不可用时退化为
+  `md5(uniqid)`，使加密 MySQL 凭据 Cookie 的密钥失去实例唯一性；密钥写入也未
+  校验长度和最终权限。现仅接受 `random_bytes` 生成的 32 字节密钥，已有文件必须
+  能收紧为 0600，新文件使用 `LOCK_EX` 完整写入并确认 `chmod`；生成、写入或权限
+  失败均返回 500 而不是弱密钥降级。`kangle-test` 新增弱回退门禁，`smoke.sh`
+  通过 3313 实际加载 phpMyAdmin 验证正常部署不受影响。
 - 3312 面板文档根内的敏感静态文件不再允许匿名下载。`_webftp` 直接以
   `nodewww/webftp` 为文档根，`admin/control/upgrade.sql`、`kangle.sql` 等文件
   不经过 PHP 鉴权即可按路径请求，泄露 `skey/password/token` 等表结构；`access.xml`

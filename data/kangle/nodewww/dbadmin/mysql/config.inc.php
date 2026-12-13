@@ -23,11 +23,17 @@
  * blowfish_secret：cookie 认证用于加密会话中的 MySQL 凭据，phpMyAdmin 5.x
  * 要求长度恰好 32 字节。为避免多机共用同一硬编码密钥带来的解密风险，此处
  * 优先读取机器本地密钥文件（位于 Web 根之外，不可通过 HTTP 访问），缺失时
- * 自动生成并持久化；无写权限时退回内置常量，保证功能不中断。
+ * 自动生成并安全持久化；生成、写入或权限收紧失败即停止，绝不退回公开弱密钥。
  * ------------------------------------------------------------------------ */
 $pmaSecret = '';
 $pmaSecretFile = '/vhs/kangle/etc/pma_blowfish.key';
 if (@is_readable($pmaSecretFile)) {
+    $pmaSecretPerms = @fileperms($pmaSecretFile);
+    if (($pmaSecretPerms === false || ($pmaSecretPerms & 0777) !== 0600)
+        && !@chmod($pmaSecretFile, 0600)) {
+        http_response_code(500);
+        exit('phpMyAdmin 安全配置不可用：密钥文件权限无法收紧');
+    }
     $pmaSecret = trim((string) @file_get_contents($pmaSecretFile));
 }
 if (strlen($pmaSecret) !== 32) {
@@ -39,14 +45,15 @@ if (strlen($pmaSecret) !== 32) {
             $pmaSecret = '';
         }
     }
+    /* 公开固定值和 md5(uniqid) 都可预测，不能继续用于加密 MySQL 凭据 Cookie。 */
     if ($pmaSecret === '') {
-        $pmaSecret = substr(md5(uniqid('pma', true)), 0, 32);
+        http_response_code(500);
+        exit('phpMyAdmin 安全配置不可用：无法生成随机密钥');
     }
-    if (@file_put_contents($pmaSecretFile, $pmaSecret) !== false) {
-        @chmod($pmaSecretFile, 0600);
-    } else {
-        /* 无写权限：退回固定 32 字符常量，保证 cookie 认证可用 */
-        $pmaSecret = 'EasyPanelDockerKanglePmaSecret32';
+    if (@file_put_contents($pmaSecretFile, $pmaSecret, LOCK_EX) !== 32
+        || !@chmod($pmaSecretFile, 0600)) {
+        http_response_code(500);
+        exit('phpMyAdmin 安全配置不可用：随机密钥无法安全持久化');
     }
 }
 $cfg['blowfish_secret'] = $pmaSecret;

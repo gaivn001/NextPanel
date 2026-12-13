@@ -961,6 +961,16 @@ grep -Fq 'ep_request_host()' "$ROOT/data/kangle/nodewww/webftp/framework/api/acc
   && ok "授权校验使用过滤后的 Host" || bad "授权校验仍直接信任 HTTP_HOST"
 grep -Fq "'secure' => is_https()" "$ROOT/data/kangle/nodewww/webftp/vhost/control/index.ctl.php" \
   && ok "phpMyAdmin 令牌 Cookie 在 HTTPS 下加 Secure" || bad "phpMyAdmin 令牌 Cookie 缺 Secure"
+PMA_CONFIG="$ROOT/data/kangle/nodewww/dbadmin/mysql/config.inc.php"
+if grep -Fq 'http_response_code(500)' "$PMA_CONFIG" \
+   && grep -Fq 'LOCK_EX' "$PMA_CONFIG" \
+   && grep -Fq 'fileperms($pmaSecretFile)' "$PMA_CONFIG" \
+   && ! grep -Fq 'EasyPanelDockerKanglePmaSecret32' "$PMA_CONFIG" \
+   && ! grep -Fq "md5(uniqid('pma'" "$PMA_CONFIG"; then
+  ok "phpMyAdmin 不再回退公开或可预测的 blowfish 密钥"
+else
+  bad "phpMyAdmin 密钥生成/持久化失败仍回退公开弱密钥"
+fi
 grep -Fq 'ep_is_public_http_url($arr' "$ROOT/data/kangle/nodewww/webftp/vhost/control/shell.ctl.php" \
   && grep -Fq "ep_is_public_http_url(isset(\$appinfo['url'])" "$ROOT/data/kangle/nodewww/webftp/vhost/control/webapp.ctl.php" \
   && ok "站点下载与应用安装均校验下载地址" || bad "仍有下载入口未校验地址"
