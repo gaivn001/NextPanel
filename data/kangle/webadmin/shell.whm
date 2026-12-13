@@ -66,9 +66,10 @@
 	</commands>
 </extend>
 
+<!-- 站点下载：首跳公网校验不能覆盖后续 30x，禁止跳转到内网服务。 -->
 <extend type='shell' name='wget' async='1'>
 	<commands  runas='user'>
-		<command>${kangle_home}/bin/wget${exe} ${url:ext_arg} ${url:url} -O ${vhfile:$file}</command>
+		<command>${kangle_home}/bin/wget${exe} --max-redirect=0 ${url:ext_arg} ${url:url} -O ${vhfile:$file}</command>
 	</commands>
 </extend>
 

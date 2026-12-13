@@ -2680,6 +2680,136 @@ grep -Fq 'function ep_ipv6_embedded_ipv4' "$ROOT/data/kangle/nodewww/webftp/fram
   && grep -Fq 'inet_pton($ip)' "$ROOT/data/kangle/nodewww/webftp/framework/lib/urlguard.php" \
   && ok "urlguard 复核 IPv6 内嵌 IPv4（防过渡前缀 SSRF）" \
   || bad "IPv6 过渡前缀内嵌私网 IPv4 仍可绕过"
+
+# ── 站点远程下载不得经重定向进入内网 ─────────────────────
+# urlguard 只校验首个 URL；真实节点命令是 shell.whm 里的 wget，默认会跟随 30x。
+# 探针直接提取该 XML 命令并替换占位符执行：本地源站扮演「已经通过首跳公网
+# 校验的下载地址」，再 302 到另一个本地端口上的内部秘密。旧命令会跟随并落盘，
+# 修复后必须在跳转前终止；同一命令请求无跳转的普通文件仍须成功。
+_wget_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_wget_tmp" ] && command -v python3 >/dev/null 2>&1 \
+   && [ -x "$ROOT/data/kangle/bin/wget" ]; then
+  cat > "$_wget_tmp/probe.py" <<'PYEOF'
+import os
+import shlex
+import subprocess
+import sys
+import threading
+import xml.etree.ElementTree as ET
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+whm_file, kangle_home, tmpdir = sys.argv[1:4]
+SECRET = b'INTERNAL-SERVICE-SECRET'
+PUBLIC = b'PUBLIC-DOWNLOAD-OK'
+
+class InternalHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.server.hits += 1
+        self.send_response(200)
+        self.send_header('Content-Length', str(len(SECRET)))
+        self.end_headers()
+        self.wfile.write(SECRET)
+    def log_message(self, *args):
+        pass
+
+class SourceHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == '/redirect':
+            self.send_response(302)
+            self.send_header('Location', self.server.redirect_to)
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+            return
+        if self.path == '/direct':
+            self.send_response(200)
+            self.send_header('Content-Length', str(len(PUBLIC)))
+            self.end_headers()
+            self.wfile.write(PUBLIC)
+            return
+        self.send_response(404)
+        self.send_header('Content-Length', '0')
+        self.end_headers()
+    def log_message(self, *args):
+        pass
+
+internal = ThreadingHTTPServer(('127.0.0.1', 0), InternalHandler)
+internal.hits = 0
+source = ThreadingHTTPServer(('127.0.0.1', 0), SourceHandler)
+source.redirect_to = 'http://127.0.0.1:%d/internal' % internal.server_port
+threads = []
+for server in (internal, source):
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    threads.append(thread)
+
+xml_root = ET.parse(whm_file).getroot()
+command = None
+for extend in xml_root.findall('extend'):
+    if extend.attrib.get('name') == 'wget':
+        command = extend.find('commands/command').text.strip()
+        break
+if command is None:
+    print('site_wget_redirect PROBE_ERROR: wget extend missing')
+    sys.exit(2)
+
+env = os.environ.copy()
+for key in list(env):
+    if key.lower().endswith('_proxy'):
+        env.pop(key, None)
+env['NO_PROXY'] = '*'
+
+def run_template(url, output):
+    rendered = command
+    replacements = {
+        '${kangle_home}': kangle_home,
+        '${exe}': '',
+        '${url:ext_arg}': '',
+        '${url:url}': url,
+        '${vhfile:$file}': str(output),
+    }
+    for needle, value in replacements.items():
+        rendered = rendered.replace(needle, value)
+    try:
+        result = subprocess.run(shlex.split(rendered), stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, env=env, timeout=15)
+        body = output.read_bytes() if output.exists() else b''
+        return result.returncode, body
+    except subprocess.TimeoutExpired:
+        return 124, b''
+
+base = 'http://127.0.0.1:%d' % source.server_port
+redirect_rc, redirect_body = run_template(base + '/redirect', Path(tmpdir) / 'redirect.out')
+direct_rc, direct_body = run_template(base + '/direct', Path(tmpdir) / 'direct.out')
+internal.shutdown()
+source.shutdown()
+for server in (internal, source):
+    server.server_close()
+
+bad = []
+if internal.hits != 0 or SECRET in redirect_body:
+    bad.append('redirect_reached_internal')
+if direct_rc != 0 or direct_body != PUBLIC:
+    bad.append('direct_download_broken')
+print('site_wget_redirect %s redirect_rc=%s internal_hits=%d secret_written=%s direct_rc=%s' % (
+    'BAD:' + ','.join(bad) if bad else 'all_ok', redirect_rc, internal.hits,
+    'yes' if SECRET in redirect_body else 'no', direct_rc))
+sys.exit(1 if bad else 0)
+PYEOF
+  _wget_out="$(python3 "$_wget_tmp/probe.py" \
+    "$ROOT/data/kangle/webadmin/shell.whm" "$ROOT/data/kangle" "$_wget_tmp" 2>&1)"
+  _wget_rc=$?
+  rm -rf -- "$_wget_tmp"
+  if [ "$_wget_rc" -eq 0 ]; then
+    ok "站点 wget 拒绝重定向进入内网，普通直连下载不受影响"
+  else
+    bad "站点 wget 可跟随公网地址的重定向读取内网服务"
+    printf '       site_wget_redirect_probe_rc=%s %s\n' "$_wget_rc" "$_wget_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 python3 或节点 wget，跳过重定向 SSRF 行为验证\n'
+fi
+
 # PHP 模块创建后置钩子必须用真实 doc_root：vhost API 没有 getDocRoot 方法
 grep -Fq "isset(\$params['doc_root'])" "$ROOT/data/kangle/nodewww/webftp/modules/php/php.php" \
   && ok "PHP 模块使用真实站点根目录" || bad "PHP 模块取不到站点根目录"
