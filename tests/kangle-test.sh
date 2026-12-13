@@ -1019,6 +1019,74 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过健康探测锁校验\n'
 fi
 
+# ── zone 路径拼接前的域名白名单（domainAdd/domainDel/writeZoneFile） ──
+# 域名会经 getHashDir() 拼进 zone 目录并参与 mkdir/unlink。DomainAPI 虽已
+# 校验，但管理端重建等调用方直接进 BindAPI；底层不校验时 `../` 可在 zone
+# 目录外建目录，domainDel 的 unlink 更会删掉任意文件。
+_domainpath_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_domainpath_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_domainpath_tmp/probe.php" <<'PHPEOF'
+<?php
+$src = file_get_contents($argv[1]);
+function ep_probe_extract($src, $needle)
+{
+    $start = strpos($src, $needle);
+    if ($start === false) return '';
+    $open = strpos($src, '{', $start);
+    $depth = 0;
+    $len = strlen($src);
+    for ($i = $open; $i < $len; ++$i) {
+        if ($src[$i] === '{') ++$depth;
+        elseif ($src[$i] === '}' && --$depth === 0) return substr($src, $start, $i - $start + 1);
+    }
+    return '';
+}
+$bad = array();
+$method = ep_probe_extract($src, 'private function validDomain(');
+if ($method === '') {
+    $bad[] = 'helper_missing';
+} else {
+    $method = preg_replace('/^\s*private\s+function/', 'public function', $method, 1);
+    eval('class DomainPathProbe { ' . $method . ' }');
+    $p = new DomainPathProbe();
+    foreach (array('example.com', 'sub.example.com', 'xn--fiqs8s.cn', '*.example.com',
+        '_acme-challenge.example.com', 'a-b.example.com') as $d) {
+        if ($p->validDomain($d) !== $d) $bad[] = 'valid_rejected';
+    }
+    foreach (array('../x', 'a/b', 'a\\b', "a\nb", 'a b', 'a;b', 'a"b', '', '..', str_repeat('a', 254)) as $d) {
+        if ($p->validDomain($d) !== false) $bad[] = 'invalid_accepted';
+    }
+    if ($p->validDomain(' example.com ') !== 'example.com') $bad[] = 'no_trim';
+}
+$add = ep_probe_extract($src, 'public function domainAdd(');
+$del = ep_probe_extract($src, 'public function domainDel(');
+$wz = ep_probe_extract($src, 'public function writeZoneFile(');
+foreach (array('add' => $add, 'del' => $del, 'write' => $wz) as $name => $body) {
+    if (strpos($body, '$this->validDomain(') === false) $bad[] = $name . '_not_wired';
+}
+$p1 = strpos($add, '$this->validDomain(');
+$p2 = strpos($add, 'mkdir(');
+if ($p1 === false || $p2 === false || $p1 > $p2) $bad[] = 'add_order';
+$q1 = strpos($del, '$this->validDomain(');
+$q2 = strpos($del, '@unlink(');
+if ($q1 === false || $q2 === false || $q1 > $q2) $bad[] = 'del_order';
+printf("dns_domain_path %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _domainpath_out="$(php "$_domainpath_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/api/bind.api.php" 2>&1)"
+  _domainpath_rc=$?
+  rm -rf -- "$_domainpath_tmp"
+  if [ "$_domainpath_rc" -eq 0 ]; then
+    ok "DNS 域名在拼接 zone 路径前统一校验，非法名无法建目录/删文件"
+  else
+    bad "DNS 域名路径拼接前未校验（可用 ../ 越界建目录或删文件）"
+    printf '       dns_domain_path_probe_rc=%s %s\n' "$_domainpath_rc" "$_domainpath_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 DNS 域名路径校验\n'
+fi
+
 # ── phpMyAdmin SSO 令牌必须绑定客户端，不能跨主机重放 ────────────
 # 令牌以 HttpOnly Cookie 下发，本身就是一次性凭据：只带 db 与过期时间时，
 # 任何拿到它的一方（日志 / 浏览历史 / Referer）在 TTL 内都能换到数据库登录。
@@ -1453,11 +1521,11 @@ body_has "$root_guess_body" 'if (!$c) {' \
   || bad "rootDomainGuess 空候选仍返回 false 绕过域名校验"
 # writeZoneFile 的 $domain 会经 getHashDir() 拼进 zonedir；domainInit() 等
 # 入口直接透传请求参数，未校验时 `../` 可在 zone 目录之外递归建目录，
-# 换行还可注入 zone 指令。必须在拼路径前按域名 API 同口径拒绝。
+# 换行还可注入 zone 指令。writeZoneFile 与 domainAdd/domainDel 必须委托
+# 同一份域名白名单（validDomain），不能各自维护一份容易漂移的正则。
 zone_guard_body=$(grep -A14 'public function writeZoneFile' "$ROOT/data/kangle/nodewww/webftp/framework/api/bind.api.php")
-body_has "$zone_guard_body" 'is_string($domain)' \
-  && body_has "$zone_guard_body" 'preg_match' \
-  && ok "writeZoneFile 校验域名后再拼 zone 路径" \
+body_has "$zone_guard_body" '$this->validDomain($domain)' \
+  && ok "writeZoneFile 委托唯一域名白名单后再拼 zone 路径" \
   || bad "writeZoneFile 仍以未校验域名拼路径"
 grep -Fq 'Trying to access array offset on null' "$ROOT/data/kangle/nodewww/webftp/framework/dao/setting.dao.php" \
   && ok "设置表为空时 getAll 返回空数组" \

@@ -258,10 +258,11 @@ class BindAPI extends API
 	{
 		/* $domain 会经 getHashDir() 拼进 zonedir，并作为 $ORIGIN 写入 zone。
 		 * domainInit() 等入口直接把请求参数透传进来，若含 `../` 可在 zone 目录
-		 * 之外递归建目录，换行还会注入 zone 指令。此处按域名 API 同口径兜底，
-		 * 保证所有调用方都不能把非域名写进路径。 */
-		if (!is_string($domain) || $domain === '' || strlen($domain) > 253
-			|| preg_match('/[\s\x00-\x1F\x7F"\'\\\\\/;]/', $domain)) {
+		 * 之外递归建目录，换行还会注入 zone 指令。与 domainAdd/domainDel 共用
+		 * 同一份白名单。 */
+		$domain = $this->validDomain($domain);
+
+		if ($domain === false) {
 			$this->setErrorMsg("域名格式非法");
 			return false;
 		}
@@ -678,8 +679,49 @@ class BindAPI extends API
 		$hash_dir = substr($domain_md5, 0, 2);
 		return $hash_dir . "/" . strtolower($domain);
 	}
+	/**
+	 * 域名白名单：域名会经 getHashDir() 拼进 zone 路径并参与 mkdir/unlink。
+	 *
+	 * DomainAPI 已做同样校验，但管理端重建、定时任务等调用方可能直接进入
+	 * 本类；路径拼接前必须在最底层再校验一次，否则 `../` 可在 zone 目录
+	 * 之外建目录，或让 domainDel 的 unlink 删掉任意文件。
+	 *
+	 * @param mixed $domain
+	 * @return string|false 规范化后的域名，非法时返回 false
+	 */
+	private function validDomain($domain)
+	{
+		if (!is_string($domain)) {
+			return false;
+		}
+
+		$domain = trim($domain);
+
+		if ($domain === '' || strlen($domain) > 253) {
+			return false;
+		}
+
+		if (preg_match('/[\s\x00-\x1F\x7F"\'\\\\\/;]/', $domain)) {
+			return false;
+		}
+
+		// 拒绝 `..` 段：即使没有斜杠，也不允许它进入路径字符串。
+		if (strpos($domain, '..') !== false) {
+			return false;
+		}
+
+		return $domain;
+	}
+
 	public function domainAdd($domain)
 	{
+		$domain = $this->validDomain($domain);
+
+		if ($domain === false) {
+			$this->setErrorMsg("域名格式非法");
+			return false;
+		}
+
 		$domain_dir = $this->domain_config_dir . $this->getHashDir($domain);
 		if (!file_exists($domain_dir)) {
 			if (!@mkdir($domain_dir, 0700, true) && !is_dir($domain_dir)) {
@@ -699,6 +741,13 @@ class BindAPI extends API
 	 */
 	public function domainDel($domain)
 	{
+		$domain = $this->validDomain($domain);
+
+		if ($domain === false) {
+			$this->setErrorMsg("域名格式非法");
+			return false;
+		}
+
 		$domain_dir = $this->domain_config_dir . $this->getHashDir($domain);
 		@unlink($domain_dir . "/" . $domain);
 		return $this->writeDomainConfig();

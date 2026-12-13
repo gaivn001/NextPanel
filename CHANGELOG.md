@@ -26,6 +26,13 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- DNS 域名在 `BindAPI` 底层统一校验后才拼接 zone 路径。`domainAdd()` / `domainDel()`
+  原先直接用 `$domain` 调 `getHashDir()` 并 `mkdir`/`unlink`：管理端重建、定时任务
+  等绕过 `DomainAPI` 的调用方传入 `../` 时，可在 zone 目录之外递归建目录，
+  `domainDel` 的 `unlink` 更会删掉任意文件。现三个入口统一委托 `validDomain()`
+  （拒绝空白/控制字符/引号/反斜杠/斜杠/分号与 `..`），非法域名在建目录与删除之前
+  即失败。`kangle-test` 用真实 `validDomain()` 验证合法域名/通配符/IDN 通过、十种
+  非法输入被拒，并断言校验位于 `mkdir`/`unlink` 之前。
 - 健康探测的互斥锁从 `/tmp` 移到 root 拥有的 `/vhs/kangle/var/log/healthprobe.lock`，
   并在获取失败时失败关闭。`/tmp` 世界可写：本地用户可预置同名锁文件并长期持有
   `flock`，让每分钟一次的探测永久返回 `skipped`（监控静默失效）；原实现 `fopen`
