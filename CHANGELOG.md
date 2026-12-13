@@ -26,6 +26,13 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 健康探测的互斥锁从 `/tmp` 移到 root 拥有的 `/vhs/kangle/var/log/healthprobe.lock`，
+  并在获取失败时失败关闭。`/tmp` 世界可写：本地用户可预置同名锁文件并长期持有
+  `flock`，让每分钟一次的探测永久返回 `skipped`（监控静默失效）；原实现 `fopen`
+  失败时仍继续执行，还会造成并发探测。现新增 `acquireRunLock()`：目录按 0755
+  创建、锁文件收紧为 0600、`flock` 非阻塞抢锁，任一步失败返回 false，`run()` 直接
+  返回 `skipped: lock unavailable...`。`kangle-test` 用真实方法验证正常加锁、
+  二次抢锁失败、不可创建目录时失败关闭，并断言锁路径已移出 `/tmp`。
 - 每小时远程备份的 root cron 不再把输出重定向到 `/tmp`。`install_cron()` 生成的
   行是 `... >> /tmp/ep_backup_remote.log 2>&1`，而 `/tmp` 世界可写：任何本地用户
   都能预置同名符号链接（如指向 `/root/.ssh/authorized_keys`），cron 以 root 执行

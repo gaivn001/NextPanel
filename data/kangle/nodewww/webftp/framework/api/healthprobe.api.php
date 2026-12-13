@@ -48,7 +48,7 @@ if (PHP_SAPI === 'cli' && isset($_SERVER['argv'][0])
 class HealthprobeApi extends API
 {
 	const CRON_FILE = '/etc/cron.d/ep_healthprobe';
-	const LOCK_FILE = '/tmp/ep_healthprobe.lock';
+	const LOCK_FILE = '/vhs/kangle/var/log/healthprobe.lock';
 	const LOG_DIR = '/vhs/kangle/var/log';
 	const LOG_FILE = '/vhs/kangle/var/log/healthprobe.log';
 	/* 类型白名单与范围钳制 */
@@ -171,6 +171,38 @@ class HealthprobeApi extends API
 	}
 
 	/**
+	 * 获取本轮探测的互斥锁；任何一步失败都返回 false（失败关闭）
+	 *
+	 * 锁目录必须由 root 拥有且非世界可写，否则本地用户可预置文件/符号链接
+	 * 并长期持有 flock，使探测被永久跳过。锁文件创建后收紧为 0600。
+	 *
+	 * @return resource|false
+	 */
+	private function acquireRunLock()
+	{
+		$dir = dirname(self::LOCK_FILE);
+
+		if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
+			return false;
+		}
+
+		$fp = @fopen(self::LOCK_FILE, 'c');
+
+		if ($fp === false) {
+			return false;
+		}
+
+		@chmod(self::LOCK_FILE, 0600);
+
+		if (!flock($fp, LOCK_EX | LOCK_NB)) {
+			fclose($fp);
+			return false;
+		}
+
+		return $fp;
+	}
+
+	/**
 	 * 一轮完整探测（cron 与「立即全部探测」共用）。
 	 * 单目标异常绝不影响其余目标；返回汇总数组。
 	 *
@@ -178,20 +210,19 @@ class HealthprobeApi extends API
 	 */
 	public function run()
 	{
-		// 防重入：上一轮还在超时等待时本轮直接跳过（1 分钟粒度必备）
-		$lock = @fopen(self::LOCK_FILE, 'c');
+		/* 防重入：上一轮还在超时等待时本轮直接跳过（1 分钟粒度必备）。
+		 * 锁文件放在 root 拥有的日志目录（不能是 /tmp：世界可写目录里
+		 * 本地用户可预置同名文件并长期持有 flock，让探测永久跳过），
+		 * 且获取失败时失败关闭——原实现 fopen 失败仍继续执行，等于并发探测。 */
+		$lock = $this->acquireRunLock();
 
-		if ($lock && !flock($lock, LOCK_EX | LOCK_NB)) {
-			fclose($lock);
-			return 'skipped: previous run still in progress';
+		if ($lock === false) {
+			return 'skipped: lock unavailable or previous run still in progress';
 		}
 
 		if (!$this->enabled()) {
-			if ($lock) {
-				flock($lock, LOCK_UN);
-				fclose($lock);
-			}
-
+			flock($lock, LOCK_UN);
+			fclose($lock);
 			return 'disabled';
 		}
 

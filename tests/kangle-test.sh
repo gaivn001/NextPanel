@@ -951,6 +951,74 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过备份 cron 日志路径校验\n'
 fi
 
+# ── 健康探测的互斥锁不得放在 /tmp，且获取失败必须失败关闭 ──────────
+# 锁文件原为 /tmp/ep_healthprobe.lock：本地用户可预置同名文件并长期持有
+# flock，让每分钟一次的探测永久跳过；fopen 失败时原实现还会继续执行，
+# 等于并发探测。锁必须放在 root 拥有的目录，且任一步失败都不启动本轮。
+_hplock_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_hplock_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_hplock_tmp/probe.php" <<'PHPEOF'
+<?php
+$src = file_get_contents($argv[1]);
+$work = $argv[2];
+function ep_probe_extract($src, $needle)
+{
+    $start = strpos($src, $needle);
+    if ($start === false) return '';
+    $open = strpos($src, '{', $start);
+    $depth = 0;
+    $len = strlen($src);
+    for ($i = $open; $i < $len; ++$i) {
+        if ($src[$i] === '{') ++$depth;
+        elseif ($src[$i] === '}' && --$depth === 0) return substr($src, $start, $i - $start + 1);
+    }
+    return '';
+}
+$bad = array();
+$method = ep_probe_extract($src, 'private function acquireRunLock(');
+if ($method === '') {
+    $bad[] = 'helper_missing';
+} else {
+    $method = preg_replace('/^\s*private\s+function/', 'public function', $method, 1);
+    $lock = $work . '/healthprobe.lock';
+    eval('class HpLockProbe { const LOCK_FILE = ' . var_export($lock, true) . '; ' . $method . ' }');
+    $p = new HpLockProbe();
+    $fp = $p->acquireRunLock();
+    if (!is_resource($fp)) {
+        $bad[] = 'acquire_failed';
+    } else {
+        if ((@fileperms($lock) & 0777) !== 0600) $bad[] = 'mode_not_0600';
+        if ($p->acquireRunLock() !== false) $bad[] = 'not_exclusive';
+    }
+    // 目录不可创建时必须失败关闭，而不是无锁继续。
+    eval('class HpLockBadProbe { const LOCK_FILE = "/dev/null/ep-probe/x.lock"; ' . $method . ' }');
+    $bp = new HpLockBadProbe();
+    if ($bp->acquireRunLock() !== false) $bad[] = 'fail_open';
+}
+if (strpos($src, "'/tmp/ep_healthprobe.lock'") !== false) $bad[] = 'lock_in_tmp';
+if (strpos($src, "const LOCK_FILE = '/vhs/kangle/var/log/healthprobe.lock';") === false) $bad[] = 'lock_not_moved';
+$run = ep_probe_extract($src, 'public function run(');
+if (strpos($run, 'acquireRunLock(') === false) $bad[] = 'run_not_wired';
+if (strpos($run, '$lock === false') === false) $bad[] = 'run_not_fail_closed';
+if (strpos($run, 'fopen(self::LOCK_FILE') !== false) $bad[] = 'run_opens_unlocked';
+printf("healthprobe_lock %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _hplock_out="$(php "$_hplock_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/api/healthprobe.api.php" \
+    "$_hplock_tmp" 2>&1)"
+  _hplock_rc=$?
+  rm -rf -- "$_hplock_tmp"
+  if [ "$_hplock_rc" -eq 0 ]; then
+    ok "健康探测锁在 root 目录、权限 0600，且获取失败时失败关闭"
+  else
+    bad "健康探测锁仍在 /tmp 或获取失败后无锁继续运行"
+    printf '       healthprobe_lock_probe_rc=%s %s\n' "$_hplock_rc" "$_hplock_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过健康探测锁校验\n'
+fi
+
 # ── phpMyAdmin SSO 令牌必须绑定客户端，不能跨主机重放 ────────────
 # 令牌以 HttpOnly Cookie 下发，本身就是一次性凭据：只带 db 与过期时间时，
 # 任何拿到它的一方（日志 / 浏览历史 / Referer）在 TTL 内都能换到数据库登录。
