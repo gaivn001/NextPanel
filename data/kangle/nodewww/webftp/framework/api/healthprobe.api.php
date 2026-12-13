@@ -618,8 +618,13 @@ class HealthprobeApi extends API
 			curl_setopt($ch, CURLOPT_MAXREDIRS, 3);
 			curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, $timeout);
 			curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
-			curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-			curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
+			/* 探测结论决定「线上站点是否健康」，必须校验证书与主机名：
+			 * 关闭校验时，任何能插入流量的位置（DNS 污染、代理劫持、
+			 * 错误的回源）都能用自签证书冒充目标并返回 200，把宕机
+			 * 报成健康。目标证书本身有问题时按探测失败处理，由管理员
+			 * 修复证书，不提供降级开关。 */
+			curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+			curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
 			curl_setopt($ch, CURLOPT_USERAGENT, 'NextPanel-HealthProbe/1.0');
 			$body = curl_exec($ch);
 
@@ -640,8 +645,9 @@ class HealthprobeApi extends API
 					'ignore_errors' => true,
 				),
 				'ssl' => array(
-					'verify_peer' => false,
-					'verify_peer_name' => false,
+					// 与 curl 分支保持同一策略：不校验证书就等于允许冒充。
+					'verify_peer' => true,
+					'verify_peer_name' => true,
 				),
 			));
 			$fp = @fopen($url, 'rb', false, $ctx);

@@ -1146,6 +1146,114 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过证书文件名校验\n'
 fi
 
+# ── HTTPS 健康探测必须校验证书，不能让自签证书冒充目标 ────────────
+_htls_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_htls_tmp" ] && command -v php >/dev/null 2>&1 \
+   && command -v python3 >/dev/null 2>&1 && command -v openssl >/dev/null 2>&1; then
+  _htls_port="$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()')"
+  _htls_hport="$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()')"
+  openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=127.0.0.1' \
+    -keyout "$_htls_tmp/key.pem" -out "$_htls_tmp/cert.pem" >/dev/null 2>&1
+  cat > "$_htls_tmp/serve.py" <<'PYEOF'
+import http.server, ssl, sys
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = b'healthy'
+        self.send_response(200)
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def log_message(self, *a):
+        pass
+port = int(sys.argv[1])
+srv = http.server.HTTPServer(('127.0.0.1', port), H)
+if len(sys.argv) > 2:
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(sys.argv[2], sys.argv[3])
+    srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+srv.serve_forever()
+PYEOF
+  python3 "$_htls_tmp/serve.py" "$_htls_port" "$_htls_tmp/cert.pem" "$_htls_tmp/key.pem" >/dev/null 2>&1 &
+  _htls_pid=$!
+  python3 "$_htls_tmp/serve.py" "$_htls_hport" >/dev/null 2>&1 &
+  _htls_hpid=$!
+  for _i in 1 2 3 4 5 6 7 8 9 10; do
+    if python3 -c "import socket
+s=socket.socket()
+s.settimeout(0.5)
+s.connect_ex(('127.0.0.1',$_htls_port))
+s.close()" 2>/dev/null; then
+      break
+    fi
+    sleep 0.3
+  done
+  cat > "$_htls_tmp/probe.php" <<'PHPEOF'
+<?php
+$src = file_get_contents($argv[1]);
+function ep_probe_extract($src, $needle)
+{
+    $start = strpos($src, $needle);
+    if ($start === false) return '';
+    $open = strpos($src, '{', $start);
+    $depth = 0;
+    $len = strlen($src);
+    for ($i = $open; $i < $len; ++$i) {
+        if ($src[$i] === '{') ++$depth;
+        elseif ($src[$i] === '}' && --$depth === 0) return substr($src, $start, $i - $start + 1);
+    }
+    return '';
+}
+$bad = array();
+$methods = '';
+foreach (array('probeHttp', 'targetHost', 'targetPort', 'bracketedHost') as $name) {
+    $body = ep_probe_extract($src, 'private function ' . $name . '(');
+    if ($body === '') {
+        $bad[] = 'missing_' . $name;
+        continue;
+    }
+    // 仅放宽可见性，方法体逐字不变。
+    $methods .= preg_replace('/private function/', 'public function', $body, 1) . "\n";
+}
+if (!$bad) {
+    eval('class EPHealthProbeProbe { ' . $methods . ' }');
+    $probe = new EPHealthProbeProbe();
+    // 自签证书 + 200：关闭校验时会被判为健康，这正是要堵的冒充路径。
+    $r = $probe->probeHttp(array('url' => $argv[2]), 5);
+    if (!empty($r['ok'])) $bad[] = 'selfsigned_accepted';
+    $reason = isset($r['reason']) ? $r['reason'] : '';
+    if (stripos($reason, 'certificate') === false && stripos($reason, 'ssl') === false) {
+        $bad[] = 'tls_reason_missing';
+    }
+    // 明文探测不受影响，避免把证书校验做成“一律失败”。
+    $r2 = $probe->probeHttp(array('url' => $argv[3]), 5);
+    if (empty($r2['ok'])) $bad[] = 'plain_http_broken';
+}
+if (preg_match('/VERIFYPEER\s*,\s*false/i', $src) || preg_match('/VERIFYHOST\s*,\s*0/', $src)) {
+    $bad[] = 'curl_verify_disabled';
+}
+if (preg_match("/'verify_peer'\s*=>\s*false/", $src) || preg_match("/'verify_peer_name'\s*=>\s*false/", $src)) {
+    $bad[] = 'stream_verify_disabled';
+}
+printf("health_tls %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _htls_out="$(php "$_htls_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/api/healthprobe.api.php" \
+    "https://127.0.0.1:$_htls_port/" "http://127.0.0.1:$_htls_hport/" 2>&1)"
+  _htls_rc=$?
+  kill "$_htls_pid" "$_htls_hpid" >/dev/null 2>&1
+  wait "$_htls_pid" "$_htls_hpid" >/dev/null 2>&1
+  rm -rf -- "$_htls_tmp"
+  if [ "$_htls_rc" -eq 0 ]; then
+    ok "HTTPS 探测校验证书，自签证书不再被判定为健康"
+  else
+    bad "HTTPS 探测未校验证书，可被自签证书冒充"
+    printf '       health_tls_probe_rc=%s %s\n' "$_htls_rc" "$_htls_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php/python3/openssl，跳过 HTTPS 探测证书校验\n'
+fi
+
 # ── vhs.db 的 WAL/SHM 边车文件必须与主库同为 0600 ──────────────────
 # WAL 模式下新写入先落 vhs.db-wal，里面同样有口令哈希与远程备份凭据；
 # 默认 umask 会把它建为 0644，只收紧主库等于没收紧。

@@ -26,6 +26,13 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- HTTPS 健康探测恢复证书与主机名校验。curl 分支固定 `CURLOPT_SSL_VERIFYPEER=false`、
+  `CURLOPT_SSL_VERIFYHOST=0`，stream 分支同样 `verify_peer=false`，等于让任何能插入
+  流量的位置（DNS 污染、代理劫持、错误回源）用自签证书冒充被探测站点并返回 200，
+  把宕机报成健康。现两个分支一律校验证书与主机名，目标证书有问题按探测失败处理，
+  并在原因里保留 `certificate`/`ssl` 字样便于定位；不提供降级开关。`kangle-test`
+  用 python3 起一个自签证书 HTTPS 服务做真实探测：旧实现判定健康（RED），修复后
+  判定失败，同时校验明文 HTTP 探测未被误伤。
 - `vhs.db` 的 WAL/SHM 边车文件与主库一同收紧为 0600。数据库开启 WAL 后，新写入
   先落到 `vhs.db-wal`，其中同样有口令哈希、站点与远程备份凭据；边车文件由 SQLite
   按 umask 创建为 0644，而旧代码只对主库 `@chmod(..., 0600)`，在 0755 的 `etc/`
