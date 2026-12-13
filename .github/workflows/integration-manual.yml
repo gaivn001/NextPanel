@@ -1,0 +1,29 @@
+name: Integration Manual
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/integration-manual.yml
+
+permissions:
+  contents: read
+
+jobs:
+  smoke-up:
+    name: 真实起容器冒烟
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 运行 tests/smoke.sh --up
+        env:
+          SMOKE_PHP_FPM: '1'
+          SMOKE_SOCKET_PROXY: '1'
+        run: ./tests/smoke.sh --up
+
+      - name: 失败时导出容器日志
+        if: failure()
+        run: |
+          docker compose -f docker-compose.yml logs --no-color --tail=300 || true
