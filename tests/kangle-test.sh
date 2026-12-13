@@ -2810,6 +2810,175 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 python3 或节点 wget，跳过重定向 SSRF 行为验证\n'
 fi
 
+# ── 站点远程下载 URL 不得成为节点 shell 命令片段 ─────────────
+# FILTER_VALIDATE_URL 与公网 IP 校验只判断 URL/网段，都会放行 ; > $() 反引号。
+# shell.whm 又把 ${url:url} 无引号替换进命令，站点用户因此可在 runas=user 下
+# 注入额外 shell 命令。探针加载真实控制器，只有控制器放行时才执行真实 XML
+# 命令模板；引号逃逸与恶意文件名必须到不了节点，URL 分隔符即使进入 XML 也只能
+# 是字面参数，正常查询串仍须原样作为一个 argv 传给 wget。
+_wget_shell_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_wget_shell_tmp" ] && command -v php >/dev/null 2>&1 \
+   && command -v python3 >/dev/null 2>&1; then
+  cat > "$_wget_shell_tmp/controller_probe.php" <<'PHPEOF'
+<?php
+$url = $argv[1];
+$capture = $argv[2];
+$filename = isset($argv[4]) ? $argv[4] : 'download.bin';
+$_REQUEST = array('url' => $url, 'filename' => $filename, 'dir' => '/downloads');
+function needRole($role) {}
+function getRole($role) { return 'probe-vhost'; }
+function ep_request_str($key, $default = '', $source = null, $filter = true)
+{
+    $source = is_array($source) ? $source : $_REQUEST;
+    return isset($source[$key]) && is_scalar($source[$key]) ? strval($source[$key]) : $default;
+}
+function filterParam($value, $type = 'param')
+{
+    $value = trim(strval($value));
+    if ($type === 'url') return filter_var($value, FILTER_VALIDATE_URL) ? $value : '';
+    if ($type === 'dir' || $type === 'path') {
+        // 与 runtime.php 的路径白名单一致；本探针不涉及 .. 段，穿越由控制器另行检查。
+        return preg_match('/^[\\/\p{L}\p{N} ._+\-@%(),=\[\]{}!]+$/u', $value) ? $value : '';
+    }
+    return $value;
+}
+require $argv[3] . '/framework/lib/urlguard.php';
+class Control
+{
+    public function require_post() {}
+    public function assign($key, $value) {}
+    public function display($template) {}
+}
+class ProbeWhmResult
+{
+    public function getCode() { return 0; }
+    public function get($key) { return 'probe-session'; }
+}
+function apicall($module, $method, $args)
+{
+    file_put_contents($GLOBALS['capture'], json_encode($args[2]));
+    return new ProbeWhmResult();
+}
+$GLOBALS['capture'] = $capture;
+require $argv[3] . '/vhost/control/shell.ctl.php';
+$ctl = new ShellControl();
+$ctl->wget();
+PHPEOF
+  cat > "$_wget_shell_tmp/probe.py" <<'PYEOF'
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+
+php_probe, whm_file, tmpdir = sys.argv[1:4]
+# controller_probe.php 的第三个参数是真实 webftp 根，由 shell 调用方传入本环境变量。
+webftp = os.environ['NP_PROBE_WEBFTP']
+tmp = Path(tmpdir)
+fake_home = tmp / 'fake-kangle'
+(fake_home / 'bin').mkdir(parents=True)
+fake_wget = fake_home / 'bin' / 'wget'
+fake_wget.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$NP_PROBE_ARGS"\n')
+fake_wget.chmod(0o700)
+
+xml_root = ET.parse(whm_file).getroot()
+command = None
+for extend in xml_root.findall('extend'):
+    if extend.attrib.get('name') == 'wget':
+        command = extend.find('commands/command').text.strip()
+        break
+if command is None:
+    print('site_wget_shell PROBE_ERROR: wget extend missing')
+    sys.exit(2)
+
+injected_url = tmp / 'injected-by-url'
+injected_quote = tmp / 'injected-by-quote'
+injected_file = tmp / 'injected-by-filename'
+malicious = 'http://8.8.8.8/;>' + str(injected_url) + ';#'
+quote_escape = "http://8.8.8.8/';>" + str(injected_quote) + ";#"
+filename_attack = 'download;>' + injected_file.name + ';#'
+benign = 'http://8.8.8.8/download?q=1&x=2'
+cases = (
+    ('separator', malicious, 'download.bin'),
+    ('quote_escape', quote_escape, 'download.bin'),
+    ('filename', benign, filename_attack),
+    ('benign', benign, 'download.bin'),
+)
+results = {}
+for label, url, filename in cases:
+    capture = tmp / (label + '.json')
+    args_file = tmp / (label + '.args')
+    proc = subprocess.run(['php', php_probe, url, str(capture), webftp, filename],
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10)
+    if proc.returncode != 0:
+        print('site_wget_shell PROBE_ERROR: controller rc=%d %s' % (
+            proc.returncode, proc.stderr.decode('utf-8', 'replace')))
+        sys.exit(2)
+    forwarded = capture.exists()
+    run_rc = None
+    if forwarded:
+        # 确认捕获的是结构化参数，而不是探针意外写出的其它内容。
+        attr = json.loads(capture.read_text())
+        if attr.get('url') != url or attr.get('file') != '/downloads/' + filename:
+            print('site_wget_shell PROBE_ERROR: captured arguments mismatch')
+            sys.exit(2)
+        rendered = command
+        replacements = {
+            '${kangle_home}': str(fake_home),
+            '${exe}': '',
+            '${url:ext_arg}': '',
+            '${url:url}': url,
+            '${vhfile:$file}': '/downloads/' + filename,
+        }
+        for needle, value in replacements.items():
+            rendered = rendered.replace(needle, value)
+        env = os.environ.copy()
+        env['NP_PROBE_ARGS'] = str(args_file)
+        run = subprocess.run(rendered, shell=True, executable='/bin/sh', env=env, cwd=str(tmp),
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10)
+        run_rc = run.returncode
+    results[label] = (forwarded, run_rc, args_file)
+
+bad = []
+sep_forwarded, _, _ = results['separator']
+quote_forwarded, _, _ = results['quote_escape']
+file_forwarded, _, _ = results['filename']
+ben_forwarded, ben_rc, ben_args = results['benign']
+if injected_url.exists() or injected_quote.exists():
+    bad.append('shell_command_injected')
+if quote_forwarded:
+    bad.append('quote_escape_forwarded')
+if file_forwarded or injected_file.exists():
+    bad.append('filename_shell_injected')
+if not ben_forwarded or ben_rc != 0:
+    bad.append('normal_download_rejected')
+else:
+    argv = ben_args.read_text().splitlines() if ben_args.exists() else []
+    if benign not in argv or '--max-redirect=0' not in argv:
+        bad.append('normal_download_argv_changed')
+print('site_wget_shell %s separator_forwarded=%s url_injected=%s quote_forwarded=%s filename_forwarded=%s file_injected=%s benign_rc=%s' % (
+    'BAD:' + ','.join(bad) if bad else 'all_ok',
+    'yes' if sep_forwarded else 'no', 'yes' if injected_url.exists() or injected_quote.exists() else 'no',
+    'yes' if quote_forwarded else 'no', 'yes' if file_forwarded else 'no',
+    'yes' if injected_file.exists() else 'no', str(ben_rc)))
+sys.exit(1 if bad else 0)
+PYEOF
+  _wget_shell_out="$(NP_PROBE_WEBFTP="$ROOT/data/kangle/nodewww/webftp" \
+    python3 "$_wget_shell_tmp/probe.py" "$_wget_shell_tmp/controller_probe.php" \
+    "$ROOT/data/kangle/webadmin/shell.whm" "$_wget_shell_tmp" 2>&1)"
+  _wget_shell_rc=$?
+  rm -rf -- "$_wget_shell_tmp"
+  if [ "$_wget_shell_rc" -eq 0 ]; then
+    ok "站点 wget 拒绝 URL shell 注入，正常下载参数保持完整"
+  else
+    bad "站点 wget 的 URL 可注入节点 shell 命令"
+    printf '       site_wget_shell_probe_rc=%s %s\n' "$_wget_shell_rc" "$_wget_shell_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php/python3，跳过站点 wget 命令注入行为验证\n'
+fi
+
 # PHP 模块创建后置钩子必须用真实 doc_root：vhost API 没有 getDocRoot 方法
 grep -Fq "isset(\$params['doc_root'])" "$ROOT/data/kangle/nodewww/webftp/modules/php/php.php" \
   && ok "PHP 模块使用真实站点根目录" || bad "PHP 模块取不到站点根目录"

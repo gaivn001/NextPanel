@@ -19,13 +19,16 @@ class ShellControl extends Control
 		$this->require_post();
 		$arr['url'] = filterParam(ep_request_str('url', '', null, false), 'url');
 
-		if ($arr['url'] === '' || !ep_is_public_http_url($arr['url'])) {
+		/* 节点模板用单引号包住 URL；单引号本身会跳出该边界，必须在面板侧拒绝。
+		 * 其它 shell 分隔符留在单引号内只是 URL 字面量，不影响正常查询参数。 */
+		if ($arr['url'] === '' || !ep_is_public_http_url($arr['url']) || strpos($arr['url'], "'") !== false) {
 			exit('请输入合法的 http/https 下载地址');
 		}
 
 		/* filename 会拼成站点内的落盘路径：必须限制为单段文件名，
 		 * 否则 ../ 可让站点用户把下载内容写到站点目录之外。 */
-		$filename = ep_request_str('filename');
+		// 与 dir 同口径剔除 shell 元字符；节点再用单引号包住完整落盘路径。
+		$filename = filterParam(ep_request_str('filename'), 'dir');
 
 		if ($filename === '') {
 			exit('请输入存放文件名');

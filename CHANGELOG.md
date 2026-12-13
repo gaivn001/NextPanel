@@ -26,6 +26,16 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 站点远程下载的 URL 与文件名不能再注入节点 shell 命令。此前 `shell.ctl.php`
+  只用 `FILTER_VALIDATE_URL` 与公网地址检查验证 URL，这两类检查都会放行 `;`、`>`、
+  `$()` 等 shell 语法，文件名也只检查路径分隔符；`shell.whm` 又把两个值不加引号
+  替换进 `runas=user` 的 `wget` 命令，站点用户因此可借远程下载在节点站点账号下
+  执行额外命令。现节点模板将 URL 与完整落盘路径分别置于单引号内，面板拒绝唯一
+  能跳出该边界的单引号 URL，文件名复用 `dir` 路径白名单剔除 shell 元字符；正常
+  多参数查询串仍作为单个 argv 传给 `wget`，上一轮 `--max-redirect=0` 防 SSRF 不变。
+  `kangle-test` 新增真实控制器 + XML 命令行为探针，修复前 URL 与文件名均可注入
+  并创建攻击标记文件（RED：`PASS=1310 FAIL=1`），修复后三种攻击路径全部封堵、
+  正常下载参数保持不变（GREEN：`PASS=1311 FAIL=0`）；静态冒烟门禁同步覆盖命令形态。
 - 站点远程下载不再跟随 HTTP 重定向，封堵“公网首跳、内网落点”的 SSRF 回读。
   `shell.ctl.php` 的 `ep_is_public_http_url()` 只校验用户提交的首个 URL，而节点
   `shell.whm` 原来直接执行默认会跟随 30x 的 `wget`：站点用户可提交一个公网
