@@ -2,8 +2,13 @@
 /**
  * phpMyAdmin 单点登录令牌工具（签发 / 校验）
  * 被 vhost 面板 dbadmin() 与 phpMyAdmin SignonScript 共同包含。
- * 令牌格式： base64url(dbName) . base64url(exp) . HMAC_SHA256(payload, SECRET)
- * 令牌仅携带 db 名与过期时间，绝不携带任何密码。
+ * 令牌格式： base64url(dbName) . base64url(exp) . base64url(ip) . HMAC_SHA256(payload, SECRET)
+ * 令牌仅携带 db 名、过期时间与客户端 IP，绝不携带任何密码。
+ *
+ * 为什么绑定 IP：令牌本身就是一次性凭据（浏览器凭它换到数据库登录）。只带
+ * db + exp 时，任何拿到令牌的一方（访问日志、浏览历史、Referer 外泄）在 TTL
+ * 内都能在别的主机上完成登录。绑定签发时的 REMOTE_ADDR 后，换主机即失效；
+ * 同一浏览器刷新/重放仍可用，不影响 phpMyAdmin 内部 reload。
  */
 
 if (!function_exists('pma_sso_base64url_encode')) {
@@ -50,6 +55,21 @@ if (!function_exists('pma_sso_secret_ready')) {
     }
 }
 
+if (!function_exists('pma_sso_client_ip')) {
+    /**
+     * 当前请求的客户端地址（签发与校验两侧同源）
+     *
+     * 只用 REMOTE_ADDR：X-Forwarded-For 可被客户端随意伪造，拿它绑定等于没绑。
+     *
+     * @return string
+     */
+    function pma_sso_client_ip()
+    {
+        return isset($_SERVER['REMOTE_ADDR']) && is_string($_SERVER['REMOTE_ADDR'])
+            ? trim($_SERVER['REMOTE_ADDR']) : '';
+    }
+}
+
 if (!function_exists('pma_sso_sign')) {
     /**
      * 签发单点登录令牌
@@ -63,7 +83,8 @@ if (!function_exists('pma_sso_sign')) {
             return '';
         }
         $payload = pma_sso_base64url_encode($dbName) . '.'
-            . pma_sso_base64url_encode((string) (time() + PMA_SSO_TOKEN_TTL));
+            . pma_sso_base64url_encode((string) (time() + PMA_SSO_TOKEN_TTL)) . '.'
+            . pma_sso_base64url_encode(pma_sso_client_ip());
         $sig = hash_hmac('sha256', $payload, PMA_SSO_SECRET);
         return $payload . '.' . $sig;
     }
@@ -122,18 +143,24 @@ if (!function_exists('pma_sso_verify')) {
         if (!pma_sso_secret_ready()) {
             return false;
         }
-        if (!is_string($token) || substr_count($token, '.') !== 2) {
+        if (!is_string($token) || substr_count($token, '.') !== 3) {
             return false;
         }
-        list($b64Db, $b64Exp, $sig) = explode('.', $token);
-        $payload = $b64Db . '.' . $b64Exp;
+        list($b64Db, $b64Exp, $b64Ip, $sig) = explode('.', $token);
+        $payload = $b64Db . '.' . $b64Exp . '.' . $b64Ip;
         $expected = hash_hmac('sha256', $payload, PMA_SSO_SECRET);
         if (!hash_equals($expected, $sig)) {
             return false;
         }
         $dbName = pma_sso_base64url_decode($b64Db);
         $exp = (int) pma_sso_base64url_decode($b64Exp);
+        $tokenIp = pma_sso_base64url_decode($b64Ip);
         if ($exp < time()) {
+            return false;
+        }
+        /* 令牌只能由签发它的那台客户端使用：换主机即失效，挡住日志 / 历史
+         * 记录 / Referer 拿到令牌后的异地重放。 */
+        if ($tokenIp === false || $tokenIp !== pma_sso_client_ip()) {
             return false;
         }
         if ($expectDb !== '' && $expectDb !== $dbName) {

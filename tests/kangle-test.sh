@@ -566,6 +566,41 @@ else
 fi
 [ -z "$_sso_tmp" ] || rm -rf -- "$_sso_tmp"
 
+# ── phpMyAdmin SSO 令牌必须绑定客户端，不能跨主机重放 ────────────
+# 令牌以 HttpOnly Cookie 下发，本身就是一次性凭据：只带 db 与过期时间时，
+# 任何拿到它的一方（日志 / 浏览历史 / Referer）在 TTL 内都能换到数据库登录。
+# 这里用真实 lib 文件签发并校验：同 IP 必须通过，换 IP 必须拒绝。
+PMA_LIB="$ROOT/data/kangle/nodewww/dbadmin_sso_lib.php"
+_pma_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_pma_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_pma_tmp/probe.php" <<'PHPEOF'
+<?php
+define('PMA_SSO_SECRET', str_repeat('k', 64));
+define('PMA_SSO_TOKEN_TTL', 120);
+include $argv[1];
+$_SERVER['REMOTE_ADDR'] = '203.0.113.7';
+$token = pma_sso_sign('db_demo');
+$same = pma_sso_verify($token, 'db_demo');
+$_SERVER['REMOTE_ADDR'] = '198.51.100.9';
+$other = pma_sso_verify($token, 'db_demo');
+$_SERVER['REMOTE_ADDR'] = '203.0.113.7';
+$badDb = pma_sso_verify($token, 'db_other');
+printf("same=%s other=%s wrongdb=%s\n", var_export($same, true), var_export($other, true), var_export($badDb, true));
+exit($same === 'db_demo' && $other === false && $badDb === false ? 0 : 1);
+PHPEOF
+  _pma_out="$(php "$_pma_tmp/probe.php" "$PMA_LIB" 2>&1)"
+  _pma_rc=$?
+  if [ "$_pma_rc" -eq 0 ]; then
+    ok "phpMyAdmin SSO 令牌绑定客户端且拒绝跨库"
+  else
+    bad "phpMyAdmin SSO 令牌可被其他主机重放"
+    printf '       pma_sso_probe_rc=%s %s\n' "$_pma_rc" "$_pma_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 SSO 令牌绑定验证\n'
+fi
+[ -z "$_pma_tmp" ] || rm -rf -- "$_pma_tmp"
+
 # ── SSO 交接入口：两端不得各自维护一份「只比主机名」的副本 ─────────
 # admin / vhost 的 sso.ctl.php 各有一份 _safeSsoRedirect()，逻辑与已收紧的
 # ep_sso_safe_redirect() 漂移：只要 sso_allowed_hosts 里是裸主机名，同机的

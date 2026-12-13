@@ -56,6 +56,13 @@
   （面板大量内联 `<script>`，限死 script-src 会整站失效）；已核实面板所有表单
   同站提交、无 `<base>`/`<object>`/`<iframe>`，故不影响现有功能。`kangle-test`
   新增三条指令的静态断言，`smoke.sh` 容器实测同步校验响应头真实携带这三条。
+- phpMyAdmin SSO 令牌绑定客户端地址，堵住跨主机重放。令牌以 HttpOnly Cookie
+  下发，本身就是换数据库登录的凭据；旧格式只有 `db` 与过期时间，任何拿到它
+  的一方（访问日志、浏览历史、Referer 外泄）在 120 秒 TTL 内都能在别的机器上
+  完成登录。现令牌载荷增加 `REMOTE_ADDR`（不信任可伪造的 `X-Forwarded-For`），
+  校验时要求与当前请求地址一致，token 段数同步收紧为 3 个点。同一浏览器刷新
+  不受影响。`kangle-test` 用真实签发/校验函数验证「同 IP 通过、换 IP 拒绝、
+  跨库拒绝」。旧格式令牌在 TTL 内自然过期，不做兼容。
 - admin / vhost 的 SSO 交接入口不再各自维护「只比主机名」的跳转校验。两端
   `_safeSsoRedirect()` 是共享函数收紧前的副本，只要 `sso_allowed_hosts` 配的是
   裸主机名，同机的其他端口（`https://panel:8443/`）和 HTTPS 页面里的明文地址
