@@ -26,6 +26,17 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- DNS 服务器 NS 与辅服务器地址新增白名单校验，封堵 zone / named.conf 注入。
+  `serverAdd`、`slaveAdd` 等入口此前只要求 `ns` 以 `.` 结尾，`ns1.evil.\n@ IN A
+  203.0.113.9;x.` 这类值末尾仍是点，会原样进入 zone 文件并新增任意记录，且能通过
+  `named-checkzone`；辅服务器地址则会拼进 named.conf 的 `server <addr>` 指令，换行
+  可直接闭合语句注入配置段。现新增共享校验函数 `ep_dns_hostname_valid()`（标准
+  域名标签，拒绝空白/控制字符/引号/分号/斜杠与空标签）和 `ep_dns_address_valid()`
+  （IPv4/IPv6 或合法主机名），并在 `servers.ctl.php`、`slave.ctl.php` 的增改入口、
+  `ServerAPI::serverUpdate`、`SlaveAPI::slaveUpdate` 以及 `BindAPI::domainWriteConf`
+  / `writeDomainConfig` 渲染落点统一调用；渲染阶段发现历史脏数据直接失败关闭，
+  不再把可疑值写进配置文件。`kangle-test` 用真实 `domainWriteConf()` 验证恶意 ns
+  不落盘、正常 ns 仍可写入，并断言所有写入与渲染路径复用同一组校验函数。
 - DNS 域名的默认管理口令与 salt 改用 CSPRNG 生成。`api/control/dns.ctl.php::get_salt()`
   原先用 `rand()` 逐个取字符，而该函数的输出会作为新域名的默认管理口令（`get_salt(6)`）
   与 salt（`get_salt()`）直接下发。`rand()` 是可预测的进程级伪随机序列，`srand()`

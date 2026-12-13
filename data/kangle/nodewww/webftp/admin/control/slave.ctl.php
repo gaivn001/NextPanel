@@ -63,6 +63,12 @@ class SlaveControl extends Control
 			exit('域名服务器最后需要加上.(点),如ns.kanglesoft.com.');
 		}
 
+		// ns 进 zone，slave 进 named.conf 的 server 指令，两者都必须拒绝
+		// 换行/分号等可改写语法的字符。
+		if (!ep_dns_hostname_valid($arr['ns']) || !ep_dns_address_valid($arr['slave'])) {
+			exit('NS 或从服务器地址格式不合法');
+		}
+
 		if (!daocall('slaves', 'slaveAdd', array($arr))) {
 			exit('添加失败');
 		}
@@ -143,6 +149,10 @@ class SlaveControl extends Control
 
 		if (substr($arr['ns'], 0 - 1) != '.') {
 			exit('域名服务器最后需要加上.(点),如ns.kanglesoft.com.');
+		}
+
+		if (!ep_dns_hostname_valid($arr['ns']) || !ep_dns_address_valid($arr['slave'])) {
+			exit('NS 或从服务器地址格式不合法');
 		}
 
 		if (apicall('slave', 'slaveUpdate', array($arr['server'], $oldslave, $arr))) {

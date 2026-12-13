@@ -3,6 +3,14 @@ class SlaveAPI extends API
 {
 	public function slaveUpdate($server, $oldslave, $arr)
 	{
+		// ns 进 zone 的 NS 记录，slave 进 named.conf 的 server 指令；两者都不得
+		// 携带换行/分号。API 边界统一校验，避免绕过表单直达 DAO。
+		if (!is_array($arr) || !isset($arr['ns'], $arr['slave'])
+			|| !ep_dns_hostname_valid($arr['ns']) || !ep_dns_address_valid($arr['slave'])) {
+			trigger_error('NS 或从服务器地址格式非法');
+			return false;
+		}
+
 		/* slavesGet() 只接受关联数组（server/slave 两个条件）；原实现传了
 		 * 「字符串 + 字符串」两个位置参数，DAO 会忽略并返回全部行的列表，
 		 * 随后 $slave['ns'] 读不到、比较恒为不等，每次保存都白跑一次 named 重建。

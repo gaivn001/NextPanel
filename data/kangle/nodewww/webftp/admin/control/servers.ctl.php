@@ -17,6 +17,11 @@ class ServersControl extends Control
 			exit('NS最后请加上.,如ns.kanglesoft.com.');
 		}
 
+		// ns 会原样写入每个 zone 的 NS 记录：换行可追加任意记录。
+		if (!ep_dns_hostname_valid($arr['ns'])) {
+			exit('NS 格式不合法');
+		}
+
 		if (!daocall('servers', 'serverAdd', array($arr))) {
 			exit('添加失败');
 		}
@@ -87,6 +92,10 @@ class ServersControl extends Control
 
 		if (!$arr['ns']) {
 			exit('ns不能为空');
+		}
+
+		if (!ep_dns_hostname_valid($arr['ns'])) {
+			exit('NS 格式不合法');
 		}
 
 		if (!$oldserver) {

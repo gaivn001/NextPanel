@@ -506,6 +506,56 @@ function ep_strip_html_chars($v)
 }
 
 /**
+ * 校验 DNS 主机名（NS 记录与 named.conf 的 server 地址）
+ *
+ * 这类值会被原样拼进 BIND zone 文件与 named.conf：换行可追加任意 zone 指令，
+ * 空格/分号/引号/斜杠可闭合语法或穿越路径。只放行标准域名标签（字母数字与
+ * 连字符，不以连字符开头/结尾），末尾点可有可无。
+ *
+ * @param mixed $name
+ * @return bool
+ */
+function ep_dns_hostname_valid($name)
+{
+	if (!is_string($name)) {
+		return false;
+	}
+
+	$name = rtrim($name, '.');
+
+	if ($name === '' || strlen($name) > 253) {
+		return false;
+	}
+
+	foreach (explode('.', $name) as $label) {
+		if ($label === '' || strlen($label) > 63
+			|| !preg_match('/^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/', $label)) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
+/**
+ * 校验 DNS 服务器地址：IPv4/IPv6 或合法主机名
+ * @param mixed $addr
+ * @return bool
+ */
+function ep_dns_address_valid($addr)
+{
+	if (!is_string($addr) || $addr === '') {
+		return false;
+	}
+
+	if (filter_var($addr, FILTER_VALIDATE_IP) !== false) {
+		return true;
+	}
+
+	return ep_dns_hostname_valid($addr);
+}
+
+/**
  * 归一化站点根目录（写入会话前调用）
  *
  * 为什么需要：站点文件管理的逐段软链校验以 $_SESSION['webftp_docroot'] 为起点。

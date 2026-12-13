@@ -674,6 +674,122 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 DNS 凭据随机性验证\n'
 fi
 
+# ── DNS 服务器 NS / 辅服务器地址不得注入 zone 与 named.conf ────────
+# serverAdd/slaveAdd 只要求 ns 以 '.' 结尾，换行可追加任意 zone 指令：
+# "ns1.evil.\n@ IN A 203.0.113.9;x." 末尾仍是 '.'，会随 zone 文件发布并
+# 通过 named-checkzone。slave 地址同理会闭合 named.conf 的 server { } 段。
+# 探针直接跑真实 domainWriteConf()：恶意 ns 不得落到磁盘，正常 ns 仍须写入。
+_ns_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_ns_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_ns_tmp/probe.php" <<'PHPEOF'
+<?php
+$runtime = file_get_contents($argv[1]);
+$bind = file_get_contents($argv[2]);
+function ep_probe_extract($src, $needle)
+{
+    $start = strpos($src, $needle);
+    if ($start === false) return '';
+    $open = strpos($src, '{', $start);
+    $depth = 0;
+    $len = strlen($src);
+    for ($i = $open; $i < $len; ++$i) {
+        if ($src[$i] === '{') ++$depth;
+        elseif ($src[$i] === '}' && --$depth === 0) return substr($src, $start, $i - $start + 1);
+    }
+    return '';
+}
+$bad = array();
+$have_helpers = true;
+foreach (array('function ep_dns_hostname_valid(', 'function ep_dns_address_valid(') as $needle) {
+    $body = ep_probe_extract($runtime, $needle);
+    if ($body === '') { $have_helpers = false; break; }
+    eval($body);
+}
+if (!$have_helpers) {
+    $bad[] = 'helpers_missing';
+} else {
+    foreach (array('ns1.kanglesoft.com.', 'ns.example.com', 'a.b', 'kangle-soft.com') as $h) {
+        if (!ep_dns_hostname_valid($h)) $bad[] = 'host_ok';
+    }
+    $bad_hosts = array(
+        "ns1.evil.\n@ IN A 203.0.113.9;x.", "ns1.evil.\r@ IN A 203.0.113.9;x.",
+        'ns1.evil. @ IN A 203.0.113.9', 'ns;example.com', 'ns"example.com',
+        "ns\\example.com", 'ns/../x', '', '.', 'ns..com', '-ns.example.com',
+        'ns-.example.com', str_repeat('a', 64) . '.com', 'ns example.com',
+    );
+    foreach ($bad_hosts as $h) {
+        if (ep_dns_hostname_valid($h)) $bad[] = 'host_bad:' . bin2hex(substr($h, 0, 16));
+    }
+    foreach (array('1.2.3.4', '2001:db8::1', 'ns1.example.com', 'localhost') as $a) {
+        if (!ep_dns_address_valid($a)) $bad[] = 'addr_ok';
+    }
+    foreach (array("1.2.3.4\n@ IN A 5.6.7.8", '1.2.3.4 ', '203.0.113.9;x', '-bad.example') as $a) {
+        if (ep_dns_address_valid($a)) $bad[] = 'addr_bad:' . bin2hex(substr($a, 0, 16));
+    }
+}
+$method = ep_probe_extract($bind, 'private function domainWriteConf(');
+if ($method === '') exit(2);
+$method = preg_replace('/^\s*private\s+function/', 'public function', $method, 1);
+eval('class BindNsProbe {
+    public $zonedir;
+    public $err = "";
+    ' . $method . '
+    private function getHashDir($domain) { $m = strtolower(md5($domain)); return substr($m, 0, 2) . "/" . strtolower($domain); }
+    private function checkZone($d, $f) { return true; }
+    private function setErrorMsg($m) { $this->err = $m; }
+}');
+function daocall($m, $a = '', $args = array())
+{
+    if ($m === 'domains') return array('server' => 'srv1');
+    if ($m === 'servers') return array('ns' => $GLOBALS['EP_NS_PAYLOAD']);
+    if ($m === 'slaves') return array();
+    return array();
+}
+$tmp = sys_get_temp_dir() . '/epns' . getmypid();
+@mkdir($tmp, 0700, true);
+$p = new BindNsProbe();
+$p->zonedir = $tmp . '/';
+$GLOBALS['EP_NS_PAYLOAD'] = "ns1.evil.\n@ IN A 203.0.113.9;x.";
+$ret = $p->domainWriteConf('evil.test', 'any', array());
+$file = $tmp . '/' . substr(strtolower(md5('evil.test')), 0, 2) . '/evil.test/any';
+$leak = is_file($file) && preg_match('/@[ \t]+IN[ \t]+A/', file_get_contents($file));
+if ($ret !== false || $leak) $bad[] = 'injection_allowed';
+$GLOBALS['EP_NS_PAYLOAD'] = 'ns1.good.example.';
+$ret2 = $p->domainWriteConf('good.test', 'any', array());
+$file2 = $tmp . '/' . substr(strtolower(md5('good.test')), 0, 2) . '/good.test/any';
+if ($ret2 !== true || !is_file($file2) || strpos(file_get_contents($file2), 'NS') === false) $bad[] = 'good_rejected';
+foreach (glob($tmp . '/*/*/any') as $f) @unlink($f);
+printf("dns_ns %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _ns_out="$(php "$_ns_tmp/probe.php" "$ROOT/data/kangle/nodewww/webftp/framework/runtime.php" "$ROOT/data/kangle/nodewww/webftp/framework/api/bind.api.php" 2>&1)"
+  _ns_rc=$?
+  rm -rf -- "$_ns_tmp"
+  if [ "$_ns_rc" -eq 0 ]; then
+    ok "DNS NS 与辅服务器地址经白名单校验，恶意值无法注入 zone/named.conf"
+  else
+    bad "DNS NS/辅服务器地址未校验，换行可注入 zone 或 named.conf"
+    printf '       dns_ns_probe_rc=%s %s\n' "$_ns_rc" "$_ns_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 DNS NS 注入验证\n'
+fi
+
+# 所有写入边界与渲染落点都必须复用同一组校验函数，不能只在表单层拦。
+_ns_web="$ROOT/data/kangle/nodewww/webftp"
+if grep -Fq 'ep_dns_hostname_valid' "$_ns_web/framework/api/bind.api.php" \
+    && grep -Fq 'ep_dns_address_valid' "$_ns_web/framework/api/bind.api.php" \
+    && grep -Fq 'ep_dns_hostname_valid' "$_ns_web/framework/api/server.api.php" \
+    && grep -Fq 'ep_dns_hostname_valid' "$_ns_web/framework/api/slave.api.php" \
+    && grep -Fq 'ep_dns_address_valid' "$_ns_web/framework/api/slave.api.php" \
+    && [ "$(grep -c 'ep_dns_hostname_valid' "$_ns_web/admin/control/servers.ctl.php")" -ge 2 ] \
+    && [ "$(grep -c 'ep_dns_hostname_valid' "$_ns_web/admin/control/slave.ctl.php")" -ge 2 ] \
+    && [ "$(grep -c 'ep_dns_address_valid' "$_ns_web/admin/control/slave.ctl.php")" -ge 2 ]; then
+  ok "DNS NS/地址校验在控制器、API 与渲染落点复用同一实现"
+else
+  bad "仍有 DNS 写入/渲染路径绕过 ns 与地址校验"
+fi
+
 # ── phpMyAdmin SSO 令牌必须绑定客户端，不能跨主机重放 ────────────
 # 令牌以 HttpOnly Cookie 下发，本身就是一次性凭据：只带 db 与过期时间时，
 # 任何拿到它的一方（日志 / 浏览历史 / Referer）在 TTL 内都能换到数据库登录。

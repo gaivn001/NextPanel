@@ -339,6 +339,12 @@ class BindAPI extends API
 				return false;
 			}
 			if (!empty($server["ns"])) {
+				// NS 值直接拼进 zone：历史脏数据或绕过表单的写入都可能带换行，
+				// 一条 NS 后接任意记录即可通过 named-checkzone 并对外发布。
+				if (!ep_dns_hostname_valid($server["ns"])) {
+					$this->setErrorMsg("DNS 服务器 NS 格式非法");
+					return false;
+				}
 				$str .= "\t\tNS\t\t" . $server["ns"] . "\n";
 			}
 			$slaves = daocall("slaves", "slavesGet", array($info));
@@ -348,6 +354,10 @@ class BindAPI extends API
 			}
 			if (0 < count($slaves)) {
 				foreach ($slaves as $slave) {
+					if (!isset($slave["ns"]) || !ep_dns_hostname_valid($slave["ns"])) {
+						$this->setErrorMsg("从 DNS 服务器 NS 格式非法");
+						return false;
+					}
 					$str .= "\t\tNS\t\t" . $slave["ns"] . "\n";
 				}
 			}
@@ -435,6 +445,13 @@ class BindAPI extends API
 	 */
 	public function writeDomainConfig($master = null, $domains = null)
 	{
+		// $master 会拼进 named.conf 的 server 指令（同步时取自远端地址）；
+		// 非 null 时必须是 IP 或合法主机名，避免闭合语句注入配置。
+		if ($master !== null && $master !== '' && !ep_dns_address_valid($master)) {
+			$this->setErrorMsg("主 DNS 服务器地址非法");
+			return false;
+		}
+
 		if ($domains == null) {
 			$domains = daocall("domains", "domainList", array());
 			if (!is_array($domains)) {
@@ -493,6 +510,12 @@ class BindAPI extends API
 				$string .= "\t};\n";
 				if (0 < count($slaves)) {
 					foreach ($slaves as $slave) {
+						// 从服务器地址是 named.conf 的 server <addr> 指令参数，
+						// 换行/分号可注入任意配置段。
+						if (!isset($slave["slave"]) || !ep_dns_address_valid($slave["slave"])) {
+							$this->setErrorMsg("从 DNS 服务器地址非法");
+							return false;
+						}
 						$string .= "\tserver " . $slave["slave"] . " {\n";
 						$string .= "\t\tkeys { " . $view["name"] . "_key; };\n";
 						$string .= "\t};\n";

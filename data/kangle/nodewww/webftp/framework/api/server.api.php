@@ -26,6 +26,12 @@ class ServerAPI extends API
 
 	public function serverUpdate($oldserver, $arr)
 	{
+		// ns 会写入每个 zone 文件的 NS 记录，API 边界必须与表单同口径校验。
+		if (!is_array($arr) || !isset($arr['ns']) || !ep_dns_hostname_valid($arr['ns'])) {
+			trigger_error('NS 格式非法');
+			return false;
+		}
+
 		if (daocall('servers', 'serverUpdate', array($oldserver, $arr))) {
 			return apicall('bind', 'bindInit', array());
 		}
