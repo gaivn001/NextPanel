@@ -889,6 +889,68 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 DNS 线路同步校验\n'
 fi
 
+# ── 备份 cron 日志不得落在世界可写目录（防 root 跟随符号链接） ──────
+# install_cron 以 root 写入 ">> /tmp/xxx 2>&1"：/tmp 世界可写，攻击者可预置
+# 同名符号链接指向 /root/.ssh/authorized_keys 等文件，cron 追加即完成提权。
+_cronlog_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_cronlog_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_cronlog_tmp/probe.php" <<'PHPEOF'
+<?php
+$src = file_get_contents($argv[1]);
+function ep_probe_extract($src, $needle)
+{
+    $start = strpos($src, $needle);
+    if ($start === false) return '';
+    $open = strpos($src, '{', $start);
+    $depth = 0;
+    $len = strlen($src);
+    for ($i = $open; $i < $len; ++$i) {
+        if ($src[$i] === '{') ++$depth;
+        elseif ($src[$i] === '}' && --$depth === 0) return substr($src, $start, $i - $start + 1);
+    }
+    return '';
+}
+$bad = array();
+$body = ep_probe_extract($src, 'private function cronLogPath(');
+if ($body === '') {
+    $bad[] = 'helper_missing';
+} else {
+    $body = preg_replace('/^\s*private\s+function/', 'public function', $body, 1);
+    eval('class CronLogProbe { ' . $body . ' }');
+    $p = new CronLogProbe();
+    $log = $p->cronLogPath();
+    if (!is_string($log)) {
+        $bad[] = 'not_string';
+    } elseif ($log !== '') {
+        if (strpos($log, '/tmp/') === 0 || strpos($log, '/var/tmp/') === 0) $bad[] = 'unsafe_prefix';
+        if (strpos($log, rtrim(sys_get_temp_dir(), '/') . '/') === 0) $bad[] = 'unsafe_tmpdir';
+        $dir = dirname($log);
+        if (!is_dir($dir)) $bad[] = 'dir_missing';
+        $perms = @fileperms($dir);
+        if ($perms !== false && ($perms & 0002)) $bad[] = 'world_writable_dir';
+        if (is_link($log)) $bad[] = 'symlink';
+    }
+}
+$install = ep_probe_extract($src, 'public function install_cron(');
+if ($install === '' || strpos($install, 'cronLogPath(') === false) $bad[] = 'not_wired';
+if (strpos($install, '/tmp/') !== false) $bad[] = 'tmp_redirect';
+printf("backup_cron_log %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _cronlog_out="$(php "$_cronlog_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/api/remotestorage.api.php" 2>&1)"
+  _cronlog_rc=$?
+  rm -rf -- "$_cronlog_tmp"
+  if [ "$_cronlog_rc" -eq 0 ]; then
+    ok "备份 cron 日志只落在非世界可写目录，否则不重定向"
+  else
+    bad "备份 cron 日志仍指向世界可写目录（可被符号链接提权）"
+    printf '       backup_cron_probe_rc=%s %s\n' "$_cronlog_rc" "$_cronlog_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过备份 cron 日志路径校验\n'
+fi
+
 # ── phpMyAdmin SSO 令牌必须绑定客户端，不能跨主机重放 ────────────
 # 令牌以 HttpOnly Cookie 下发，本身就是一次性凭据：只带 db 与过期时间时，
 # 任何拿到它的一方（日志 / 浏览历史 / Referer）在 TTL 内都能换到数据库登录。

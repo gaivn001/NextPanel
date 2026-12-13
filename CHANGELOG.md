@@ -26,6 +26,13 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 每小时远程备份的 root cron 不再把输出重定向到 `/tmp`。`install_cron()` 生成的
+  行是 `... >> /tmp/ep_backup_remote.log 2>&1`，而 `/tmp` 世界可写：任何本地用户
+  都能预置同名符号链接（如指向 `/root/.ssh/authorized_keys`），cron 以 root 执行
+  追加时跟随链接，等于本地提权。现新增 `cronLogPath()`，只接受「目录存在、可写
+  且非世界可写」的路径（优先 `/var/log`，退回面板 `log/`），并跳过已存在的符号
+  链接；取不到安全路径时不写重定向，备份本身照常执行。`kangle-test` 提取真实
+  `cronLogPath()` 校验返回值，并断言 `install_cron()` 已接入且不再出现 `/tmp/`。
 - 外部 DNS 同步的线路（view）数据改为先整体校验再入库。外部同步走明文 HTTP，
   原实现直接 `viewsDel()` 后逐条 `viewsAdd()`，且忽略写库结果：一条非法 `name`
   或 `key` 就会落库并让 `bindInit` 永久失败（线路名会进入 named.conf、TSIG key

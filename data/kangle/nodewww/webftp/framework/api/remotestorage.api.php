@@ -192,7 +192,13 @@ class RemotestorageAPI extends API
 		$msg = "SHELL=/bin/bash\n";
 		$msg .= "PATH=/sbin:/bin:/usr/sbin:/usr/bin\n";
 		$msg .= "HOME=/\n";
-		$msg .= '0 * * * * root ' . $cmd . " >> /tmp/ep_backup_remote.log 2>&1\n";
+		/* 日志绝不能落在 /tmp：该目录世界可写，攻击者可预置同名符号链接，
+		 * cron 以 root 执行 ">> 文件" 时会跟随链接追加（例如写入
+		 * /root/.ssh/authorized_keys）。cronLogPath() 只返回非世界可写目录
+		 * 下的路径；取不到安全路径时干脆不重定向，备份照常执行。 */
+		$log = $this->cronLogPath();
+		$redirect = $log === '' ? '' : ' >> ' . escapeshellarg($log) . ' 2>&1';
+		$msg .= '0 * * * * root ' . $cmd . $redirect . "\n";
 		/* 先写同目录临时文件再 rename：直接截断写入在磁盘满时会留下残缺 cron 行，
 		 * 而临时文件写满再原子替换则保留旧配置可用。 */
 		$tmp = EP_BACKUP_REMOTE_CRON_FILE . '.tmp.' . getmypid();
@@ -214,6 +220,47 @@ class RemotestorageAPI extends API
 
 		@chmod(EP_BACKUP_REMOTE_CRON_FILE, 0644);
 		return true;
+	}
+
+	/**
+	 * 返回 root cron 可安全追加的日志路径；无安全候选时返回空串
+	 *
+	 * 只接受「目录已存在且可写、且目录不属于世界可写」的路径。世界可写
+	 * 目录（/tmp、/var/tmp、sys_get_temp_dir）一律排除：root 的 shell
+	 * 追加会跟随攻击者预置的符号链接，等于以 root 写任意文件。
+	 *
+	 * @return string
+	 */
+	private function cronLogPath()
+	{
+		$candidates = array('/var/log/ep_backup_remote.log');
+
+		if (defined('SYS_ROOT')) {
+			$candidates[] = rtrim(dirname(SYS_ROOT), '/') . '/log/ep_backup_remote.log';
+		}
+
+		foreach ($candidates as $path) {
+			$dir = dirname($path);
+
+			if (!is_dir($dir) || !is_writable($dir)) {
+				continue;
+			}
+
+			$perms = @fileperms($dir);
+
+			// 世界可写目录里他人可预置同名符号链接，必须跳过。
+			if ($perms !== false && ($perms & 0002)) {
+				continue;
+			}
+
+			if (is_link($path)) {
+				continue;
+			}
+
+			return $path;
+		}
+
+		return '';
 	}
 
 	/**
