@@ -26,13 +26,15 @@ class WebappControl extends Control
 		$url .= ep_request_host();
 		$url .= $_SERVER['PHP_SELF'];
 		$url .= '?c=webapp';
-		$webapp_url = daocall('setting', 'get', array('webapp_url'));
+		/* 商店地址与 API 侧共用同一归一化：只接受 host[:port]，且固定走
+		 * HTTPS——明文页面允许中间人在跳转前篡改商店内容与下载链接。 */
+		$store = ep_webapp_store_host(daocall('setting', 'get', array('webapp_url')));
 
-		if (!$webapp_url) {
-			$webapp_url = 'webapp.kanglesoft.com';
+		if ($store === '') {
+			exit('应用商店地址配置不合法（只允许主机名，且必须使用 HTTPS），请检查 webapp_url 设置');
 		}
 
-		$gourl = 'http://' . $webapp_url . '/admin/?c=webapp&a=pageApp';
+		$gourl = 'https://' . $store . '/admin/?c=webapp&a=pageApp';
 		$gourl .= '&url=' . urlencode($url);
 		$file_exts = $result->getAll('file_ext');
 
@@ -126,9 +128,10 @@ class WebappControl extends Control
 			}
 
 			// 下载 URL 来自远程应用商店：被篡改时可能指向内网或 file://，
-			// 必须在转发给节点前收敛为公网 http(s)。
-			if (!ep_is_public_http_url(isset($appinfo['url']) ? $appinfo['url'] : '')) {
-				exit('程序下载地址不合法，请联系管理员。');
+			// 必须在转发给节点前收敛为公网 https——明文地址连 md5 一起可被
+			// 中间人替换，节点侧的摘要校验因此不成立。
+			if (!ep_is_public_https_url(isset($appinfo['url']) ? $appinfo['url'] : '')) {
+				exit('程序下载地址不合法（必须是 HTTPS），请联系管理员。');
 			}
 
 			$whm = apicall('nodes', 'makeWhm', array($node_name));
@@ -253,7 +256,9 @@ class WebappControl extends Control
 		$install = $appinfo['install'];
 
 		if ($install != '') {
-			$url = 'http://' . $domain;
+			// 面板本身走 HTTPS 时不能给出 http:// 的安装入口：明文页面会让
+			// 后续登录/表单提交降级，也容易被中间人替换。
+			$url = (is_https() ? 'https://' : 'http://') . $domain;
 
 			if ($dir === '' || $dir[0] !== '/') {
 				$url .= '/';

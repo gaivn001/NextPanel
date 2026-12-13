@@ -240,3 +240,63 @@ function ep_is_public_http_url($url)
 
 	return ep_url_ips_are_public($ips);
 }
+
+/**
+ * 是否为可安全请求的公网 HTTPS 地址。
+ *
+ * 用于「下载并安装远端软件包」这类必须保证完整性的场景：明文 HTTP 下中间人可
+ * 同时替换下载地址与响应里自带的 md5，接收方拿同一份被篡改的数据做校验等于
+ * 没有校验。因此这里在 ep_is_public_http_url() 的公网判定之上，额外要求协议
+ * 必须是 https。
+ *
+ * @param mixed $url
+ * @return bool
+ */
+function ep_is_public_https_url($url)
+{
+	if (!is_string($url) || $url === '') {
+		return false;
+	}
+
+	$parts = @parse_url($url);
+
+	if (!is_array($parts) || !isset($parts['scheme']) || strtolower($parts['scheme']) !== 'https') {
+		return false;
+	}
+
+	return ep_is_public_http_url($url);
+}
+
+/**
+ * 归一化应用商店地址，只接受 host[:port]。
+ *
+ * 设置项 webapp_url 历史上被当成裸主机名使用，但没有任何校验：写成
+ * `http://host` 或 `host/path?x=` 时会被拼成明文/畸形 URL。这里统一收敛为
+ * 纯主机名（可带端口），带协议、路径、查询、空白或用户信息的一律判为非法，
+ * 由调用方拒绝而不是退回明文。
+ *
+ * @param mixed $raw
+ * @return string 合法主机名；非法返回空串
+ */
+function ep_webapp_store_host($raw)
+{
+	$host = is_scalar($raw) ? trim(strval($raw)) : '';
+
+	if ($host === '') {
+		return 'webapp.kanglesoft.com';
+	}
+
+	if ($host === 'http' || $host === 'https') {
+		return '';
+	}
+
+	if (preg_match('#[/\\\\?#@\s]#', $host)) {
+		return '';
+	}
+
+	if (!preg_match('/^[A-Za-z0-9.\-]+(:[0-9]{1,5})?$/', $host)) {
+		return '';
+	}
+
+	return $host;
+}

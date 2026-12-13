@@ -26,6 +26,16 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 一键建站的应用商店元数据与安装包强制走 HTTPS。`WebappAPI::getInfo()` 固定请求
+  `http://webapp.kanglesoft.com`，而返回的 `url` 与 `md5` 决定节点下载哪个包、用
+  哪个摘要校验——中间人可同时替换两者，节点拿被篡改的摘要校验被篡改的包，等于没有
+  校验；商店跳转页同样用 `http://` 拼接。现新增 `ep_webapp_store_host()` 把配置
+  `webapp_url` 归一化为纯 `host[:port]`（带协议/路径/用户信息一律判非法，不退回
+  明文），元数据与商店页统一用 `https://` 拼接；新增 `ep_is_public_https_url()`，
+  节点下载地址除公网判定外还必须是 https。`$ret['install']` 也按当前请求协议生成。
+  `kangle-test` 用 stream wrapper 拦截真实请求，验证默认与自定义镜像都走
+  `https://`、配置成 `http://` 时在发起请求前拒绝，并覆盖 https 地址校验的
+  五种输入；旧门禁同步改为断言安装入口使用 https 校验。
 - 主节点拉取辅节点 `list_vh` 的结果不再只凭一个公开注释标记就落成配置。该响应会被
   原样写成 `safe_dir/vh.d/<host>.xml` 交给 kangle 加载，旧实现对 `$msg` 只检查是否
   含 `<!--configfileisok-->`，标记可被任何中间人（默认明文 HTTP）或被控辅节点原样

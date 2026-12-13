@@ -83,8 +83,19 @@ class WebappAPI extends API
 
 	public function getInfo($appid)
 	{
+		/* 该元数据决定「下载哪个包、用哪个 md5 校验」，必须走 TLS：明文 HTTP 下
+		 * 中间人可同时替换 url 与 md5，节点拿被篡改的摘要校验被篡改的包，等于
+		 * 没有校验。地址统一由 ep_webapp_store_host() 归一化，含协议/路径的
+		 * 配置直接判非法，不退回明文。 */
+		$store = ep_webapp_store_host(daocall('setting', 'get', array('webapp_url')));
+
+		if ($store === '') {
+			$this->err_msg = 'invalid webapp store host';
+			return false;
+		}
+
 		// appid 来自请求：不编码时 & / # 会截断查询串，请求到错误的远端动作。
-		$url = 'http://webapp.kanglesoft.com/admin/?c=webapp&a=info&appid=' . urlencode(strval($appid));
+		$url = 'https://' . $store . '/admin/?c=webapp&a=info&appid=' . urlencode(strval($appid));
 		$opts = array(
 			'http' => array('method' => 'GET', 'timeout' => 10)
 			);

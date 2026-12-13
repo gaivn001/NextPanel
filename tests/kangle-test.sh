@@ -1146,6 +1146,134 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过证书文件名校验\n'
 fi
 
+# ── 应用商店元数据必须走 HTTPS，下载地址也必须是 HTTPS ────────────
+_webapp_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_webapp_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_webapp_tmp/probe.php" <<'PHPEOF'
+<?php
+$apiSrc = file_get_contents($argv[1]);
+$ctlSrc = file_get_contents($argv[2]);
+require $argv[3];
+function ep_probe_extract($src, $needle)
+{
+    $start = strpos($src, $needle);
+    if ($start === false) return '';
+    $open = strpos($src, '{', $start);
+    $depth = 0;
+    $len = strlen($src);
+    for ($i = $open; $i < $len; ++$i) {
+        if ($src[$i] === '{') ++$depth;
+        elseif ($src[$i] === '}' && --$depth === 0) return substr($src, $start, $i - $start + 1);
+    }
+    return '';
+}
+class EpSpyWrapper
+{
+    public static $url = '';
+    public static $body = '';
+    private $data = '';
+    private $pos = 0;
+    public function stream_open($path, $mode, $options, &$opened)
+    {
+        self::$url = $path;
+        $this->data = self::$body;
+        $this->pos = 0;
+        return true;
+    }
+    public function stream_read($n)
+    {
+        $r = substr($this->data, $this->pos, $n);
+        $this->pos += strlen($r);
+        return $r;
+    }
+    public function stream_eof() { return $this->pos >= strlen($this->data); }
+    public function stream_stat() { return array(); }
+    public function stream_close() {}
+    public function url_stat($path, $flags) { return array(); }
+}
+$GLOBALS['ep_store_setting'] = '';
+function daocall($name, $method, $args)
+{
+    return $GLOBALS['ep_store_setting'];
+}
+$bad = array();
+if (!function_exists('ep_is_public_https_url')) {
+    $bad[] = 'helper_missing';
+}
+else {
+    $cases = array(
+        array('https://1.1.1.1/pkg.zip', true),
+        array('http://1.1.1.1/pkg.zip', false),
+        array('https://127.0.0.1/pkg.zip', false),
+        array('https://user:p@1.1.1.1/pkg.zip', false),
+        array('file://1.1.1.1/pkg.zip', false),
+    );
+    foreach ($cases as $c) {
+        $got = ep_is_public_https_url($c[0]);
+        if ($got !== $c[1]) $bad[] = 'helper_case:' . $c[0];
+    }
+}
+if (!function_exists('ep_webapp_store_host')) {
+    $bad[] = 'store_host_missing';
+}
+elseif (ep_webapp_store_host('http://evil.example') !== '' || ep_webapp_store_host('evil.example/x') !== '') {
+    $bad[] = 'store_host_accepts_bad';
+}
+$body = ep_probe_extract($apiSrc, 'public function getInfo(');
+EpSpyWrapper::$body = "<?xml version=\"1.0\"?><result status='200'><appdir>wp</appdir><install>i.php</install><md5>0123</md5><url>https://1.1.1.1/pkg.zip</url></result>";
+if ($body === '') {
+    $bad[] = 'getinfo_missing';
+}
+else {
+    @stream_wrapper_unregister('http');
+    @stream_wrapper_unregister('https');
+    stream_wrapper_register('http', 'EpSpyWrapper');
+    stream_wrapper_register('https', 'EpSpyWrapper');
+    eval('class EPWebappProbe { ' . $body . ' }');
+    $probe = new EPWebappProbe();
+    EpSpyWrapper::$url = '';
+    $r = $probe->getInfo('demo');
+    if (strpos(EpSpyWrapper::$url, 'https://webapp.kanglesoft.com/') !== 0) $bad[] = 'store_not_https';
+    if (strpos(EpSpyWrapper::$url, 'appid=demo') === false) $bad[] = 'appid_not_encoded';
+    if (!is_array($r)) $bad[] = 'parse_failed';
+    // 自定义镜像：只允许 host[:port]，仍必须走 HTTPS
+    $GLOBALS['ep_store_setting'] = 'mirror.example.com';
+    EpSpyWrapper::$url = '';
+    $probe->getInfo('demo');
+    if (strpos(EpSpyWrapper::$url, 'https://mirror.example.com/') !== 0) $bad[] = 'mirror_not_https';
+    // 被配置成 http:// 时必须在发起请求前拒绝，不能退回明文
+    $GLOBALS['ep_store_setting'] = 'http://evil.example';
+    EpSpyWrapper::$url = '';
+    $r3 = $probe->getInfo('demo');
+    if ($r3 !== false || EpSpyWrapper::$url !== '') $bad[] = 'plain_store_fetched';
+    stream_wrapper_restore('http');
+    stream_wrapper_restore('https');
+}
+if (strpos($apiSrc, "'http://webapp.kanglesoft.com") !== false) $bad[] = 'api_plain_store';
+if (preg_match("/'verify_peer'\s*=>\s*false/", $apiSrc)) $bad[] = 'api_verify_off';
+if (strpos($ctlSrc, 'ep_is_public_https_url') === false) $bad[] = 'download_not_https_only';
+if (strpos($ctlSrc, "'http://' . \$webapp_url") !== false || strpos($ctlSrc, "'http://' . \$store") !== false) {
+    $bad[] = 'store_page_plain';
+}
+printf("webapp_store %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _webapp_out="$(php "$_webapp_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/api/webapp.api.php" \
+    "$ROOT/data/kangle/nodewww/webftp/vhost/control/webapp.ctl.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/lib/urlguard.php" 2>&1)"
+  _webapp_rc=$?
+  rm -rf -- "$_webapp_tmp"
+  if [ "$_webapp_rc" -eq 0 ]; then
+    ok "应用商店与安装包均强制 HTTPS，明文镜像配置被拒绝"
+  else
+    bad "应用商店元数据走明文 HTTP，下载地址与 md5 可被中间人同时替换"
+    printf '       webapp_store_probe_rc=%s %s\n' "$_webapp_rc" "$_webapp_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过应用商店 HTTPS 校验\n'
+fi
+
 # ── 主节点拉取辅节点 vh 列表必须校验结构，不能把任意 XML 落成配置 ──
 _cdnsync_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_cdnsync_tmp" ] && command -v php >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
@@ -2134,8 +2262,8 @@ else
   bad "phpMyAdmin 密钥生成/持久化失败仍回退公开弱密钥"
 fi
 grep -Fq 'ep_is_public_http_url($arr' "$ROOT/data/kangle/nodewww/webftp/vhost/control/shell.ctl.php" \
-  && grep -Fq "ep_is_public_http_url(isset(\$appinfo['url'])" "$ROOT/data/kangle/nodewww/webftp/vhost/control/webapp.ctl.php" \
-  && ok "站点下载与应用安装均校验下载地址" || bad "仍有下载入口未校验地址"
+  && grep -Fq "ep_is_public_https_url(isset(\$appinfo['url'])" "$ROOT/data/kangle/nodewww/webftp/vhost/control/webapp.ctl.php" \
+  && ok "站点下载校验地址，应用安装强制 HTTPS" || bad "仍有下载入口未校验地址"
 # 公网 A + 私网 AAAA 混合解析必须整体拒绝：AAAA 查询不能被「A 为空」挡住，
 # 且所有解析结果统一走 ep_url_ips_are_public() 判定。
 grep -Fq 'function ep_url_ips_are_public' "$ROOT/data/kangle/nodewww/webftp/framework/lib/urlguard.php" \
