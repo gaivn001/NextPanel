@@ -118,7 +118,8 @@ class BackupAPI extends API
 		 * 拿不到锁说明另一进程在跑，本轮直接跳过（不是错误，不告警）。
 		 * 锁文件随进程退出自动释放，无陈旧锁残留问题。 */
 		if ($this->os == 'lin' && !$this->acquireLock()) {
-			$this->showMsg("backup already running, skip this round\n");
+			/* 已有实例在跑，或锁目录/锁文件/flock 不可用：两种情况都不能安全并行备份。 */
+			$this->showMsg("backup lock unavailable or already running, skip this round\n");
 			return false;
 		}
 
@@ -1038,30 +1039,39 @@ class BackupAPI extends API
 	}
 
 	/**
-	 * 非阻塞获取备份互斥锁（fail-open：任何异常都允许备份继续，
-	 * 宁可少一层保护也不把“备份不跑了”这种事故引入既有链路）。
-	 * @return bool true=可以开跑；false=已有实例在跑
+	 * 非阻塞获取备份互斥锁（fail-closed：无法确认互斥就拒绝开跑）
+	 *
+	 * 两个备份进程同时写同一 filesavedir 并互相 purge binlog 会产出损坏包，
+	 * 而损坏的备份仍会被当成可恢复数据，代价是数据丢失。因此锁目录建不出来、
+	 * 锁文件打不开、flock 不可用或抢锁失败，一律视为“不能安全备份”并跳过。
+	 *
+	 * @return bool true=已持锁可以开跑；false=已有实例在跑或互斥不可用
 	 */
 	private function acquireLock()
 	{
 		if (!function_exists('flock')) {
-			return true;
+			return false;
 		}
 
 		$dir = $this->kangle_dir . '/tmp/';
 
-		if (!is_dir($dir) && !@mkdir($dir, 0755, true)) {
-			return true;
+		if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
+			return false;
 		}
 
 		$fp = @fopen($dir . 'ep_backup.lock', 'c');
 
 		if (!$fp) {
-			return true;
+			return false;
+		}
+
+		if (!@flock($fp, LOCK_EX | LOCK_NB)) {
+			@fclose($fp);
+			return false;
 		}
 
 		$this->lockfp = $fp;
-		return @flock($fp, LOCK_EX | LOCK_NB);
+		return true;
 	}
 
 	/**

@@ -512,6 +512,62 @@ else
 fi
 [ -z "$_arc_tmp" ] || rm -rf -- "$_arc_tmp"
 
+# ── 备份互斥锁：无法判定互斥时必须拒绝，不能 fail-open ────────────
+# 锁目录创建失败 / 锁文件打不开 / flock 失败时旧实现一律 return true，
+# 于是 cron 与手动备份可同时写同一 filesavedir 并互相 purge binlog，
+# 直接产出损坏的备份包（而损坏备份被当成可用备份恢复 = 数据丢失）。
+BAK_API="$ROOT/data/kangle/nodewww/webftp/framework/api/backup.api.php"
+_bak_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_bak_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_bak_tmp/probe.php" <<'PHPEOF'
+<?php
+$src = file_get_contents($argv[1]);
+$start = strpos($src, 'private function acquireLock()');
+if ($start === false) exit(2);
+$open = strpos($src, '{', $start);
+$depth = 0;
+$end = -1;
+$len = strlen($src);
+for ($i = $open; $i < $len; ++$i) {
+    if ($src[$i] === '{') ++$depth;
+    elseif ($src[$i] === '}' && --$depth === 0) { $end = $i; break; }
+}
+if ($end < 0) exit(2);
+$method = substr($src, $start, $end - $start + 1);
+/* 只放宽可见性以便探针直接调用，方法体保持逐字不变。 */
+$method = preg_replace('/^\s*private\s+function/', 'public function', $method, 1);
+eval('class BakLockProbe { public $kangle_dir = ""; public $lockfp = null; ' . $method . ' }');
+$base = $argv[2];
+$ok = $base . '/ok';
+mkdir($ok, 0700, true);
+$a = new BakLockProbe();
+$a->kangle_dir = $ok;
+$got = $a->acquireLock();
+$b = new BakLockProbe();
+$b->kangle_dir = $ok;
+$busy = $b->acquireLock();
+$bad = $base . '/bad';
+file_put_contents($bad, 'x');
+$c = new BakLockProbe();
+$c->kangle_dir = $bad;
+$broken = $c->acquireLock();
+printf("normal=%s busy=%s broken=%s\n",
+    var_export($got, true), var_export($busy, true), var_export($broken, true));
+exit($got === true && $busy === false && $broken === false ? 0 : 1);
+PHPEOF
+  _bak_out="$(php "$_bak_tmp/probe.php" "$BAK_API" "$_bak_tmp" 2>&1)"
+  _bak_rc=$?
+  if [ "$_bak_rc" -eq 0 ]; then
+    ok "备份互斥锁不可用时拒绝运行（不再 fail-open）"
+  else
+    bad "备份互斥锁获取失败仍放行（并发备份会写坏备份包）"
+    printf '       backup_lock_probe_rc=%s %s\n' "$_bak_rc" "$_bak_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过备份互斥锁行为验证\n'
+fi
+[ -z "$_bak_tmp" ] || rm -rf -- "$_bak_tmp"
+
 # ── 远程备份：WebDAV TLS 默认校验证书（自签需显式开关）──
 if grep -q 'CURLOPT_SSL_VERIFYPEER, false' "$ROOT/data/kangle/nodewww/webftp/framework/api/remotestorage.api.php"; then
   bad "WebDAV 仍无条件关闭证书校验"
