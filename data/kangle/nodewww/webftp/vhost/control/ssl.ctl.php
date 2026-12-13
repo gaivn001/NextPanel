@@ -130,8 +130,14 @@ class SslControl extends Control
 			}
 		}
 
+		// 证书/私钥文件名会拼进 doc_root 并参与 unlink/rename；vhost 表脏数据
+		// 或未来调用方写入 `../` 时，会以站点身份删改站点目录之外的文件。
+		if ((!empty($user['certificate']) && !ep_cert_filename_valid($user['certificate']))
+			|| (!empty($user['certificate_key']) && !ep_cert_filename_valid($user['certificate_key']))) {
+			exit("<script language='javascript'>alert('证书文件名非法，已拒绝操作');history.go(-1);</script>");
+		}
+
 		change_to_user($user['uid'], $user['gid']);
-		// 未绑定证书时文件名可能为空，直接拼 doc_root 会得到目录路径并对其 unlink。
 		$crt_file = !empty($user['certificate']) ? $user['doc_root'] . '/' . $user['certificate'] : '';
 		$key_file = !empty($user['certificate_key']) ? $user['doc_root'] . '/' . $user['certificate_key'] : '';
 
@@ -348,6 +354,12 @@ class SslControl extends Control
 			$ip = trim($ip, '/');
 			$arr['value'] = 'server://proto=http/nodes=' . $ip . ':80:0:1' . ';' . $domain . '.crt|' . $domain . '.key';
 			apicall('vhost', 'updateInfo', array($vhost, $domain, $arr));
+		}
+
+		// $info['name'] 会作为 .crt/.key 的文件名拼进 doc_root；历史脏数据带 `../`
+		// 时私钥会被写到站点目录之外，甚至覆盖其他站点文件。
+		if (!ep_cert_filename_valid(isset($info['name']) ? $info['name'] : null)) {
+			exit("<script language='javascript'>alert('证书文件名非法，已拒绝操作');history.go(-1);</script>");
 		}
 
 		change_to_user($user['uid'], $user['gid']);

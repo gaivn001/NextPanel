@@ -26,6 +26,14 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 站点 SSL 证书与私钥的文件名新增单层白名单校验。`vhost/control/ssl.ctl.php`
+  的两处动作把 `$user['certificate']` / `$user['certificate_key']` 与
+  `$info['name']` 直接拼进 `doc_root` 后 `unlink`/`rename`/写入：vhost 表历史脏
+  数据带 `../` 时，会以站点身份删改站点目录之外的文件，甚至用上传的私钥覆盖其他
+  路径。现新增 `ep_cert_filename_valid()`（拒绝空值、前导点、空白/控制字符、引号、
+  反斜杠、斜杠、分号与 `..`，长度 ≤128），两处动作都在 `change_to_user` 与拼路径
+  之前校验，非法即拒绝操作。`kangle-test` 用真实函数验证合法/非法文件名，并断言
+  校验发生在 `change_to_user` 之前。
 - DNS 域名在 `BindAPI` 底层统一校验后才拼接 zone 路径。`domainAdd()` / `domainDel()`
   原先直接用 `$domain` 调 `getHashDir()` 并 `mkdir`/`unlink`：管理端重建、定时任务
   等绕过 `DomainAPI` 的调用方传入 `../` 时，可在 zone 目录之外递归建目录，

@@ -1087,6 +1087,65 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 DNS 域名路径校验\n'
 fi
 
+# ── 站点证书/私钥文件名必须单层，且校验先于拼 doc_root ──────────────
+# $info['name'] 与 vhost.certificate 会拼进 doc_root 后 unlink/rename；
+# 历史脏数据带 `../` 时，会以站点身份删改站点目录之外的文件。
+_certname_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_certname_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_certname_tmp/probe.php" <<'PHPEOF'
+<?php
+$runtime = file_get_contents($argv[1]);
+$ssl = file_get_contents($argv[2]);
+function ep_probe_extract($src, $needle)
+{
+    $start = strpos($src, $needle);
+    if ($start === false) return '';
+    $open = strpos($src, '{', $start);
+    $depth = 0;
+    $len = strlen($src);
+    for ($i = $open; $i < $len; ++$i) {
+        if ($src[$i] === '{') ++$depth;
+        elseif ($src[$i] === '}' && --$depth === 0) return substr($src, $start, $i - $start + 1);
+    }
+    return '';
+}
+$bad = array();
+$body = ep_probe_extract($runtime, 'function ep_cert_filename_valid(');
+if ($body === '') {
+    $bad[] = 'helper_missing';
+} else {
+    eval($body);
+    foreach (array('ssl.crt', 'ssl.key', 'example.com.crt', 'a-b_c.123.key', 'x') as $n) {
+        if (!ep_cert_filename_valid($n)) $bad[] = 'valid_rejected';
+    }
+    foreach (array('../x.crt', 'a/b.key', 'a\\b.key', "a\nb", 'a b', 'a;b', 'a"b', '', '.hidden', '..', str_repeat('a', 129)) as $n) {
+        if (ep_cert_filename_valid($n)) $bad[] = 'invalid_accepted';
+    }
+}
+foreach (array('ssl' => 'public function ssl(', 'domainSsl' => 'public function domainSsl(') as $name => $needle) {
+    $fn = ep_probe_extract($ssl, $needle);
+    $p1 = strpos($fn, 'ep_cert_filename_valid(');
+    $p2 = strpos($fn, 'change_to_user(');
+    if ($p1 === false || $p2 === false || $p1 > $p2) $bad[] = $name . '_order';
+}
+printf("cert_name %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _certname_out="$(php "$_certname_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/runtime.php" \
+    "$ROOT/data/kangle/nodewww/webftp/vhost/control/ssl.ctl.php" 2>&1)"
+  _certname_rc=$?
+  rm -rf -- "$_certname_tmp"
+  if [ "$_certname_rc" -eq 0 ]; then
+    ok "站点证书/私钥文件名单层校验，且先于 doc_root 路径拼接"
+  else
+    bad "站点证书/私钥文件名可带路径穿越（可越界删改文件）"
+    printf '       cert_name_probe_rc=%s %s\n' "$_certname_rc" "$_certname_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过证书文件名校验\n'
+fi
+
 # ── phpMyAdmin SSO 令牌必须绑定客户端，不能跨主机重放 ────────────
 # 令牌以 HttpOnly Cookie 下发，本身就是一次性凭据：只带 db 与过期时间时，
 # 任何拿到它的一方（日志 / 浏览历史 / Referer）在 TTL 内都能换到数据库登录。

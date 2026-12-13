@@ -556,6 +556,33 @@ function ep_dns_address_valid($addr)
 }
 
 /**
+ * 校验证书 / 私钥文件名（相对站点根目录）
+ *
+ * 这些名字会被拼进 doc_root 并参与 unlink/rename/写入；含斜杠或 `..`
+ * 时会以站点身份删改站点目录之外的文件。只允许单层普通文件名。
+ *
+ * @param mixed $name
+ * @return bool
+ */
+function ep_cert_filename_valid($name)
+{
+	if (!is_string($name) || $name === '' || strlen($name) > 128) {
+		return false;
+	}
+
+	// 隐藏文件（含 `.` / `..`）不作为证书路径。
+	if ($name[0] === '.') {
+		return false;
+	}
+
+	if (preg_match('/[\s\x00-\x1F\x7F"\'\\\\\/;]/', $name)) {
+		return false;
+	}
+
+	return strpos($name, '..') === false;
+}
+
+/**
  * 校验 DNS 线路（view）名称
  *
  * 线路名会作为 zone 文件名、named.conf 的 view/match-clients 标识与 TSIG key 名，
