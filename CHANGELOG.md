@@ -26,6 +26,17 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 外部 DNS 同步的线路（view）数据改为先整体校验再入库。外部同步走明文 HTTP，
+  原实现直接 `viewsDel()` 后逐条 `viewsAdd()`，且忽略写库结果：一条非法 `name`
+  或 `key` 就会落库并让 `bindInit` 永久失败（线路名会进入 named.conf、TSIG key
+  名与 zone 文件路径），一次写库异常则会把本机全部 DNS 线路清空。现新增
+  `ep_dns_view_name_valid()`（`^[A-Za-z0-9_]{1,64}$`）与 `ep_dns_view_key_valid()`
+  （16-512 位 Base64），`DnsSyncAPI::syncViewAndIp()` 与 `api/control/dns.ctl.php::`
+  `sync_init()` 均先遍历校验全部线路，任一非法即整体拒绝且不再删除旧线路；写库
+  失败也从静默 200 改为 500。管理端表单、`bind` 的 zone 与 named.conf 渲染、同步
+  入口统一复用这两个函数，删除三处重复正则。`kangle-test` 用真实
+  `filterSyncViews()` 验证合法列表通过、非法 name/key/非数组整体拒绝，并断言校验
+  发生在 `viewsDel` 与 `viewsAdd` 之前。
 - DNS 服务器 NS 与辅服务器地址新增白名单校验，封堵 zone / named.conf 注入。
   `serverAdd`、`slaveAdd` 等入口此前只要求 `ns` 以 `.` 结尾，`ns1.evil.\n@ IN A
   203.0.113.9;x.` 这类值末尾仍是点，会原样进入 zone 文件并新增任意记录，且能通过

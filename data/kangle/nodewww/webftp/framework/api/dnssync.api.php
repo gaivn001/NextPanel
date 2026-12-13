@@ -45,16 +45,20 @@ class DnssyncAPI extends API
 
 		if (intval(isset($json['status']) ? $json['status'] : 0) == 200) {
 			if (!empty($json['view'])) {
-				if (!is_array($json['view'])) {
-					trigger_error('DNS view 字段格式错误');
+				/* 外部同步数据来自明文 HTTP，且 name/key 会进入 named.conf 与
+				 * zone 路径。必须在删除旧线路之前整体校验：原实现先 viewsDel()
+				 * 再逐条 viewsAdd()，一条非法数据或一次写库失败就会把本机全部
+				 * DNS 线路清空，且非法 name/key 落库后让 bindInit 永久失败。 */
+				$views = $this->filterSyncViews($json['view']);
+
+				if ($views === false) {
+					trigger_error('DNS view 数据非法，已拒绝导入');
 					return false;
 				}
 
 				daocall('views', 'viewsDel', array());
 
-				foreach ($json['view'] as $view) {
-					$view = (array) $view;
-
+				foreach ($views as $view) {
 					if (!daocall('views', 'viewsAdd', array($view))) {
 						trigger_error('数据库无法更新 view');
 						return false;
@@ -84,6 +88,47 @@ class DnssyncAPI extends API
 		}
 
 		return true;
+	}
+
+	/**
+	 * 校验并规范化外部同步的线路列表
+	 *
+	 * name 必填且符合线路名白名单；key 允许为空（由 rundViewKey 后续生成），
+	 * 非空时必须是标准 Base64。任一字段非法即整体拒绝，绝不部分导入。
+	 *
+	 * @param  mixed $views
+	 * @return array|false
+	 */
+	private function filterSyncViews($views)
+	{
+		if (!is_array($views)) {
+			return false;
+		}
+
+		$out = array();
+
+		foreach ($views as $view) {
+			if (!is_array($view)) {
+				return false;
+			}
+
+			$name = isset($view['name']) && is_string($view['name']) ? $view['name'] : '';
+			$key = isset($view['key']) && is_string($view['key']) ? $view['key'] : '';
+
+			if (!ep_dns_view_name_valid($name)) {
+				return false;
+			}
+
+			if ($key !== '' && !ep_dns_view_key_valid($key)) {
+				return false;
+			}
+
+			$view['name'] = $name;
+			$view['key'] = $key;
+			$out[] = $view;
+		}
+
+		return $out;
 	}
 
 	/**

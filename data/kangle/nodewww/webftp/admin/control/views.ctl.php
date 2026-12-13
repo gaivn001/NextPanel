@@ -16,13 +16,13 @@ class ViewsControl extends Control
 		$desc = ep_request_str('desc');
 		$key = ep_request_str('key');
 
-		if ($name === '' || !preg_match('/^[A-Za-z0-9_]{1,64}$/', $name)) {
+		if (!ep_dns_view_name_valid($name)) {
 			exit('线路名称只能包含字母、数字或下划线');
 		}
 
 		// key 会写进 named.conf 的 secret 字符串；只接受标准 Base64，
 		// 同时避免数组参数在 PHP 8 的 trim() 中触发 TypeError。
-		if (!preg_match('/^[A-Za-z0-9+\/=]{16,512}$/', $key)) {
+		if (!ep_dns_view_key_valid($key)) {
 			exit('key 必须是 16-512 位 Base64 字符');
 		}
 

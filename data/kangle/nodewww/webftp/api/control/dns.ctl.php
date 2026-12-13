@@ -361,9 +361,25 @@ class DnsControl extends Control
 		$views = isset($info['views']) ? (array) $info['views'] : array();
 
 		if (0 < count($views)) {
+			/* 先整体校验再写库：name/key 会进入 named.conf 与 zone 路径，
+			 * 非法值落库后 bindInit 会永久失败；原实现还忽略了 viewsAdd
+			 * 的返回值，写库失败也照常返回 200。 */
+			foreach ($views as $view) {
+				$view = is_array($view) ? $view : array();
+				$vname = isset($view['name']) && is_string($view['name']) ? $view['name'] : '';
+				$vkey = isset($view['key']) && is_string($view['key']) ? $view['key'] : '';
+
+				if (!ep_dns_view_name_valid($vname) || ($vkey !== '' && !ep_dns_view_key_valid($vkey))) {
+					whm_return(500);
+				}
+			}
+
 			foreach ($views as $view) {
 				$view = (array) $view;
-				daocall('views', 'viewsAdd', array($view));
+
+				if (!daocall('views', 'viewsAdd', array($view))) {
+					whm_return(500);
+				}
 			}
 		}
 

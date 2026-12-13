@@ -280,8 +280,7 @@ class BindAPI extends API
 		foreach ($views as $v) {
 			// view 同时作为 zone 文件名，必须与管理端白名单同口径，防止
 			// 外部同步数据通过 ../ 穿越目录。
-			if (!isset($v["name"]) || !is_string($v["name"])
-				|| !preg_match('/^[A-Za-z0-9_]{1,64}$/', $v["name"])) {
+			if (!ep_dns_view_name_valid(isset($v["name"]) ? $v["name"] : null)) {
 				$this->setErrorMsg("DNS 线路名称非法");
 				return false;
 			}
@@ -482,9 +481,9 @@ class BindAPI extends API
 		foreach ($views as $view) {
 			// name 会同时进入引号字符串和 key 指令，secret 也会进入引号字符串；
 			// 外部 DNS 同步不走管理端表单，必须在这里拒绝换行、引号和路径字符。
-			if (!isset($view["name"], $view["key"]) || !is_string($view["name"]) || !is_string($view["key"])
-				|| !preg_match('/^[A-Za-z0-9_]{1,64}$/', $view["name"])
-				|| !preg_match('/^[A-Za-z0-9+\/=]{16,512}$/', $view["key"])) {
+			if (!isset($view["name"], $view["key"])
+				|| !ep_dns_view_name_valid($view["name"])
+				|| !ep_dns_view_key_valid($view["key"])) {
 				$this->setErrorMsg("DNS 线路名称或 TSIG key 非法");
 				return false;
 			}

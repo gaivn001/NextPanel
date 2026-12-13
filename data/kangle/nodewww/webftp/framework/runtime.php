@@ -556,6 +556,33 @@ function ep_dns_address_valid($addr)
 }
 
 /**
+ * 校验 DNS 线路（view）名称
+ *
+ * 线路名会作为 zone 文件名、named.conf 的 view/match-clients 标识与 TSIG key 名，
+ * 只允许字母数字下划线；换行/引号/斜杠可改写 named.conf 或穿越 zone 目录。
+ *
+ * @param mixed $name
+ * @return bool
+ */
+function ep_dns_view_name_valid($name)
+{
+	return is_string($name) && preg_match('/^[A-Za-z0-9_]{1,64}$/', $name) === 1;
+}
+
+/**
+ * 校验 DNS 线路的 TSIG 密钥（标准 Base64，16-512 位）
+ *
+ * 密钥会原样写进 named.conf 的 secret "..."，引号/换行可闭合字符串注入配置。
+ *
+ * @param mixed $key
+ * @return bool
+ */
+function ep_dns_view_key_valid($key)
+{
+	return is_string($key) && preg_match('/^[A-Za-z0-9+\/=]{16,512}$/', $key) === 1;
+}
+
+/**
  * 归一化站点根目录（写入会话前调用）
  *
  * 为什么需要：站点文件管理的逐段软链校验以 $_SESSION['webftp_docroot'] 为起点。

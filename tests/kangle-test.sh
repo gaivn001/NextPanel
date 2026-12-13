@@ -790,6 +790,105 @@ else
   bad "仍有 DNS 写入/渲染路径绕过 ns 与地址校验"
 fi
 
+# ── 外部 DNS 同步的线路（view）数据必须校验后再入库 ───────────────
+# 外部同步走明文 HTTP，原实现先 viewsDel() 再逐条 viewsAdd() 且忽略写库结果：
+# 一条非法 name/key 落库就会让 bindInit 永久失败，一次写库异常会把本机全部
+# DNS 线路清空。线路名/密钥会进入 named.conf 与 zone 路径，必须与表单同口径。
+_view_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_view_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_view_tmp/probe.php" <<'PHPEOF'
+<?php
+$runtime = file_get_contents($argv[1]);
+$sync = file_get_contents($argv[2]);
+$ctl = file_get_contents($argv[3]);
+$bind = file_get_contents($argv[4]);
+$viewsctl = file_get_contents($argv[5]);
+function ep_probe_extract($src, $needle)
+{
+    $start = strpos($src, $needle);
+    if ($start === false) return '';
+    $open = strpos($src, '{', $start);
+    $depth = 0;
+    $len = strlen($src);
+    for ($i = $open; $i < $len; ++$i) {
+        if ($src[$i] === '{') ++$depth;
+        elseif ($src[$i] === '}' && --$depth === 0) return substr($src, $start, $i - $start + 1);
+    }
+    return '';
+}
+$bad = array();
+$have = true;
+foreach (array('function ep_dns_view_name_valid(', 'function ep_dns_view_key_valid(') as $needle) {
+    $body = ep_probe_extract($runtime, $needle);
+    if ($body === '') { $have = false; break; }
+    eval($body);
+}
+if (!$have) {
+    $bad[] = 'helpers_missing';
+} else {
+    foreach (array('default', 'any', 'view_1', 'A1', '_') as $n) {
+        if (!ep_dns_view_name_valid($n)) $bad[] = 'name_ok';
+    }
+    foreach (array('../x', 'a b', 'a"b', 'a/b', '', 'a;b', "a\nb", str_repeat('a', 65)) as $n) {
+        if (ep_dns_view_name_valid($n)) $bad[] = 'name_bad';
+    }
+    foreach (array(base64_encode('0123456789abcdef'), str_repeat('A', 16), str_repeat('A', 512)) as $k) {
+        if (!ep_dns_view_key_valid($k)) $bad[] = 'key_ok';
+    }
+    foreach (array('', 'short', 'a"b' . str_repeat('A', 15), 'a b' . str_repeat('A', 15), str_repeat('A', 513)) as $k) {
+        if (ep_dns_view_key_valid($k)) $bad[] = 'key_bad';
+    }
+}
+$method = ep_probe_extract($sync, 'private function filterSyncViews(');
+if ($method === '') {
+    $bad[] = 'filter_missing';
+} else {
+    $method = preg_replace('/^\s*private\s+function/', 'public function', $method, 1);
+    eval('class SyncViewsProbe { ' . $method . ' }');
+    $p = new SyncViewsProbe();
+    $good = $p->filterSyncViews(array(
+        array('name' => 'any', 'key' => str_repeat('A', 16)),
+        array('name' => 'ct', 'key' => ''),
+    ));
+    if (!is_array($good) || count($good) !== 2 || $good[1]['key'] !== '') $bad[] = 'filter_good';
+    if ($p->filterSyncViews(array(array('name' => '../x', 'key' => str_repeat('A', 16)))) !== false) $bad[] = 'filter_badname';
+    if ($p->filterSyncViews(array(array('name' => 'any', 'key' => 'bad key'))) !== false) $bad[] = 'filter_badkey';
+    if ($p->filterSyncViews('nope') !== false) $bad[] = 'filter_nonarray';
+    if ($p->filterSyncViews(array('scalar')) !== false) $bad[] = 'filter_scalar_item';
+}
+$syncfn = ep_probe_extract($sync, 'public function syncViewAndIp(');
+$p1 = strpos($syncfn, '$this->filterSyncViews(');
+$p2 = strpos($syncfn, "daocall('views', 'viewsDel'");
+if ($p1 === false || $p2 === false || $p1 > $p2) $bad[] = 'order_sync';
+$initfn = ep_probe_extract($ctl, 'public function sync_init(');
+$c1 = strpos($initfn, 'ep_dns_view_name_valid($vname)');
+$c2 = strpos($initfn, "daocall('views', 'viewsAdd'");
+if ($c1 === false || $c2 === false || $c1 > $c2) $bad[] = 'order_sync_init';
+if (strpos($bind, 'ep_dns_view_name_valid') === false || strpos($bind, 'ep_dns_view_key_valid') === false) $bad[] = 'bind_dedupe';
+if (strpos($viewsctl, 'ep_dns_view_name_valid') === false || strpos($viewsctl, 'ep_dns_view_key_valid') === false) $bad[] = 'viewsctl_dedupe';
+if (strpos($bind, '{1,64}') !== false || strpos($bind, '{16,512}') !== false) $bad[] = 'bind_inline_regex';
+if (strpos($viewsctl, '{1,64}') !== false || strpos($viewsctl, '{16,512}') !== false) $bad[] = 'viewsctl_inline_regex';
+printf("dns_view %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _view_out="$(php "$_view_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/runtime.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/api/dnssync.api.php" \
+    "$ROOT/data/kangle/nodewww/webftp/api/control/dns.ctl.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/api/bind.api.php" \
+    "$ROOT/data/kangle/nodewww/webftp/admin/control/views.ctl.php" 2>&1)"
+  _view_rc=$?
+  rm -rf -- "$_view_tmp"
+  if [ "$_view_rc" -eq 0 ]; then
+    ok "外部同步线路数据先整体校验再入库，且线路名/密钥只用唯一实现"
+  else
+    bad "外部同步线路数据未校验即入库（可清空线路或污染 named 配置）"
+    printf '       dns_view_probe_rc=%s %s\n' "$_view_rc" "$_view_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 DNS 线路同步校验\n'
+fi
+
 # ── phpMyAdmin SSO 令牌必须绑定客户端，不能跨主机重放 ────────────
 # 令牌以 HttpOnly Cookie 下发，本身就是一次性凭据：只带 db 与过期时间时，
 # 任何拿到它的一方（日志 / 浏览历史 / Referer）在 TTL 内都能换到数据库登录。
