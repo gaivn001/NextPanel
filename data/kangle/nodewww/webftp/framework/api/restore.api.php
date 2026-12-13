@@ -414,6 +414,11 @@ class RestoreAPI extends API
 			return false;
 		}
 
+		if (!$this->assertArchiveSafe($wget_file)) {
+			$this->delLocalFile($wget_file);
+			return false;
+		}
+
 		if ($this->os == 'win') {
 			$mcmd = $this->getMysqlChCmd();
 		}
@@ -930,6 +935,32 @@ class RestoreAPI extends API
 		return $cmd;
 	}
 
+	/**
+	 * 解压前校验归档条目：拒绝绝对路径、`..` 穿越与符号链接条目
+	 *
+	 * 恢复以 root 把归档解到 kangle etc / 备份目录 / 站点根，7z 不会限制条目
+	 * 路径，一条 `../../` 或软链条目即可把文件写到目标目录之外。
+	 *
+	 * @param string $archive 归档路径（支持 .001 分卷）
+	 * @return bool true=可以解压
+	 */
+	private function assertArchiveSafe($archive)
+	{
+		$bin = $this->kangle_bin_dir . '7z';
+
+		if ($this->os == 'win') {
+			$bin .= '.exe';
+		}
+
+		if (ep_archive_list_safe($bin, $archive)) {
+			return true;
+		}
+
+		$this->showMsg('restore error: 归档包含非法路径或符号链接条目，已拒绝: ' . basename($archive) . "\n");
+
+		return false;
+	}
+
 	private function getMysqlChCmd()
 	{
 		$cmd = 'mysql';
@@ -982,6 +1013,12 @@ class RestoreAPI extends API
 
 		if (!$wget_file) {
 			$this->showMsg('wget file etc.7z.001 to ' . $this->dir . " failed\n");
+			return false;
+		}
+
+		/* etc.7z 会以 root 解到 kangle 配置目录：先确认条目都在目标目录内。 */
+		if (!$this->assertArchiveSafe($wget_file)) {
+			$this->delLocalFile($wget_file);
 			return false;
 		}
 
@@ -1075,6 +1112,12 @@ class RestoreAPI extends API
 
 			if (!file_exists($file)) {
 				$this->showMsg($file . " not found\n");
+				continue;
+			}
+
+			/* 站点归档解到 doc_root：先拒绝越界/软链条目，再由 whmshell 解包。 */
+			if (!$this->assertArchiveSafe($file)) {
+				++$failed;
 				continue;
 			}
 

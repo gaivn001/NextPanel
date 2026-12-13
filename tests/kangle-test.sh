@@ -439,6 +439,79 @@ body_has "$suffix_block" '$start = max(0, $size - intval($m[2]));' \
   && body_has "$suffix_block" '$end = $size - 1;' \
   && ok "下载支持后缀 Range 请求（end 固定为文件尾）" \
   || bad "下载把 bytes=-N 的 N 当作 end，后缀续传取回整文件"
+
+# ── 恢复解压：归档条目必须先校验（zip-slip / 软链逃逸）────────────
+# 恢复流程以 root 把归档解到 /vhs/kangle/etc、备份目录和站点根：归档里一条
+# `../../etc/...` 或软链条目就能把文件写到目标目录之外。文件管理器解压早已
+# 校验条目，恢复流程此前直接 exec 7z，属于同一类缺陷的另一条入口。
+ARC_RT="$ROOT/data/kangle/nodewww/webftp/framework/runtime.php"
+ARC_RS="$ROOT/data/kangle/nodewww/webftp/framework/api/restore.api.php"
+if grep -Fq 'function ep_archive_list_safe(' "$ARC_RT" \
+   && [ "$(grep -c 'assertArchiveSafe(' "$ARC_RS")" -ge 4 ]; then
+  ok "恢复解压前统一校验归档条目"
+else
+  bad "恢复解压直接信任归档路径（zip-slip 可写出目标目录）"
+fi
+
+_arc_tmp="$(mktemp -d 2>/dev/null || true)"
+RT7Z="$ROOT/data/kangle/bin/7z"
+if [ -n "$_arc_tmp" ] && [ -x "$RT7Z" ]; then
+  mkdir -p "$_arc_tmp/src"
+  printf 'ok\n' > "$_arc_tmp/src/ok.txt"
+  cat > "$_arc_tmp/mk.php" <<'PHPEOF'
+<?php
+$z = new ZipArchive();
+if ($z->open($argv[1], ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) exit(1);
+$z->addFromString('../evil.txt', 'x');
+$z->addFromString('ok.txt', 'x');
+$z->close();
+exit(0);
+PHPEOF
+  ( cd "$_arc_tmp" && "$RT7Z" a -t7z safe.7z src/ok.txt >/dev/null 2>&1 ) || true
+  php "$_arc_tmp/mk.php" "$_arc_tmp/trav.zip" >/dev/null 2>&1 || true
+  ( cd "$_arc_tmp" \
+      && ln -s /etc/passwd src/link 2>/dev/null \
+      && "$RT7Z" a -snl -t7z link.7z src/link >/dev/null 2>&1 ) || true
+  cat > "$_arc_tmp/probe.php" <<'PHPEOF'
+<?php
+$src = file_get_contents($argv[1]);
+$name = 'ep_archive_list_safe';
+$start = strpos($src, 'function ' . $name . '(');
+$open = $start === false ? false : strpos($src, '{', $start);
+if ($open === false) exit(2);
+$depth = 0;
+$end = -1;
+$len = strlen($src);
+for ($i = $open; $i < $len; ++$i) {
+    if ($src[$i] === '{') ++$depth;
+    elseif ($src[$i] === '}' && --$depth === 0) { $end = $i; break; }
+}
+if ($end < 0) exit(2);
+eval(substr($src, $start, $end - $start + 1));
+$bin = $argv[2];
+$dir = $argv[3];
+$safe = ep_archive_list_safe($bin, $dir . '/safe.7z');
+$trav = ep_archive_list_safe($bin, $dir . '/trav.zip');
+$link = ep_archive_list_safe($bin, $dir . '/link.7z');
+$junk = ep_archive_list_safe($bin, $dir . '/missing.7z');
+printf("safe=%s trav=%s link=%s junk=%s\n",
+    var_export($safe, true), var_export($trav, true),
+    var_export($link, true), var_export($junk, true));
+exit($safe === true && $trav === false && $link === false && $junk === false ? 0 : 1);
+PHPEOF
+  _arc_out="$(php "$_arc_tmp/probe.php" "$ARC_RT" "$RT7Z" "$_arc_tmp" 2>&1)"
+  _arc_rc=$?
+  if [ "$_arc_rc" -eq 0 ]; then
+    ok "归档守卫放行正常包、拒绝穿越与符号链接条目"
+  else
+    bad "归档守卫未拦住穿越/符号链接归档"
+    printf '       archive_probe_rc=%s %s\n' "$_arc_rc" "$_arc_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 7z 不可执行，跳过归档守卫行为验证\n'
+fi
+[ -z "$_arc_tmp" ] || rm -rf -- "$_arc_tmp"
+
 # ── 远程备份：WebDAV TLS 默认校验证书（自签需显式开关）──
 if grep -q 'CURLOPT_SSL_VERIFYPEER, false' "$ROOT/data/kangle/nodewww/webftp/framework/api/remotestorage.api.php"; then
   bad "WebDAV 仍无条件关闭证书校验"

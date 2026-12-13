@@ -2029,6 +2029,79 @@ function ep_js_source($value)
 }
 
 /**
+ * 校验 7z 归档条目是否可以安全解压（zip-slip / 符号链接逃逸）
+ *
+ * 恢复流程以 root 把归档解到 /vhs/kangle/etc、备份目录与站点根：归档里一条
+ * `../../etc/...`、绝对路径、盘符路径或软链条目，都会把内容写到目标目录之外。
+ * 7z 解压本身不限制条目路径，因此必须在 exec 之前先用 `7z l -slt` 读出清单，
+ * 拒绝非法条目；无法解析或读取时按不安全处理。
+ *
+ * @param string $seven_zip 7z 可执行文件路径
+ * @param string $archive   归档路径（支持 .001 分卷）
+ * @return bool true=全部条目安全；false=非法条目/无法解析/文件不可读
+ */
+function ep_archive_list_safe($seven_zip, $archive)
+{
+	if (!is_string($seven_zip) || $seven_zip === '' || !is_file($seven_zip)) {
+		return false;
+	}
+
+	if (!is_string($archive) || $archive === '' || (!is_file($archive) && !is_link($archive))) {
+		return false;
+	}
+
+	$lines = array();
+	$status = 1;
+	@exec(escapeshellarg($seven_zip) . ' l -slt -- ' . escapeshellarg($archive) . ' 2>&1', $lines, $status);
+
+	if ($status !== 0) {
+		return false;
+	}
+
+	$in_entries = false;
+	$count = 0;
+
+	foreach ($lines as $line) {
+		if (!$in_entries) {
+			/* 条目区以连续短横线分隔；之前的 Path 是归档自身。 */
+			if (strpos($line, '----------') === 0) {
+				$in_entries = true;
+			}
+
+			continue;
+		}
+
+		if (strpos($line, 'Attributes = ') === 0) {
+			$attr = trim(substr($line, 13));
+
+			/* 7z 会把 DOS 属性与 Unix 模式一起输出（如 "A lrwxrwxrwx"），
+			 * 因此不能只看首字符：按「独立 token」匹配 l 开头的 Unix 模式。
+			 * 解压软链会先建链，后续条目借它写出目标目录。 */
+			if ($attr !== '' && preg_match('/(^|\s)[lL][rwxstST-]{9}($|\s)/', $attr)) {
+				return false;
+			}
+
+			continue;
+		}
+
+		if (strpos($line, 'Path = ') !== 0) {
+			continue;
+		}
+
+		$path = str_replace('\\', '/', substr($line, 7));
+
+		if ($path === '' || $path[0] === '/' || preg_match('#^[A-Za-z]:#', $path)
+			|| preg_match('#(^|/)\.\.(/|$)#', $path)) {
+			return false;
+		}
+
+		++$count;
+	}
+
+	return $in_entries && $count > 0;
+}
+
+/**
  * 从当前请求中提取客户端提交的 token
  *
  * 只接受 POST 字段与请求头，**不接受 GET 查询串**：
