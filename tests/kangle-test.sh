@@ -1253,6 +1253,118 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过域名跨租户占用校验\n'
 fi
 
+# ── CDN 站点回源不得由普通租户指向节点内网 ──────────────
+# 界面契约是“源站 IP[:端口]”。旧实现既接受私网 IP，又把带 http(s):// 或
+# server:// 的伪造输入当成已格式化回源串直接写入 vhost_info；reload_vh 后，
+# kangle 会以节点网络身份访问该地址。探针执行真实 add()，以是否发生配置写入
+# 判定漏洞，同时保留公网 IP 与管理员私有回源两个必须成功的对照组。
+_cdnorigin_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_cdnorigin_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_cdnorigin_tmp/probe.php" <<'PHPEOF'
+<?php
+function ep_probe_extract($src, $needle)
+{
+    $start = strpos($src, $needle);
+    if ($start === false) return '';
+    $open = strpos($src, '{', $start);
+    $depth = 0;
+    $len = strlen($src);
+    for ($i = $open; $i < $len; ++$i) {
+        if ($src[$i] === '{') ++$depth;
+        elseif ($src[$i] === '}' && --$depth === 0) return substr($src, $start, $i - $start + 1);
+    }
+    return '';
+}
+class EpProbeExit extends Exception {}
+function ep_probe_exit($msg = '') { throw new EpProbeExit(strval($msg)); }
+function getRole($role)
+{
+    return $role === 'admin' ? $GLOBALS['admin'] : 'tenant-a';
+}
+function ep_request_str($key, $default = '')
+{
+    return isset($_REQUEST[$key]) && is_scalar($_REQUEST[$key]) ? trim(strval($_REQUEST[$key])) : $default;
+}
+function ep_vhost_user($vhost)
+{
+    return array('cdn' => 1, 'domain' => 10, 'subdir_flag' => 1, 'max_subdir' => 10, 'subdir' => 'wwwroot');
+}
+function daocall($name, $method, $args)
+{
+    if ($name === 'setting' && $method === 'get') return false;
+    if ($name === 'vhostinfo' && $method === 'findDomain') return false;
+    if ($name === 'vhostinfo' && $method === 'getDomainCount') return 0;
+    return false;
+}
+function apicall($name, $method, $args)
+{
+    if ($name === 'vhost' && ($method === 'addInfo' || $method === 'updateInfo')) {
+        $GLOBALS['writes'][] = array($method, $args);
+    }
+    return true;
+}
+function checkDomain($domain) { return true; }
+function checkIp($ip) { return filter_var($ip, FILTER_VALIDATE_IP) !== false; }
+function load_conf($name) {}
+function notice_cdn_changed() {}
+require $argv[2];
+$add = ep_probe_extract(file_get_contents($argv[1]), 'public function add(');
+if ($add === '') {
+    fwrite(STDERR, "cdn_origin probe_error:method_missing\n");
+    exit(2);
+}
+$add = str_replace('exit(', 'ep_probe_exit(', $add);
+eval('class EpCdnOriginProbe { public function require_post() {} ' . $add . ' }');
+function run_origin_case($subdir, $admin)
+{
+    $GLOBALS['admin'] = $admin;
+    $GLOBALS['writes'] = array();
+    $_REQUEST = array('domain' => 'tenant.example.com', 'subdir' => $subdir, 'proto' => 'http', 'replace' => 0);
+    $message = '';
+    try {
+        $probe = new EpCdnOriginProbe();
+        $probe->add();
+    } catch (EpProbeExit $e) {
+        $message = $e->getMessage();
+    }
+    return array($message, $GLOBALS['writes']);
+}
+$bad = array();
+$deny = array(
+    'loopback_ip' => '127.0.0.1',
+    'metadata_ip' => '169.254.169.254',
+    'raw_server' => 'server://nodes=127.0.0.1:8080:0:1',
+    'raw_http' => 'http://127.0.0.1:8080/admin',
+);
+foreach ($deny as $label => $subdir) {
+    $result = run_origin_case($subdir, false);
+    if (count($result[1]) !== 0) $bad[] = $label . '_written';
+}
+$public = run_origin_case('8.8.8.8', false);
+if ($public[0] !== '成功' || count($public[1]) !== 1
+    || $public[1][0][1][3] !== 'server://nodes=8.8.8.8:80:0:1') {
+    $bad[] = 'public_ip_rejected';
+}
+$admin = run_origin_case('127.0.0.1', true);
+if ($admin[0] !== '成功' || count($admin[1]) !== 1) $bad[] = 'admin_private_rejected';
+printf("cdn_origin %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _cdnorigin_out="$(php "$_cdnorigin_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/vhost/control/domain.ctl.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/lib/urlguard.php" 2>&1)"
+  _cdnorigin_rc=$?
+  rm -rf -- "$_cdnorigin_tmp"
+  if [ "$_cdnorigin_rc" -eq 0 ]; then
+    ok "普通 CDN 租户仅可配置公网回源，管理员保留私有回源能力"
+  else
+    bad "普通 CDN 租户可写入节点内网回源（SSRF）"
+    printf '       cdn_origin_probe_rc=%s %s\n' "$_cdnorigin_rc" "$_cdnorigin_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 CDN 内网回源校验\n'
+fi
+
 # ── 站点改密/改库密必须验证当前登录密码（敏感操作再认证） ──────────────
 # 管理员改密早已强制 oldpasswd；站点用户只要持有会话（XSS、共享电脑、会话
 # 被盗）就能直接改面板/FTP 密码与数据库密码，无需任何再认证。必须补齐。

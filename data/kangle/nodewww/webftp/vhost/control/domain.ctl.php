@@ -357,6 +357,11 @@ class DomainControl extends Control
 		}
 
 		$user = ep_vhost_user($vhost);
+		/* 普通租户的界面契约是“源站 IP[:端口]”，不能提交预格式化 URL /
+		 * server:// 串绕过下面的 IP 校验；否则可把节点变成访问内网服务的代理。 */
+		if (!empty($user['cdn']) && !getRole('admin') && preg_match('#^(?:https?|server)://#i', $subdir)) {
+			exit('普通站点只能填写公网源站 IP，不能填写完整回源串');
+		}
 		if (!empty($user['cdn']) && strncasecmp($subdir, 'http://', 7) != 0 && strncasecmp($subdir, 'https://', 8) != 0 && strncasecmp($subdir, 'server://', 9) != 0) {
 			if(strpos($subdir,':')!==false){
 				$port = substr($subdir, strpos($subdir,':')+1);
@@ -366,6 +371,11 @@ class DomainControl extends Control
 			}
 			if(checkIp($subdir)==false || strpos($subdir,'.')==false){
 				exit('源站IP填写错误');
+			}
+			/* CDN 回源由节点发起，普通租户若可填私网地址，就能读取回环、
+			 * 内网 HTTP 服务或云元数据；管理员仍可显式配置私有回源。 */
+			if (!getRole('admin') && !ep_ip_is_public($subdir)) {
+				exit('普通站点的源站 IP 必须是公网地址');
 			}
 			if(!is_numeric($port) || $port<0 || $port>65535){
 				exit('源站端口填写错误');

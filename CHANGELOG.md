@@ -26,6 +26,15 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 普通 CDN 租户不能再把回源地址指向节点内网。域名绑定的 `subdir` 原先既接受
+  `127.0.0.1`、`169.254.169.254` 等私网 IP，又把带 `http://`、`https://` 或
+  `server://` 的伪造输入当作已格式化回源串跳过 IP 校验；该值写入 `vhost_info`
+  后会触发 `reload_vh` 并随 CDN 同步传播，使 kangle 以节点网络身份回源内网服务。
+  现普通租户只能按界面契约提交公网 `IP[:端口]`，完整回源串一律拒绝，IP 还必须通过
+  `ep_ip_is_public()` 的私网/保留网段检查；管理员显式配置私有回源的能力保持不变。
+  `kangle-test` 直接执行真实 `DomainControl::add()` 并捕获配置写入：旧代码四种内网
+  输入均成功落库（RED：`PASS=1313 FAIL=1`），修复后全部在写入前拒绝，公网 IP 与
+  管理员对照组正常（GREEN：`PASS=1314 FAIL=0`）。
 - 管理员“模拟登录站点”不再接受 GET 改写会话角色。`vhost.impLogin()` 直接调用
   `registerRole('vhost', $name)`，而中央 CSRF 守卫只检查写方法请求；虽然 Cookie 已设
   `SameSite=Strict`，同站跨源请求不受该属性隔离——租户站点与面板位于同一可注册
