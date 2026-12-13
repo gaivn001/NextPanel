@@ -1,4 +1,35 @@
 <?php
+/**
+ * 收紧 SQLite 数据库及其 WAL/SHM 边车文件权限
+ *
+ * vhs.db 含口令哈希、站点与远程备份凭据；WAL 模式下新写入的数据先落到
+ * vhs.db-wal，边车文件同样包含这些内容，且默认按 umask 创建为 0644。
+ * 只 chmod 主库会把这些秘密暴露在 0755 目录里。
+ *
+ * @param string $dbfile
+ * @return bool 所有已存在文件的权限是否都已收紧
+ */
+function ep_sqlite_protect_files($dbfile)
+{
+	$ok = true;
+
+	foreach (array('', '-wal', '-shm') as $suffix) {
+		$file = $dbfile . $suffix;
+
+		if (!is_file($file)) {
+			continue;
+		}
+
+		@chmod($file, 0600);
+
+		if ((@fileperms($file) & 0777) !== 0600) {
+			$ok = false;
+		}
+	}
+
+	return $ok;
+}
+
 function db_connectx($dsn)
 {
 	try {
@@ -12,7 +43,7 @@ function db_connectx($dsn)
 
 			// vhs.db 含口令哈希、站点与远程备份凭据，限制为仅属主可读写。
 			if (basename($dbfile) === 'vhs.db' && is_file($dbfile)) {
-				@chmod($dbfile, 0600);
+				ep_sqlite_protect_files($dbfile);
 			}
 
 			try {
@@ -20,6 +51,10 @@ function db_connectx($dsn)
 				// 面板 Web、crond、FTP 会并发访问 vhs.db：WAL 让读不阻塞写，
 				// 减少高并发下的 database is locked 与请求排队。
 				$link->exec('PRAGMA journal_mode = WAL');
+				// journal_mode 会把 -wal/-shm 建出来，再收紧一次边车文件。
+				if (basename($dbfile) === 'vhs.db') {
+					ep_sqlite_protect_files($dbfile);
+				}
 				// 删除记录后覆盖空闲页，避免凭据/口令哈希残留在数据库空闲页中。
 				$link->exec('PRAGMA secure_delete = ON');
 			}

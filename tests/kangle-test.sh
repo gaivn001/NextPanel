@@ -1146,6 +1146,71 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过证书文件名校验\n'
 fi
 
+# ── vhs.db 的 WAL/SHM 边车文件必须与主库同为 0600 ──────────────────
+# WAL 模式下新写入先落 vhs.db-wal，里面同样有口令哈希与远程备份凭据；
+# 默认 umask 会把它建为 0644，只收紧主库等于没收紧。
+_sqliteperm_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_sqliteperm_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_sqliteperm_tmp/probe.php" <<'PHPEOF'
+<?php
+$src = file_get_contents($argv[1]);
+$work = $argv[2];
+function ep_probe_extract($src, $needle)
+{
+    $start = strpos($src, $needle);
+    if ($start === false) return '';
+    $open = strpos($src, '{', $start);
+    $depth = 0;
+    $len = strlen($src);
+    for ($i = $open; $i < $len; ++$i) {
+        if ($src[$i] === '{') ++$depth;
+        elseif ($src[$i] === '}' && --$depth === 0) return substr($src, $start, $i - $start + 1);
+    }
+    return '';
+}
+$bad = array();
+$body = ep_probe_extract($src, 'function ep_sqlite_protect_files(');
+if ($body === '') {
+    $bad[] = 'helper_missing';
+} else {
+    eval($body);
+    $db = $work . '/vhs.db';
+    file_put_contents($db, 'x');
+    file_put_contents($db . '-wal', 'w');
+    file_put_contents($db . '-shm', 's');
+    chmod($db, 0644);
+    chmod($db . '-wal', 0644);
+    chmod($db . '-shm', 0644);
+    if (!ep_sqlite_protect_files($db)) $bad[] = 'helper_failed';
+    foreach (array('', '-wal', '-shm') as $suffix) {
+        if ((fileperms($db . $suffix) & 0777) !== 0600) $bad[] = 'mode' . $suffix;
+    }
+    // 边车不存在时也必须能收紧主库并返回 true。
+    $db2 = $work . '/plain.db';
+    file_put_contents($db2, 'x');
+    chmod($db2, 0644);
+    if (!ep_sqlite_protect_files($db2) || (fileperms($db2) & 0777) !== 0600) $bad[] = 'no_sidecar';
+}
+if (strpos($src, "'-wal'") === false || strpos($src, "'-shm'") === false) $bad[] = 'sidecar_not_covered';
+if (substr_count($src, 'ep_sqlite_protect_files(') < 3) $bad[] = 'not_wired';
+printf("sqlite_perms %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _sqliteperm_out="$(php "$_sqliteperm_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/lib/db.lib.php" \
+    "$_sqliteperm_tmp" 2>&1)"
+  _sqliteperm_rc=$?
+  rm -rf -- "$_sqliteperm_tmp"
+  if [ "$_sqliteperm_rc" -eq 0 ]; then
+    ok "vhs.db 主库与 WAL/SHM 边车权限均收紧为 0600"
+  else
+    bad "vhs.db 的 WAL/SHM 边车仍可能泄露口令哈希与备份凭据"
+    printf '       sqlite_perms_probe_rc=%s %s\n' "$_sqliteperm_rc" "$_sqliteperm_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 SQLite 边车权限校验\n'
+fi
+
 # ── phpMyAdmin SSO 令牌必须绑定客户端，不能跨主机重放 ────────────
 # 令牌以 HttpOnly Cookie 下发，本身就是一次性凭据：只带 db 与过期时间时，
 # 任何拿到它的一方（日志 / 浏览历史 / Referer）在 TTL 内都能换到数据库登录。
@@ -1524,8 +1589,8 @@ has docker-compose.yml 'pids_limit: 1024' \
 has kangle/entrypoint.sh 'chmod 600 /vhs/kangle/etc/config.xml' \
   && ok "config.xml 启动后收紧 600" || bad "config.xml 未收紧权限"
 if grep -Fq 'chmod 600 /vhs/kangle/etc/vhs.db*' "$ROOT/kangle/entrypoint.sh" \
-   && grep -Fq 'chmod($dbfile, 0600)' "$ROOT/data/kangle/nodewww/webftp/framework/lib/db.lib.php"; then
-  ok "vhs.db 权限收紧 600"
+   && grep -Fq 'ep_sqlite_protect_files($dbfile)' "$ROOT/data/kangle/nodewww/webftp/framework/lib/db.lib.php"; then
+  ok "vhs.db 与 WAL/SHM 权限收紧 600"
 else
   bad "vhs.db 权限未收紧"
 fi

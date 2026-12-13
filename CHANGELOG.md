@@ -26,6 +26,13 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- `vhs.db` 的 WAL/SHM 边车文件与主库一同收紧为 0600。数据库开启 WAL 后，新写入
+  先落到 `vhs.db-wal`，其中同样有口令哈希、站点与远程备份凭据；边车文件由 SQLite
+  按 umask 创建为 0644，而旧代码只对主库 `@chmod(..., 0600)`，在 0755 的 `etc/`
+  目录下等于把这些秘密暴露给同机其他站点用户。现新增 `ep_sqlite_protect_files()`，
+  对主库、`-wal`、`-shm` 逐一收紧并回读校验；连接时与
+  `PRAGMA journal_mode = WAL` 之后各调用一次。`kangle-test` 用真实函数验证三个
+  文件都变为 0600，且无 WAL 时也不影响主库；旧门禁同步改为断言委托该函数。
 - 站点 SSL 证书与私钥的文件名新增单层白名单校验。`vhost/control/ssl.ctl.php`
   的两处动作把 `$user['certificate']` / `$user['certificate_key']` 与
   `$info['name']` 直接拼进 `doc_root` 后 `unlink`/`rename`/写入：vhost 表历史脏
