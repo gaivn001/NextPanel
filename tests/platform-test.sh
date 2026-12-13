@@ -445,10 +445,11 @@ else
 fi
 if NP_OPT_CONF="$opttmp/zz.ini" NP_PHP_BASEDIR_ISOLATE=0 NP_PHP_DISABLE_EXEC=0 \
      NP_PHP_URL_FOPEN=1 sh -c '. "$1"' _ "$ROOT/php-fpm/90-np-opt.sh" \
-    && [[ ! -e "$opttmp/zz.ini" ]]; then
-  ok "php-fpm 加固全部关闭时清除旧配置"
+    && grep -qx 'user_ini.filename =' "$opttmp/zz.ini" \
+    && ! grep -qE '^(auto_prepend_file|disable_functions|allow_url_fopen) =' "$opttmp/zz.ini"; then
+  ok "php-fpm 关闭可选开关后只保留 .user.ini 禁令"
 else
-  bad "php-fpm 关闭开关后旧指令残留"
+  bad "php-fpm 关闭开关后仍残留可选指令或丢失 .user.ini 禁令"
 fi
 rm -rf "$opttmp"
 # 默认基线不能停在 EOL 分支：PHP 8.2 安全支持截止 2026-12-31。

@@ -1253,6 +1253,75 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过域名跨租户占用校验\n'
 fi
 
+# ── 站点可控 .user.ini 不能覆盖面板注入的前置隔离脚本 ──────────────
+# 站点用户可上传 .user.ini（PHP_INI_PERDIR）。若面板只靠 auto_prepend_file
+# 注入隔离脚本，用户写一行 `auto_prepend_file=` 即可让隔离完全不执行，
+# open_basedir 不收紧，跨站读写重新打开。必须禁用 user_ini.filename。
+_uini_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_uini_tmp" ] && command -v php >/dev/null 2>&1; then
+  mkdir -p "$_uini_tmp/site"
+  printf 'auto_prepend_file=%s/site/hijack.php\n' "$_uini_tmp" > "$_uini_tmp/site/.user.ini"
+  printf '<?php /* attacker: 顶掉面板 prepend，隔离脚本不再执行 */' > "$_uini_tmp/site/hijack.php"
+  printf '<?php ini_set("open_basedir", "%s/site:/tmp");' "$_uini_tmp" > "$_uini_tmp/site/isolate.php"
+  printf '<?php echo (@file_get_contents("/etc/hostname") !== false) ? "LEAK" : "BLOCKED";' > "$_uini_tmp/site/main.php"
+  cat > "$_uini_tmp/gen.php" <<'PHPEOF'
+<?php
+require_once $argv[1];
+$dir = $argv[2];
+$final = np_ini_apply('', np_ini_forced_lines());
+$tampered = np_ini_apply("user_ini.filename = .user.ini\n", np_ini_forced_lines());
+$ok = true;
+// 面板必须无条件写入禁用行，否则 .user.ini 可以顶掉 auto_prepend_file。
+if (strpos($final, 'user_ini.filename') === false) { fwrite(STDERR, 'missing_disable '); $ok = false; }
+// 站点 ini 里伪造的 user_ini.filename 必须像 open_basedir 一样被剥离。
+if (strpos($tampered, '.user.ini') !== false) { fwrite(STDERR, 'tamper_not_stripped '); $ok = false; }
+file_put_contents($dir.'/old.ini', "auto_prepend_file=".$dir."/site/isolate.php\n");
+file_put_contents($dir.'/new.ini', "auto_prepend_file=".$dir."/site/isolate.php\n".$final);
+exit($ok ? 0 : 1);
+PHPEOF
+  _uini_out="$(php "$_uini_tmp/gen.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/lib/phpini.lib.php" "$_uini_tmp" 2>&1)"
+  _uini_rc=$?
+  # php-fpm 容器：即使关闭请求级隔离，也不能把 .user.ini 留给站点。
+  _uini_opt=0
+  if NP_OPT_CONF="$_uini_tmp/opt.ini" NP_PHP_BASEDIR_ISOLATE=0 \
+      sh "$ROOT/php-fpm/90-np-opt.sh" >/dev/null 2>&1; then
+    grep -Eq '^user_ini\.filename[[:space:]]*=[[:space:]]*$' "$_uini_tmp/opt.ini" && _uini_opt=1
+  fi
+  # 内置 php74 的 php.ini 模板同样是兜底基线。
+  _uini_tpl=0
+  grep -Eq '^user_ini\.filename[[:space:]]*=[[:space:]]*$' \
+    "$ROOT/data/kangle/ext/tpl_php74/php-templete.ini" && _uini_tpl=1
+  if command -v php-cgi >/dev/null 2>&1; then
+    _uini_cgi() {
+      REQUEST_METHOD=GET DOCUMENT_ROOT="$_uini_tmp/site" \
+        SCRIPT_FILENAME="$_uini_tmp/site/main.php" SCRIPT_NAME=/main.php \
+        REQUEST_URI=/main.php REDIRECT_STATUS=1 \
+        php-cgi -c "$1" 2>/dev/null | tail -1
+    }
+    _uini_old="$(_uini_cgi "$_uini_tmp/old.ini")"
+    _uini_new="$(_uini_cgi "$_uini_tmp/new.ini")"
+    if [ "$_uini_old" = 'LEAK' ] && [ "$_uini_new" = 'BLOCKED' ]; then
+      _uini_e2e=1
+    else
+      _uini_e2e=0
+    fi
+  else
+    _uini_e2e=skip
+  fi
+  rm -rf -- "$_uini_tmp"
+  if [ "$_uini_rc" -eq 0 ] && [ "$_uini_opt" -eq 1 ] && [ "$_uini_tpl" -eq 1 ] \
+      && [ "$_uini_e2e" != '0' ]; then
+    ok "站点 .user.ini 不能覆盖隔离前置脚本（old=LEAK/new=BLOCKED）"
+  else
+    bad "站点可用 .user.ini 关闭隔离前置脚本"
+    printf '       user_ini_probe_rc=%s opt=%s tpl=%s e2e=%s %s\n' \
+      "$_uini_rc" "$_uini_opt" "$_uini_tpl" "$_uini_e2e" "$_uini_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 .user.ini 隔离校验\n'
+fi
+
 # ── 站点清理缓存必须限定在本站域名内，不能按任意 URL 全网清 ────────
 _cclean_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_cclean_tmp" ] && command -v php >/dev/null 2>&1; then

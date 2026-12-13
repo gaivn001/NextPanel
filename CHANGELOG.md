@@ -26,6 +26,19 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 站点可写的 `.user.ini` 不能再关掉 PHP 请求级隔离。隔离依赖
+  `auto_prepend_file` 注入脚本（php-fpm 的 `np-isolate.php` 在此收紧
+  `open_basedir`），而 `auto_prepend_file` 属于 `PHP_INI_PERDIR`，站点用户
+  在自己目录上传一行 `auto_prepend_file=` 的 `.user.ini` 即可让隔离脚本整段
+  不执行——共享 phpXX 容器下 `open_basedir` 完全不设置，跨站读写重新打开。
+  现把 `user_ini.filename` 纳入面板托管键：per-site ini 生成时无条件写入
+  空值并剥离用户伪造的同名行（`framework/lib/phpini.lib.php`，覆盖建站、
+  版本切换与 phpset 三条路径）；`php-fpm/90-np-opt.sh` 无论其它开关是否
+  开启都恒定禁用；内置 php74 的 `php-templete.ini` 同步取消注释改为禁用。
+  `kangle-test` 新增探针：用真实 `php-cgi` 请求复现站点 `.user.ini` 顶掉
+  `auto_prepend_file`，修复前读到站点外文件（LEAK）、修复后隔离生效
+  （BLOCKED），并断言伪造的 `user_ini.filename` 会被剥离。`platform-test`
+  的旧门禁同步改为「可选开关全关时仍保留 .user.ini 禁令、且不残留其它指令」。
 - 域名绑定不再把“对方账号已暂停”当作普通站点用户可强制解绑的授权。旧逻辑在
   精确域名与泛域名冲突时，只要对方 `status=1`，当前站点用户即可调用 `delInfo`
   删除他人绑定并随即接管域名；账号暂停并不代表域名所有权转移。现统一收敛到

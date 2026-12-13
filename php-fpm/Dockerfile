@@ -113,9 +113,11 @@ RUN { \
 # 独立 phpXX 容器没有 kangle 的 per-site ini 通道（PHPRC 仅内置 php74 有），
 # 站点之间默认可互相读写 /home/ftp 与共享 /tmp 的 session。这里提供补偿：
 #   np-isolate.php  请求级按 DOCUMENT_ROOT 收紧 open_basedir（站点根:/tmp）
-#   90-np-opt.sh    由下方 ENTRYPOINT 在官方入口之前 source，仅当环境变量为真时
-#                   才写入上条与 disable_functions 配置；未开启时不生成文件，
-#                   行为与升级前一致。
+#   90-np-opt.sh    由下方 ENTRYPOINT 在官方入口之前 source：恒定写入
+#                   `user_ini.filename =`（站点目录可写，.user.ini 能覆盖
+#                   auto_prepend_file 而关掉上面的隔离），再按环境变量追加
+#                   auto_prepend_file / disable_functions 等可选项。
+#                   禁用 .user.ini 是安全基线，不受任何开关控制。
 # 注意：官方 php:*-fpm 的 docker-php-entrypoint 只执行 `exec "$@"`，并不遍历
 # /docker-entrypoint.d/（那是 mysql/postgres 等镜像的约定）。仅把脚本 COPY 到
 # 该目录永远不会运行——历史上站点隔离因此从未生效。这里用显式 entrypoint

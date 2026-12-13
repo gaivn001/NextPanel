@@ -5,8 +5,13 @@
  * 背景：内置 php74 以 cmd: 模式运行，kangle 用 PHPRC 把
  * /vhs/kangle/phpini/php-<vhost>.ini 作为该站点的 php.ini。站点 ini 既是用户的
  * 自定义入口，也是面板落实安全基线的唯一位置，因此把「托管键」（open_basedir、
- * disable_functions、allow_url_fopen）统一在写入前剥离再按需追加，避免用户配置
- * 与面板策略相互覆盖。
+ * disable_functions、allow_url_fopen、user_ini.filename）统一在写入前剥离再按需
+ * 追加，避免用户配置与面板策略相互覆盖。
+ *
+ * user_ini.filename 恒定置空：站点目录对站点用户可写，`.user.ini` 属于
+ * PHP_INI_PERDIR，可覆盖 auto_prepend_file，使请求级隔离脚本整段不执行；
+ * 共享 phpXX 容器下这等于把 open_basedir 隔离关掉，跨站读写重新打开。
+ * 它不是可选项，必须与其他托管键一起剥离并强制禁用。
  *
  * 开关（环境变量，来自 .env / compose；默认全部关闭，行为与升级前一致）：
  *   NP_PHP_DISABLE_EXEC=1     写 disable_functions（禁 exec 家族，open_basedir
@@ -49,7 +54,9 @@ if (!function_exists('np_ini_forced_lines')) {
 	/** 返回需要强制写入的 ini 行（open_basedir 由调用方按站点计算后并入）。 */
 	function np_ini_forced_lines()
 	{
-		$lines = array();
+		/* 站点目录可写：.user.ini 能覆盖 auto_prepend_file，令隔离脚本不执行。
+		 * 与 NP_* 开关无关，恒定为空值（空 = 禁用该特性）。 */
+		$lines = array('user_ini.filename =');
 
 		if (np_ini_env_true('NP_PHP_DISABLE_EXEC')) {
 			$lines[] = 'disable_functions = exec,passthru,shell_exec,system,proc_open,popen,pcntl_exec';
@@ -72,7 +79,7 @@ if (!function_exists('np_ini_apply')) {
 	function np_ini_apply($cur, $forced_lines)
 	{
 		$filtered = trim((string) preg_replace(
-			'/^(open_basedir|disable_functions|allow_url_fopen)\s*=.*$/mi',
+			'/^(open_basedir|disable_functions|allow_url_fopen|user_ini\.filename)\s*=.*$/mi',
 			'',
 			(string) $cur
 		));
