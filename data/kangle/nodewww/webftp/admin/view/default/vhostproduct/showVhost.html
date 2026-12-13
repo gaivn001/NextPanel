@@ -30,7 +30,7 @@
         [<a href='?c={{$smarty.request.c|escape:'url'}}&a=resync&name={{$row.name|escape:'url'}}'>重建空间</a>]
         [<button type="button" class="ep-linklike" data-ep-post="?c={{$smarty.request.c|escape:'url'}}&amp;a=randPassword&amp;name={{$row.name|escape:'url'}}" data-ep-confirm="真的要重设用户密码吗">重设FTP密码</button>]
         [<button type="button" class="ep-linklike" data-ep-post="?c={{$smarty.request.c|escape:'url'}}&amp;a=randDbPassword&amp;name={{$row.name|escape:'url'}}" data-ep-confirm="真的要重设数据库密码吗">重设数据库密码</button>]
-        [<a href='?c={{$smarty.request.c|escape:'url'}}&a=impLogin&name={{$row.name|escape:'url'}}'>控制面板</a>]
+        [<button type="button" class="ep-linklike" data-ep-post="?c=vhost&amp;a=impLogin&amp;name={{$row.name|escape:'url'}}">控制面板</button>]
       </div>
     </div>
     <div class="ep-card-body">

@@ -26,6 +26,15 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 管理员“模拟登录站点”不再接受 GET 改写会话角色。`vhost.impLogin()` 直接调用
+  `registerRole('vhost', $name)`，而中央 CSRF 守卫只检查写方法请求；虽然 Cookie 已设
+  `SameSite=Strict`，同站跨源请求不受该属性隔离——租户站点与面板位于同一可注册
+  域名下时，恶意页面仍可借管理员浏览器切换其站点身份。现控制器首先强制 POST，
+  由既有中央守卫继续校验 CSRF token；网站列表、站点详情与流量排名三个入口全部
+  改走 `epPost`，不再保留任何 GET 模拟登录链接。`kangle-test` 直接执行真实控制器
+  方法与基类守卫：旧代码在 GET 下实际写入角色且三个入口均为 GET（RED：
+  `PASS=1311 FAIL=2`），修复后 GET 在授权前被拒绝、POST 正常模拟登录且三个入口
+  均携带 CSRF（GREEN：`PASS=1313 FAIL=0`）。
 - 站点远程下载的 URL 与文件名不能再注入节点 shell 命令。此前 `shell.ctl.php`
   只用 `FILTER_VALIDATE_URL` 与公网地址检查验证 URL，这两类检查都会放行 `;`、`>`、
   `$()` 等 shell 语法，文件名也只检查路径分隔符；`shell.whm` 又把两个值不加引号

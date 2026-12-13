@@ -353,6 +353,8 @@ class VhostControl extends Control
 	 */
 	public function impLogin()
 	{
+		// 模拟登录会写入站点角色，必须走 POST + 中央 CSRF 校验，不能由跨站 GET 触发。
+		$this->require_post();
 		$name = ep_request_str('name');
 
 		if ($name === '') {

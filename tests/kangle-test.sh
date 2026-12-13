@@ -2576,6 +2576,98 @@ if awk '/^function registerRole\(/,/^}/' "$ROOT/data/kangle/nodewww/webftp/frame
 else
   bad "registerRole 未统一轮换会话 ID"
 fi
+
+# ── 管理员模拟登录：跨站 GET 不得改写会话中的站点角色 ──────────────
+# SameSite=Strict 不能覆盖同站跨源场景（租户站点与面板位于同一可注册域名下）。
+# impLogin() 是会话授权操作，必须自身强制 POST，再由中央 CSRF 守卫校验令牌。
+_implogin_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_implogin_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_implogin_tmp/probe.php" <<'PHPEOF'
+<?php
+function ep_probe_extract($src, $needle)
+{
+    $start = strpos($src, $needle);
+    if ($start === false) return '';
+    $open = strpos($src, '{', $start);
+    $depth = 0;
+    $len = strlen($src);
+    for ($i = $open; $i < $len; ++$i) {
+        if ($src[$i] === '{') ++$depth;
+        elseif ($src[$i] === '}' && --$depth === 0) return substr($src, $start, $i - $start + 1);
+    }
+    return '';
+}
+class EpProbeExit extends Exception {}
+function ep_probe_exit($msg = '') { throw new EpProbeExit(strval($msg)); }
+function ep_request_str($key, $default = '')
+{
+    return isset($_REQUEST[$key]) && is_scalar($_REQUEST[$key]) ? trim(strval($_REQUEST[$key])) : $default;
+}
+function registerRole($role, $user)
+{
+    $GLOBALS['registered'][] = array($role, $user);
+}
+$control = file_get_contents($argv[1]);
+$vhost = file_get_contents($argv[2]);
+$requirePost = ep_probe_extract($control, 'protected function require_post(');
+$impLogin = ep_probe_extract($vhost, 'public function impLogin(');
+if ($requirePost === '' || $impLogin === '') {
+    fwrite(STDERR, "imp_login probe_error:method_missing\n");
+    exit(2);
+}
+$requirePost = str_replace('protected function require_post(', 'public function require_post(', $requirePost);
+$code = str_replace('exit(', 'ep_probe_exit(', $requirePost . "\n" . $impLogin);
+eval('class EpImpersonationProbe { ' . $code . ' }');
+function ep_impersonation_request($method)
+{
+    $GLOBALS['registered'] = array();
+    $_REQUEST = array('name' => 'tenant-a');
+    $_SERVER['REQUEST_METHOD'] = $method;
+    $message = '';
+    try {
+        $probe = new EpImpersonationProbe();
+        $probe->impLogin();
+    } catch (EpProbeExit $e) {
+        $message = $e->getMessage();
+    }
+    return array($message, $GLOBALS['registered']);
+}
+$bad = array();
+$get = ep_impersonation_request('GET');
+if ($get[1] !== array()) $bad[] = 'get_changed_role';
+if (strpos($get[0], 'POST') === false) $bad[] = 'get_not_rejected';
+$post = ep_impersonation_request('POST');
+if ($post[1] !== array(array('vhost', 'tenant-a'))) $bad[] = 'post_not_registered';
+printf("imp_login %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _implogin_out="$(php "$_implogin_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/control.php" \
+    "$ROOT/data/kangle/nodewww/webftp/admin/control/vhost.ctl.php" 2>&1)"
+  _implogin_rc=$?
+  rm -rf -- "$_implogin_tmp"
+  if [ "$_implogin_rc" -eq 0 ]; then
+    ok "管理员模拟登录拒绝 GET 改写角色，POST 正常授权"
+  else
+    bad "管理员模拟登录可经 GET 改写会话角色（同站跨源 CSRF）"
+    printf '       imp_login_probe_rc=%s %s\n' "$_implogin_rc" "$_implogin_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过管理员模拟登录方法级回归\n'
+fi
+_implogin_ui_ok=1
+for f in vhostproduct/listVhost.html vhostproduct/showVhost.html flow/sort.html; do
+  if ! grep -Fq 'data-ep-post="?c=vhost&amp;a=impLogin&amp;name=' \
+       "$ROOT/data/kangle/nodewww/webftp/admin/view/default/$f" \
+     || grep -Eq "href=['\"][^'\"]*a=impLogin" "$ROOT/data/kangle/nodewww/webftp/admin/view/default/$f"; then
+    _implogin_ui_ok=0
+  fi
+done
+if [ "$_implogin_ui_ok" -eq 1 ]; then
+  ok "三个管理员模拟登录入口均通过带 CSRF 的 POST 提交"
+else
+  bad "仍有管理员模拟登录入口通过 GET 链接切换角色"
+fi
 has data/kangle/nodewww/webftp/framework/runtime.php 'function ep_session_start' \
   && ok "runtime 提供会话幂等启动函数" || bad "runtime 缺 ep_session_start"
 for f in admin/control/session.ctl.php vhost/control/session.ctl.php admin/control/migrate.ctl.php api/control/da.ctl.php; do
