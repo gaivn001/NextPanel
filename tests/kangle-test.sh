@@ -512,6 +512,60 @@ else
 fi
 [ -z "$_arc_tmp" ] || rm -rf -- "$_arc_tmp"
 
+# ── 带签名的 SSO 跳转：同源必须 scheme/host/port 全等 ─────────────
+# 旧 ep_sso_safe_redirect() 只比对主机名：https://panel.local:8443/ 与
+# http://panel.local/（当前请求为 HTTPS）都会通过，前者把 md5(name.r.skey)
+# 送到同机的另一个服务，后者把签名放进明文链路。两者都等于交出去一次登录。
+SSO_SRC="$ROOT/data/kangle/nodewww/webftp/framework/runtime.php"
+_sso_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_sso_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_sso_tmp/probe.php" <<'PHPEOF'
+<?php
+$src = file_get_contents($argv[1]);
+$start = strpos($src, 'function ep_sso_safe_redirect(');
+if ($start === false) exit(2);
+$open = strpos($src, '{', $start);
+$depth = 0;
+$end = -1;
+$len = strlen($src);
+for ($i = $open; $i < $len; ++$i) {
+    if ($src[$i] === '{') ++$depth;
+    elseif ($src[$i] === '}' && --$depth === 0) { $end = $i; break; }
+}
+if ($end < 0) exit(2);
+eval(substr($src, $start, $end - $start + 1));
+$_SERVER['HTTP_HOST'] = 'panel.local:3312';
+$_SERVER['HTTPS'] = 'on';
+$cases = array(
+    'relative'  => array('?c=webftp', true),
+    'path'      => array('/vhost/index.php', true),
+    'same'      => array('https://panel.local:3312/x', true),
+    'evilhost'  => array('https://evil.example/x', false),
+    'otherport' => array('https://panel.local:8443/x', false),
+    'downgrade' => array('http://panel.local:3312/x', false),
+);
+$bad = array();
+foreach ($cases as $name => $case) {
+    $got = ep_sso_safe_redirect($case[0]);
+    $passed = ($got !== '') === $case[1];
+    if (!$passed) $bad[] = $name;
+}
+printf("sso_redirect %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _sso_out="$(php "$_sso_tmp/probe.php" "$SSO_SRC" 2>&1)"
+  _sso_rc=$?
+  if [ "$_sso_rc" -eq 0 ]; then
+    ok "带签名的 SSO 跳转只允许同源 scheme/host/port"
+  else
+    bad "SSO 跳转可把登录签名送到别的端口或明文地址"
+    printf '       sso_redirect_probe_rc=%s %s\n' "$_sso_rc" "$_sso_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 SSO 跳转行为验证\n'
+fi
+[ -z "$_sso_tmp" ] || rm -rf -- "$_sso_tmp"
+
 # ── 备份互斥锁：无法判定互斥时必须拒绝，不能 fail-open ────────────
 # 锁目录创建失败 / 锁文件打不开 / flock 失败时旧实现一律 return true，
 # 于是 cron 与手动备份可同时写同一 filesavedir 并互相 purge binlog，

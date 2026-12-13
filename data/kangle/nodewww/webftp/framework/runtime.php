@@ -2131,8 +2131,9 @@ function csrf_request_token()
 /**
  * 校验 SSO 跳转目标，防开放重定向（与 sso 控制器同源口径）
  *
- * 只允许：同源相对路径（以 ? / # / 单斜杠开头），或 http(s) 绝对地址且主机命中
- * setting sso_allowed_hosts（换行分隔）或当前 HTTP_HOST。控制字符、反斜杠、
+ * 只允许：同源相对路径（以 ? / # / 单斜杠开头），或 http(s) 绝对地址且与当前请求
+ * 同源（scheme + host + port 全等），或主机命中 setting sso_allowed_hosts
+ * （换行分隔，裸主机仅默认端口，host:port 需端口一致）。控制字符、反斜杠、
  * URL 内嵌 user:pass 一律拒绝。不安全时返回空字符串，由调用方拒绝请求。
  *
  * 为什么需要它：vhost session.sso() 会把带签名（md5(name.r.skey)）的登录参数拼进
@@ -2181,6 +2182,48 @@ function ep_sso_safe_redirect($url)
 	}
 
 	$host = strtolower($parts['host']);
+	$scheme = isset($parts['scheme']) ? strtolower($parts['scheme']) : '';
+	$port = isset($parts['port']) ? intval($parts['port']) : 0;
+
+	/* 当前请求口径。带签名的绝对跳转只允许「同源」——方案、主机、端口三者全等；
+	 * 旧实现只比对主机名，于是 https://panel.local:8443/ 这类同机的另一个服务、
+	 * 以及 HTTPS 页面里的 http:// 明文地址都会通过，等于把 md5(name.r.skey)
+	 * 交出去一次（同机服务可记录，明文链路可被嗅探）。 */
+	$cur_scheme = 'http';
+
+	if (isset($_SERVER['HTTPS']) && is_string($_SERVER['HTTPS'])
+		&& $_SERVER['HTTPS'] !== '' && strtolower($_SERVER['HTTPS']) !== 'off') {
+		$cur_scheme = 'https';
+	}
+
+	$cur_host = '';
+	$cur_port = 0;
+
+	if (isset($_SERVER['HTTP_HOST']) && is_string($_SERVER['HTTP_HOST']) && $_SERVER['HTTP_HOST'] !== '') {
+		$cur = @parse_url('http://' . $_SERVER['HTTP_HOST']);
+
+		if (is_array($cur) && isset($cur['host'])) {
+			$cur_host = strtolower($cur['host']);
+			$cur_port = isset($cur['port']) ? intval($cur['port']) : 80;
+		}
+	}
+
+	// 协议相对地址（//host/x）继承当前协议
+	if ($scheme === '') {
+		$scheme = $cur_scheme;
+	}
+
+	$eff_port = $port > 0 ? $port : ($scheme === 'https' ? 443 : 80);
+
+	// HTTPS 页面不得把签名送到明文地址（含降级到 http 的同源地址）
+	if ($cur_scheme === 'https' && $scheme === 'http') {
+		return '';
+	}
+
+	if ($cur_host !== '' && $host === $cur_host && $eff_port === $cur_port) {
+		return $url;
+	}
+
 	$allowed = array();
 
 	if (function_exists('daocall')) {
@@ -2197,17 +2240,36 @@ function ep_sso_safe_redirect($url)
 		}
 	}
 
-	if (isset($_SERVER['HTTP_HOST']) && is_string($_SERVER['HTTP_HOST'])) {
-		$allowed[] = strtolower($_SERVER['HTTP_HOST']);
-		// HTTP_HOST 常带端口，parse_url 的 host 不带端口，需补一份去端口形式
-		$bare = parse_url('http://' . $_SERVER['HTTP_HOST'], PHP_URL_HOST);
+	/* 配置项允许两种写法：裸主机名（只放行该主机，且仅默认端口）
+	 * 与 host:port（端口必须与之相同）。 */
+	foreach ($allowed as $entry) {
+		$entry_host = $entry;
+		$entry_port = 0;
+		$parsed = @parse_url('http://' . $entry);
 
-		if (is_string($bare) && $bare !== '') {
-			$allowed[] = strtolower($bare);
+		if (is_array($parsed) && isset($parsed['host'])) {
+			$entry_host = strtolower($parsed['host']);
+			$entry_port = isset($parsed['port']) ? intval($parsed['port']) : 0;
+		}
+
+		if ($entry_host !== $host) {
+			continue;
+		}
+
+		if ($entry_port > 0) {
+			if ($eff_port === $entry_port) {
+				return $url;
+			}
+
+			continue;
+		}
+
+		if ($eff_port === 80 || $eff_port === 443) {
+			return $url;
 		}
 	}
 
-	return in_array($host, $allowed, true) ? $url : '';
+	return '';
 }
 
 /**

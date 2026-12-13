@@ -56,6 +56,13 @@
   （面板大量内联 `<script>`，限死 script-src 会整站失效）；已核实面板所有表单
   同站提交、无 `<base>`/`<object>`/`<iframe>`，故不影响现有功能。`kangle-test`
   新增三条指令的静态断言，`smoke.sh` 容器实测同步校验响应头真实携带这三条。
+- 带签名的 SSO 跳转目标改为同源严格匹配。`ep_sso_safe_redirect()` 旧实现只比对
+  主机名：`https://panel.local:8443/` 这类同机的其他服务、以及 HTTPS 页面里
+  `http://` 的明文地址都会通过，而该地址后续会拼上 `md5(name.r.skey)` 登录签名，
+  等于把一次登录交给同机服务或明文链路。现改为：绝对地址必须与当前请求
+  scheme + host + port 全等；`sso_allowed_hosts` 中的裸主机名仅放行默认端口，
+  `host:port` 写法要求端口一致；HTTPS 页面拒绝一切 `http://` 目标；协议相对地址
+  继承当前协议。`kangle-test` 提取真实函数执行六种目标验证收紧结果。
 - 备份互斥锁改为失败关闭。旧 `acquireLock()` 在 `flock` 不可用、锁目录创建失败、
   锁文件打不开或抢锁失败时一律返回 `true`，并注释为“宁可少一层保护”——而两个
   备份进程同时写同一 `filesavedir`、互相 purge binlog 会直接产出损坏的备份包，
