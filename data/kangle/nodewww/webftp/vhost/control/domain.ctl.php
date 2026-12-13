@@ -232,6 +232,37 @@ class DomainControl extends Control
 		}
 	}
 
+	/**
+	 * 释放其它站点占用的域名。
+	 *
+	 * 暂停只表示账号暂时停用，不代表域名所有权转移。普通站点用户绝不能
+	 * 借 `status=1` 解绑他人域名后立刻绑到自己名下；只有管理员可以释放
+	 * 已暂停账号的占用，且必须精确删除本次冲突的域名/泛域名。
+	 *
+	 * @param mixed $owner 当前绑定站点
+	 * @param mixed $domain 冲突域名
+	 * @param mixed $current 当前操作站点
+	 * @return bool 无需释放或释放成功返回 true
+	 */
+	private function releaseForeignDomain($owner, $domain, $current)
+	{
+		if (strval($owner) === strval($current)) {
+			return true;
+		}
+
+		if (!getRole('admin')) {
+			return false;
+		}
+
+		$info = daocall('vhost', 'getVhost', array($owner));
+
+		if (!is_array($info) || !isset($info['status']) || intval($info['status']) !== 1) {
+			return false;
+		}
+
+		return apicall('vhost', 'delInfo', array($owner, $domain, 0, null)) ? true : false;
+	}
+
 	public function add()
 	{
 		$this->require_post();
@@ -249,20 +280,10 @@ class DomainControl extends Control
 
 			if ($ret) {
 				if (($ret['vhost'] != $vhost)) {
-					$vhostinfo = daocall('vhost', 'getVhost', array($ret['vhost']));
-					if(!is_array($vhostinfo) || !isset($vhostinfo['status'])) {
+					if (!$this->releaseForeignDomain($ret['vhost'], $domain, $vhost)) {
 						exit('该域名已被他人绑定，请联系管理员');
 					}
-
-					if($vhostinfo['status']==1){
-						//如果是已暂停的用户，可以强制取消绑定域名
-						if (!apicall('vhost', 'delInfo', array($ret['vhost'], $domain, 0, null))) {
-							exit('该域名已被他人绑定，请联系管理员(del)');
-						}
-						$isreplace = false;
-					}else{
-						exit('该域名已被他人绑定，请联系管理员');
-					}
+					$isreplace = false;
 				}else{
 					$isreplace = true;
 				}
@@ -278,22 +299,10 @@ class DomainControl extends Control
 
 				if ($ret) {
 					if (($ret['vhost'] != $vhost)) {
-						$vhostinfo = daocall('vhost', 'getVhost', array($ret['vhost']));
-						if(!is_array($vhostinfo) || !isset($vhostinfo['status'])) {
+						if (!$this->releaseForeignDomain($ret['vhost'], $domain2, $vhost)) {
 							exit('该域名已被他人绑定，请联系管理员');
 						}
-
-						if($vhostinfo['status']==1){
-							/* 这里解除的是被暂停用户占用的泛域名 $domain2；
-							 * 原实现误传精确域名 $domain，delInfo 删除 0 行返回
-							 * false，分支直接报错，泛域名永远无法释放。 */
-							if (!apicall('vhost', 'delInfo', array($ret['vhost'], $domain2, 0, null))) {
-								exit('该域名已被他人绑定，请联系管理员(del)');
-							}
-							$isreplace = false;
-						}else{
-							exit('该域名已被他人绑定，请联系管理员');
-						}
+						$isreplace = false;
 					}
 				}
 			}

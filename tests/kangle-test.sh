@@ -1146,6 +1146,113 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过证书文件名校验\n'
 fi
 
+# ── 域名占用不能因对方暂停而被普通站点用户强制解除 ──────────────
+_domown_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_domown_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_domown_tmp/probe.php" <<'PHPEOF'
+<?php
+$src = file_get_contents($argv[1]);
+function ep_probe_extract($src, $needle)
+{
+    $start = strpos($src, $needle);
+    if ($start === false) return '';
+    $open = strpos($src, '{', $start);
+    $depth = 0;
+    $len = strlen($src);
+    for ($i = $open; $i < $len; ++$i) {
+        if ($src[$i] === '{') ++$depth;
+        elseif ($src[$i] === '}' && --$depth === 0) return substr($src, $start, $i - $start + 1);
+    }
+    return '';
+}
+$GLOBALS['ep_admin'] = false;
+$GLOBALS['ep_status'] = 1;
+$GLOBALS['ep_delete_ok'] = true;
+$GLOBALS['ep_deleted'] = array();
+function getRole($role)
+{
+    return $role === 'admin' ? $GLOBALS['ep_admin'] : false;
+}
+function daocall($name, $method, $args)
+{
+    if ($name === 'vhost' && $method === 'getVhost') {
+        return $GLOBALS['ep_status'] === null ? false : array('status' => $GLOBALS['ep_status']);
+    }
+    return false;
+}
+function apicall($name, $method, $args)
+{
+    if ($name === 'vhost' && $method === 'delInfo') {
+        $GLOBALS['ep_deleted'][] = $args;
+        return $GLOBALS['ep_delete_ok'];
+    }
+    return false;
+}
+$bad = array();
+$body = ep_probe_extract($src, 'private function releaseForeignDomain(');
+$add = ep_probe_extract($src, 'public function add(');
+if ($body === '') {
+    $bad[] = 'helper_missing';
+}
+else {
+    eval('class EPDomainOwnerProbe { ' . preg_replace('/private function/', 'public function', $body, 1) . ' }');
+    $probe = new EPDomainOwnerProbe();
+    $cases = array(
+        // 普通站点用户：对方无论暂停还是正常，都绝不能删除他人绑定。
+        array(false, 1, 'other', 'victim.com', 'attacker', false, 0),
+        array(false, 0, 'other', 'victim.com', 'attacker', false, 0),
+        array(false, null, 'other', 'victim.com', 'attacker', false, 0),
+        // 管理员也只可释放已暂停账号的占用，正常账号仍拒绝。
+        array(true, 1, 'other', 'victim.com', 'attacker', true, 1),
+        array(true, 0, 'other', 'victim.com', 'attacker', false, 0),
+        array(true, null, 'other', 'victim.com', 'attacker', false, 0),
+        // 同站点更新不经过删除。
+        array(false, 1, 'demo', 'demo.com', 'demo', true, 0),
+    );
+    foreach ($cases as $c) {
+        $GLOBALS['ep_admin'] = $c[0];
+        $GLOBALS['ep_status'] = $c[1];
+        $GLOBALS['ep_deleted'] = array();
+        $got = $probe->releaseForeignDomain($c[2], $c[3], $c[4]);
+        if ($got !== $c[5] || count($GLOBALS['ep_deleted']) !== $c[6]) {
+            $bad[] = 'case:' . ($c[0] ? 'admin' : 'user') . ':' . strval($c[1]);
+        }
+        if ($c[6] === 1 && ($GLOBALS['ep_deleted'][0][0] !== 'other'
+            || $GLOBALS['ep_deleted'][0][1] !== $c[3])) {
+            $bad[] = 'wrong_delete_target';
+        }
+    }
+    // 删除接口失败必须向调用方返回失败，不能继续绑定造成半完成状态。
+    $GLOBALS['ep_admin'] = true;
+    $GLOBALS['ep_status'] = 1;
+    $GLOBALS['ep_delete_ok'] = false;
+    if ($probe->releaseForeignDomain('other', '*.victim.com', 'attacker') !== false) {
+        $bad[] = 'delete_failure_ignored';
+    }
+}
+if ($add === '' || substr_count($add, 'releaseForeignDomain(') < 2) {
+    $bad[] = 'not_wired';
+}
+if (strpos($add, "apicall('vhost', 'delInfo', array(\$ret['vhost']") !== false) {
+    $bad[] = 'direct_foreign_delete';
+}
+printf("domain_owner %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _domown_out="$(php "$_domown_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/vhost/control/domain.ctl.php" 2>&1)"
+  _domown_rc=$?
+  rm -rf -- "$_domown_tmp"
+  if [ "$_domown_rc" -eq 0 ]; then
+    ok "普通站点用户不能解绑他人域名，管理员释放也限暂停账号"
+  else
+    bad "普通站点用户可解绑暂停账号的域名并接管"
+    printf '       domain_owner_probe_rc=%s %s\n' "$_domown_rc" "$_domown_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过域名跨租户占用校验\n'
+fi
+
 # ── 站点清理缓存必须限定在本站域名内，不能按任意 URL 全网清 ────────
 _cclean_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_cclean_tmp" ] && command -v php >/dev/null 2>&1; then
@@ -5891,9 +5998,10 @@ grep -Fq "\$doc_root === ''" "$WEBROOT/vhost/control/rewrites.ctl.php" \
 grep -Fq "is_array(\$ret) && !empty(\$ret[0])" "$WEBROOT/vhost/control/domain.ctl.php" \
   && ok "域名信息查询结果判空" \
   || bad "域名信息仍对 false 取 [0]"
-grep -Fq "!is_array(\$vhostinfo) || !isset(\$vhostinfo['status'])" "$WEBROOT/vhost/control/domain.ctl.php" \
-  && ok "域名占用判断先校验站点行" \
-  || bad "域名占用判断仍对 false 取 status"
+grep -Fq "!is_array(\$info) || !isset(\$info['status'])" "$WEBROOT/vhost/control/domain.ctl.php" \
+  && grep -Fq "intval(\$info['status']) !== 1" "$WEBROOT/vhost/control/domain.ctl.php" \
+  && ok "域名释放先校验站点行并失败关闭" \
+  || bad "域名释放仍对 false 取 status 或未限制暂停账号"
 # 数据库容量刷新：会话缺失时不能把有额度的站点判成「无需刷新」。
 grep -Fq '$db_quota = isset($user['"'"'db_quota'"'"'])' "$WEBROOT/vhost/control/index.ctl.php" \
   && ok "容量刷新读取站点额度判空" \
@@ -6668,14 +6776,14 @@ grep -Fq "if (!daocall('slaves', 'slaveDel', array(\$server)))" \
   && ok "serverDel 有辅服务器时仍重建 bind 配置" \
   || bad "serverDel 有辅服务器时跳过 bindInit"
 
-# 添加子域名时若 *.主域 已被暂停用户占用，应解绑该泛域名（$domain2）；
-# 原实现误传精确域名 $domain，delInfo 删除 0 行返回 false，分支直接报错，
-# 泛域名永远无法释放（同一分支的精确域名处理是对的，可对照）。
+# 添加子域名时若 *.主域 被占用，必须把实际冲突的泛域名（$domain2）
+# 交给唯一授权入口；不能误传精确域名，也不能绕过授权直接 delInfo。
 wildcard_body=$(grep -A18 "\$domain2 = '\*' . substr(\$domain" "$WEBROOT/vhost/control/domain.ctl.php")
-body_has "$wildcard_body" "array(\$ret['vhost'], \$domain2, 0, null)" \
-  && ! body_has "$wildcard_body" "array(\$ret['vhost'], \$domain, 0, null)" \
-  && ok "泛域名占用时按实际被占泛域名解绑" \
-  || bad "泛域名占用时仍错误解绑精确域名"
+body_has "$wildcard_body" "releaseForeignDomain(\$ret['vhost'], \$domain2, \$vhost)" \
+  && ! body_has "$wildcard_body" "releaseForeignDomain(\$ret['vhost'], \$domain, \$vhost)" \
+  && ! body_has "$wildcard_body" "apicall('vhost', 'delInfo'" \
+  && ok "泛域名占用按实际冲突域名走统一授权释放" \
+  || bad "泛域名占用仍误传精确域名或绕过统一授权"
 
 # ── CDN 节点：区域分组 / 主备 IP / 版本与一键升级 ──────────
 # 历史库 manynode 只有基础列，新增列必须请求内惰性迁移，否则未跑 upgrade.sql
