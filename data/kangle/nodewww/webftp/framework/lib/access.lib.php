@@ -121,6 +121,14 @@ class Access
 		}
 
 		$arr['table_name'] = $table;
+		/* kangle 会把 acl_url 等文本模型原样序列化进 CDATA。]]> 能闭合该段，
+		 * 在站点 access.xml 中注入新的 chain/mark 模型（例如节点侧代理），而文件
+		 * 管理器本来禁止租户修改这份 root 配置。该终止符无法作为文本安全表示，
+		 * 必须在发起 WHM 写链前拒绝；普通 HTML 与 URL 不受影响。 */
+		if ($this->hasCdataTerminator($arr) || $this->hasCdataTerminator($models)) {
+			return false;
+		}
+
 		$whmCall = new WhmCall('core.whm', $callName);
 		$whmCall->multi_param = true;
 		$whmCall->addParam('access', $this->access);
@@ -153,6 +161,21 @@ class Access
 		}
 
 		return true;
+	}
+
+	private function hasCdataTerminator($value)
+	{
+		if (is_array($value)) {
+			foreach ($value as $item) {
+				if ($this->hasCdataTerminator($item)) {
+					return true;
+				}
+			}
+
+			return false;
+		}
+
+		return is_string($value) && strpos($value, ']]>') !== false;
 	}
 
 	private function setModel(&$whmCall, $name, $val)

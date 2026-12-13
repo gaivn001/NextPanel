@@ -1365,6 +1365,112 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 CDN 内网回源校验\n'
 fi
 
+# ── Access 文本模型不得闭合 CDATA 注入 root 解析的站点配置 ──────────────
+# 真实 kangle 3.5.21 会把 acl_url 的 url 原样放进 CDATA。普通租户提交 ]]> 后，
+# 可在 access.xml 新增 proxy + mark_multi_server 链，让节点回读仅回环可见的服务。
+# 探针执行真实 BanipControl::addBanurl()、Access::addChain() 与 WhmCall 表单构造，
+# 只替换最后的网络端点；旧代码若仍转发危险模型即安全断言失败。
+_access_cdata_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_access_cdata_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_access_cdata_tmp/probe.php" <<'PHPEOF'
+<?php
+function ep_probe_extract($src, $needle)
+{
+    $start = strpos($src, $needle);
+    if ($start === false) return '';
+    $open = strpos($src, '{', $start);
+    $depth = 0;
+    $len = strlen($src);
+    for ($i = $open; $i < $len; ++$i) {
+        if ($src[$i] === '{') ++$depth;
+        elseif ($src[$i] === '}' && --$depth === 0) return substr($src, $start, $i - $start + 1);
+    }
+    return '';
+}
+class EpProbeExit extends Exception {}
+function ep_probe_exit($msg = '') { throw new EpProbeExit(strval($msg)); }
+function ep_request_str($key, $default = '')
+{
+    return isset($_REQUEST[$key]) && is_scalar($_REQUEST[$key]) ? trim(strval($_REQUEST[$key])) : $default;
+}
+function getRole($role) { return 'tenant-a'; }
+class EpWhm200 { public function getCode() { return 200; } }
+class EpRecordingWhm
+{
+    public $calls = array();
+    public function call($call)
+    {
+        $this->calls[] = $call->buildPostData();
+        return new EpWhm200();
+    }
+}
+function apicall($name, $method, $args)
+{
+    if ($name === 'nodes' && $method === 'makeWhm') return $GLOBALS['whm'];
+    return true;
+}
+require $argv[2];
+require $argv[3];
+$addBanurl = ep_probe_extract(file_get_contents($argv[1]), 'public function addBanurl(');
+if ($addBanurl === '') {
+    fwrite(STDERR, "access_cdata probe_error:method_missing\n");
+    exit(2);
+}
+$addBanurl = str_replace('exit(', 'ep_probe_exit(', $addBanurl);
+define('DENY_BANURL_TABLE', '!deny_url');
+eval('class EpBanipProbe { private $access; public function __construct($access) { $this->access = $access; } public function require_post() {} ' . $addBanurl . ' }');
+function run_banurl($url)
+{
+    $GLOBALS['whm'] = new EpRecordingWhm();
+    $_REQUEST = array('url' => $url, 'meth' => 'GET');
+    $message = '';
+    try {
+        $probe = new EpBanipProbe(new Access('tenant-a'));
+        $probe->addBanurl();
+    } catch (EpProbeExit $e) {
+        $message = $e->getMessage();
+    }
+    return array($message, $GLOBALS['whm']->calls);
+}
+$bad = array();
+$payload = "/pwn]]></acl_url></chain><chain action='proxy'><mark_multi_server proto='http' nodes='127.0.0.1:39090:0:1'></mark_multi_server></chain><chain action='deny'><acl_url><![CDATA[/safe";
+$attack = run_banurl($payload);
+if ($attack[0] !== '增加失败' || count($attack[1]) !== 0) $bad[] = 'cdata_chain_forwarded';
+$normal_url = '/blocked?x=1&y=2';
+$normal = run_banurl($normal_url);
+if ($normal[0] !== '成功' || count($normal[1]) !== 1
+    || strpos($normal[1][0], 'url=' . urlencode($normal_url)) === false) {
+    $bad[] = 'normal_url_rejected';
+}
+$GLOBALS['whm'] = new EpRecordingWhm();
+$access = new Access('tenant-a');
+$html = "<html id='anticc_redirect'><body><script>location.href=cbk_var;</script></body></html>";
+$anti_cc = $access->addChain('!anticc', array('action' => 'continue', 'name' => '!anticc'), array(
+    'mark_anti_cc' => array('request' => 10, 'second' => 60, 'msg' => $html),
+));
+if ($anti_cc !== true || count($GLOBALS['whm']->calls) !== 1
+    || strpos($GLOBALS['whm']->calls[0], 'msg=' . urlencode($html)) === false) {
+    $bad[] = 'anti_cc_html_rejected';
+}
+printf("access_cdata %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _access_cdata_out="$(php "$_access_cdata_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/vhost/control/banip.ctl.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/lib/whm.lib.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/lib/access.lib.php" 2>&1)"
+  _access_cdata_rc=$?
+  rm -rf -- "$_access_cdata_tmp"
+  if [ "$_access_cdata_rc" -eq 0 ]; then
+    ok "Access 拒绝 CDATA 配置注入且保留普通 URL 与防 CC HTML"
+  else
+    bad "租户可通过 Access CDATA 闭合注入节点代理链"
+    printf '       access_cdata_probe_rc=%s %s\n' "$_access_cdata_rc" "$_access_cdata_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 Access CDATA 注入校验\n'
+fi
+
 # ── 站点改密/改库密必须验证当前登录密码（敏感操作再认证） ──────────────
 # 管理员改密早已强制 oldpasswd；站点用户只要持有会话（XSS、共享电脑、会话
 # 被盗）就能直接改面板/FTP 密码与数据库密码，无需任何再认证。必须补齐。

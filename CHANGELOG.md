@@ -26,6 +26,18 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 普通租户不能再通过 Access 文本模型闭合 CDATA、向 root 读取的站点配置注入
+  代理链。`banip.addBanurl()` 的 `url` 原样进入 `acl_url`，`WhmCall` 的 URL 编码
+  只保护表单传输；kangle 解码后会把该值直接写入 `access.xml` 的 CDATA，提交
+  `]]>` 即可闭合文本并新增任意 `<chain>` / `<mark_*>`。真实 kangle 3.5.21 隔离
+  实例已验证：重载后注入的 `action='proxy'` 与 `mark_multi_server` 成为独立链，
+  经租户域名请求可回读仅监听 `127.0.0.1` 的 HTTP 秘密，绕过文件管理器对
+  `access.xml` 的写入禁令及 CDN 回源内网限制。现 `Access::replaceChain()` 在
+  add/edit 写链前递归拒绝无法安全表示的 CDATA 终止符，覆盖所有租户 Access 模型；
+  普通 URL、防 CC 合法 HTML 不变。`kangle-test` 执行真实
+  `BanipControl::addBanurl()` → `Access::addChain()` → `WhmCall`：旧代码仍转发
+  恶意模型（RED：`PASS=1314 FAIL=1`），修复后网络调用前拒绝且对照组正常
+  （GREEN：`PASS=1315 FAIL=0`）；修复后的真实 Access 对隔离 kangle 亦返回拒绝。
 - 普通 CDN 租户不能再把回源地址指向节点内网。域名绑定的 `subdir` 原先既接受
   `127.0.0.1`、`169.254.169.254` 等私网 IP，又把带 `http://`、`https://` 或
   `server://` 的伪造输入当作已格式化回源串跳过 IP 校验；该值写入 `vhost_info`
