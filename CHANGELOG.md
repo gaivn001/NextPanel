@@ -26,6 +26,17 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 站点面板清理缓存不再接受任意 URL。`cacheclean` 把用户提交的 `url` 原样转给
+  kangle `core.whm clean_cache`，并在多节点部署时用 `cdnPrimary::daemon_sync('~'.$url)`
+  广播到全部 CDN 节点，`VhostAPI::cleanCache()` 虽然收到了 `$vh` 却完全没有使用——
+  任一站点用户都能清掉其它站点的缓存（配合回源放大做拒绝服务，或在缓存穿透窗口做
+  投毒）。现新增 `cleanCacheUrlAllowed($url, $vh)`：先剥离 `~` 前缀，按带协议或裸
+  `host/path` 两种写法取 host，只放行该站点已绑定域名（含 `*.domain` 通配）；
+  `evildemo.com`、`demo.com.evil.com`、`demo.com@evil.com`、空值、含空白/控制字符
+  一律拒绝，查不到域名记录时也拒绝（fail-closed）；`vh` 为空表示节点侧内部调用，
+  由已验签通道负责，保持原行为。校验发生在转发之前，失败直接返回 false。
+  `kangle-test` 提取真实方法执行 13 种输入（含 4 种伪装与无域名站点），并断言
+  校验位置在 `addParam('url')` 之前。
 - 一键建站的应用商店元数据与安装包强制走 HTTPS。`WebappAPI::getInfo()` 固定请求
   `http://webapp.kanglesoft.com`，而返回的 `url` 与 `md5` 决定节点下载哪个包、用
   哪个摘要校验——中间人可同时替换两者，节点拿被篡改的摘要校验被篡改的包，等于没有

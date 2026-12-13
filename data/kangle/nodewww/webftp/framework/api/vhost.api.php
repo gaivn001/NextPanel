@@ -360,8 +360,96 @@ class VhostAPI extends API
 		return false;
 	}
 
+	/**
+	 * 判断清理缓存的 URL 是否属于该站点自己的域名。
+	 *
+	 * 站点面板把用户提交的 url 直接转发给 kangle 与全部 CDN 节点，原实现完全不
+	 * 校验归属：任一站点用户都能清掉其它站点的缓存（配合回源放大做拒绝服务，
+	 * 或在缓存穿透窗口做投毒）。这里只接受站点已绑定域名（含 * 通配）作为 host，
+	 * 带协议/端口/路径/查询的写法都能正确取 host；`demo.com.evil.com`、
+	 * `evildemo.com`、`demo.com@evil.com` 这类后缀与用户信息伪装一律不匹配。
+	 *
+	 * @param mixed $url 用户提交的待清理 URL
+	 * @param mixed $vh 站点名；为 null 表示节点侧内部调用（通道已验签）
+	 * @return bool
+	 */
+	public function cleanCacheUrlAllowed($url, $vh)
+	{
+		if ($vh === null || $vh === '') {
+			return true;
+		}
+
+		if (!is_scalar($url)) {
+			return false;
+		}
+
+		$url = trim(strval($url));
+
+		// 控制字符与空白会破坏后续匹配语义（例如换行后接另一行 URL）。
+		if ($url === '' || preg_match('/[\x00-\x20\x7f]/', $url)) {
+			return false;
+		}
+
+		// daemon_sync 用 '~' 前缀广播清理，取主机名时先剥掉。
+		$url = ltrim($url, '~');
+		$host = '';
+
+		if (preg_match('#^[a-z][a-z0-9+.\-]*://#i', $url)) {
+			$parts = @parse_url($url);
+			$host = is_array($parts) && isset($parts['host']) ? $parts['host'] : '';
+		}
+		else {
+			$host = preg_replace('#[/?].*$#', '', $url);
+			$host = preg_replace('#:[0-9]+$#', '', $host);
+		}
+
+		$host = strtolower(trim(strval($host)));
+
+		if ($host === '' || strpos($host, '/') !== false) {
+			return false;
+		}
+
+		$domains = daocall('vhostinfo', 'getDomain', array($vh));
+
+		// 查不到域名记录时按「不属于本站」处理，避免库异常时放开。
+		if (!is_array($domains) || !$domains) {
+			return false;
+		}
+
+		foreach ($domains as $domain) {
+			$name = isset($domain['name']) ? strtolower(trim(strval($domain['name']))) : '';
+
+			if ($name === '') {
+				continue;
+			}
+
+			if ($name[0] === '*') {
+				$suffix = substr($name, 1);
+
+				if ($suffix !== '' && substr($host, -strlen($suffix)) === $suffix) {
+					return true;
+				}
+
+				continue;
+			}
+
+			if ($host === $name) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	public function cleanCache($url, $vh = null, $need_sync = true)
 	{
+		/* 先校验归属再转发：kangle 与 CDN 都不认识「站点」这个概念，一旦把
+		 * 跨站 URL 发出去就再也无法收回。 */
+		if (!$this->cleanCacheUrlAllowed($url, $vh)) {
+			setLastError('只能清理本站域名下的缓存');
+			return false;
+		}
+
 		$whm = apicall('nodes', 'makeWhm', array('localhost'));
 
 		if (!$whm) {

@@ -1146,6 +1146,95 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过证书文件名校验\n'
 fi
 
+# ── 站点清理缓存必须限定在本站域名内，不能按任意 URL 全网清 ────────
+_cclean_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_cclean_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_cclean_tmp/probe.php" <<'PHPEOF'
+<?php
+$src = file_get_contents($argv[1]);
+function ep_probe_extract($src, $needle)
+{
+    $start = strpos($src, $needle);
+    if ($start === false) return '';
+    $open = strpos($src, '{', $start);
+    $depth = 0;
+    $len = strlen($src);
+    for ($i = $open; $i < $len; ++$i) {
+        if ($src[$i] === '{') ++$depth;
+        elseif ($src[$i] === '}' && --$depth === 0) return substr($src, $start, $i - $start + 1);
+    }
+    return '';
+}
+function daocall($name, $method, $args)
+{
+    if ($name !== 'vhostinfo' || $method !== 'getDomain') return false;
+    if (!isset($args[0]) || $args[0] !== 'demo') return false;
+    return array(
+        array('name' => 'demo.com'),
+        array('name' => 'www.demo.com'),
+        array('name' => '*.wild.com'),
+    );
+}
+$bad = array();
+$body = ep_probe_extract($src, 'public function cleanCacheUrlAllowed(');
+$sync = ep_probe_extract($src, 'public function cleanCache(');
+if ($body === '') {
+    $bad[] = 'helper_missing';
+}
+else {
+    eval('class EPCleanCacheProbe { ' . preg_replace('/private function/', 'public function', $body, 1) . ' }');
+    $probe = new EPCleanCacheProbe();
+    $cases = array(
+        // 本站域名（带协议、路径、端口、~ 前缀）应放行
+        array('https://demo.com/a.js', 'demo', true),
+        array('http://www.demo.com:8080/x', 'demo', true),
+        array('demo.com/path/to.js', 'demo', true),
+        array('~demo.com/a.js', 'demo', true),
+        array('sub.wild.com/a.js', 'demo', true),
+        // 其它站点 / 后缀伪装 / 越界输入必须拒绝
+        array('https://other.com/a.js', 'demo', false),
+        array('https://evildemo.com/a.js', 'demo', false),
+        array('https://demo.com.evil.com/a.js', 'demo', false),
+        array('https://demo.com@evil.com/a.js', 'demo', false),
+        array('', 'demo', false),
+        array("demo.com/\n/x", 'demo', false),
+        // 无域名记录的站点一律拒绝（fail-closed）
+        array('https://demo.com/a.js', 'nodomain', false),
+        // 节点侧内部调用（vh 为空）由已验签的通道负责，不做站点归属校验
+        array('https://any.com/a.js', null, true),
+    );
+    foreach ($cases as $c) {
+        $got = $probe->cleanCacheUrlAllowed($c[0], $c[1]);
+        if ($got !== $c[2]) {
+            $bad[] = 'case:' . $c[1] . ':' . $c[0];
+        }
+    }
+}
+if ($sync === '' || strpos($sync, 'cleanCacheUrlAllowed') === false) {
+    $bad[] = 'not_wired';
+}
+else {
+    $posCheck = strpos($sync, 'cleanCacheUrlAllowed');
+    $posUse = strpos($sync, "addParam('url'");
+    if ($posUse === false || $posCheck > $posUse) $bad[] = 'check_after_use';
+}
+printf("cache_clean %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _cclean_out="$(php "$_cclean_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/api/vhost.api.php" 2>&1)"
+  _cclean_rc=$?
+  rm -rf -- "$_cclean_tmp"
+  if [ "$_cclean_rc" -eq 0 ]; then
+    ok "清理缓存限定本站域名，跨站 URL 与后缀伪装均被拒绝"
+  else
+    bad "清理缓存未校验 URL 归属，站点用户可清空其它站点缓存"
+    printf '       cache_clean_probe_rc=%s %s\n' "$_cclean_rc" "$_cclean_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过清理缓存归属校验\n'
+fi
+
 # ── 应用商店元数据必须走 HTTPS，下载地址也必须是 HTTPS ────────────
 _webapp_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_webapp_tmp" ] && command -v php >/dev/null 2>&1; then
