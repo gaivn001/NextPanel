@@ -26,6 +26,16 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 站点用户修改面板/FTP 密码与数据库密码前必须验证当前登录密码。管理员改密
+  早已强制 `oldpasswd`，站点侧却只要会话有效即可直接改密：会话被 XSS、共享
+  电脑或劫持利用时，攻击者能把临时访问立刻变成长期凭据（面板密码同时是 FTP
+  密码）。`vhost/control/session.ctl.php` 新增 `requireCurrentPassword()`，
+  两个改密入口统一调用；旧口令校验走 `checkPassword`，失败计入
+  `ep_login_guard` 登录节流，避免改密接口被当成在线爆破旧口令的 oracle。
+  改密表单同步增加「当前登录密码」输入框，JS 以 POST 一并提交 `oldpasswd`。
+  `kangle-test` 新增行为探针：提取真实控制器方法，覆盖缺旧密码、旧密码错误、
+  旧密码正确、新密码过短等七种场景，修复前可直接改密（RED），修复后只有
+  旧密码正确且新密码合法才允许（GREEN）。
 - 站点可写的 `.user.ini` 不能再关掉 PHP 请求级隔离。隔离依赖
   `auto_prepend_file` 注入脚本（php-fpm 的 `np-isolate.php` 在此收紧
   `open_basedir`），而 `auto_prepend_file` 属于 `PHP_INI_PERDIR`，站点用户

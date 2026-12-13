@@ -1253,6 +1253,138 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过域名跨租户占用校验\n'
 fi
 
+# ── 站点改密/改库密必须验证当前登录密码（敏感操作再认证） ──────────────
+# 管理员改密早已强制 oldpasswd；站点用户只要持有会话（XSS、共享电脑、会话
+# 被盗）就能直接改面板/FTP 密码与数据库密码，无需任何再认证。必须补齐。
+_reauth_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_reauth_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_reauth_tmp/probe.php" <<'PHPEOF'
+<?php
+$src = file_get_contents($argv[1]);
+function ep_probe_extract($src, $needle)
+{
+    $start = strpos($src, $needle);
+    if ($start === false) return '';
+    $open = strpos($src, '{', $start);
+    $depth = 0;
+    $len = strlen($src);
+    for ($i = $open; $i < $len; ++$i) {
+        if ($src[$i] === '{') ++$depth;
+        elseif ($src[$i] === '}' && --$depth === 0) return substr($src, $start, $i - $start + 1);
+    }
+    return '';
+}
+class EpProbeExit extends Exception {}
+/* 探针把 exit() 换成抛异常：终止语义不变，但能在同一进程里跑多个场景。 */
+function ep_probe_exit($msg = '') { throw new EpProbeExit(strval($msg)); }
+class Control { public function require_post() {} }
+function needRole($role) {}
+function getRole($role) { return 'demo'; }
+function ep_request_str($name, $default = '', $pattern = null, $filter = true)
+{
+    return isset($GLOBALS['in'][$name]) && is_string($GLOBALS['in'][$name])
+        ? $GLOBALS['in'][$name] : $default;
+}
+function filterParam($v) { return $v; }
+function ep_login_guard_check($scope) { return 0; }
+function ep_login_guard_fail($scope) { $GLOBALS['guard_fail']++; }
+function ep_login_guard_clear($scope) { $GLOBALS['guard_clear']++; }
+function daocall($name, $method, $args)
+{
+    if ($name === 'vhost' && $method === 'getVhost') {
+        return array('db_quota' => 1, 'db_type' => 'mysql', 'db_name' => 'demo_db');
+    }
+    return false;
+}
+function apicall($name, $method, $args)
+{
+    if ($name === 'vhost' && $method === 'checkPassword') {
+        $GLOBALS['checked']++;
+        return $GLOBALS['old_ok'] ? array('name' => 'demo') : false;
+    }
+    if ($name === 'vhost' && $method === 'changePassword') {
+        $GLOBALS['changed']++;
+        return true;
+    }
+    if ($name === 'nodes' && $method === 'makeDbProduct') {
+        return new EpProbeDb();
+    }
+    return false;
+}
+class EpProbeDb
+{
+    public function password($db, $passwd) { $GLOBALS['dbchanged']++; return true; }
+}
+$bad = array();
+$helper = ep_probe_extract($src, 'private function requireCurrentPassword(');
+$web = ep_probe_extract($src, 'public function changePassword(');
+$db = ep_probe_extract($src, 'public function changeDbPassword(');
+if ($web === '' || $db === '') {
+    printf("vhost_reauth BAD:method_missing\n");
+    exit(1);
+}
+if ($helper === '') {
+    $bad[] = 'helper_missing';
+}
+$code = $helper . $web . $db;
+$code = preg_replace('/\bexit\s*\(/', 'ep_probe_exit(', $code);
+$code = str_replace('private function requireCurrentPassword', 'public function requireCurrentPassword', $code);
+eval('class EPSessionProbe extends Control { ' . $code . ' }');
+function run_case($action, $input, $old_ok)
+{
+    $GLOBALS['in'] = $input;
+    $GLOBALS['old_ok'] = $old_ok;
+    $GLOBALS['changed'] = 0;
+    $GLOBALS['dbchanged'] = 0;
+    $GLOBALS['checked'] = 0;
+    $GLOBALS['guard_fail'] = 0;
+    $GLOBALS['guard_clear'] = 0;
+    $p = new EPSessionProbe();
+    try {
+        $p->$action();
+    }
+    catch (EpProbeExit $e) {
+    }
+    return array($GLOBALS['changed'], $GLOBALS['dbchanged'], $GLOBALS['checked'], $GLOBALS['guard_fail']);
+}
+// 面板/FTP 密码：不提供旧密码不得修改（旧实现直接改 → RED）
+$r = run_case('changePassword', array('passwd' => 'newpass'), true);
+if ($r[0] !== 0) $bad[] = 'web_no_reauth';
+// 旧密码错误必须拒绝，且计入节流
+$r = run_case('changePassword', array('passwd' => 'newpass', 'oldpasswd' => 'wrong'), false);
+if ($r[0] !== 0) $bad[] = 'web_wrong_old_accepted';
+if ($r[2] === 0) $bad[] = 'web_old_never_checked';
+if ($r[3] === 0) $bad[] = 'web_no_throttle';
+// 旧密码正确 + 新密码合法才允许
+$r = run_case('changePassword', array('passwd' => 'newpass', 'oldpasswd' => 'right'), true);
+if ($r[0] !== 1) $bad[] = 'web_valid_rejected';
+// 旧密码正确也不能绕过新密码长度校验
+$r = run_case('changePassword', array('passwd' => 'abc', 'oldpasswd' => 'right'), true);
+if ($r[0] !== 0) $bad[] = 'web_short_accepted';
+// 数据库密码同样必须再认证
+$r = run_case('changeDbPassword', array('passwd' => 'newpass'), true);
+if ($r[1] !== 0) $bad[] = 'db_no_reauth';
+$r = run_case('changeDbPassword', array('passwd' => 'newpass', 'oldpasswd' => 'wrong'), false);
+if ($r[1] !== 0) $bad[] = 'db_wrong_old_accepted';
+$r = run_case('changeDbPassword', array('passwd' => 'newpass', 'oldpasswd' => 'right'), true);
+if ($r[1] !== 1) $bad[] = 'db_valid_rejected';
+printf("vhost_reauth %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _reauth_out="$(php "$_reauth_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/vhost/control/session.ctl.php" 2>&1)"
+  _reauth_rc=$?
+  rm -rf -- "$_reauth_tmp"
+  if [ "$_reauth_rc" -eq 0 ]; then
+    ok "站点改密/改库密必须验证当前登录密码"
+  else
+    bad "站点用户无需旧密码即可修改面板与数据库密码"
+    printf '       vhost_reauth_probe_rc=%s %s\n' "$_reauth_rc" "$_reauth_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过站点改密再认证校验\n'
+fi
+
 # ── 站点可控 .user.ini 不能覆盖面板注入的前置隔离脚本 ──────────────
 # 站点用户可上传 .user.ini（PHP_INI_PERDIR）。若面板只靠 auto_prepend_file
 # 注入隔离脚本，用户写一行 `auto_prepend_file=` 即可让隔离完全不执行，

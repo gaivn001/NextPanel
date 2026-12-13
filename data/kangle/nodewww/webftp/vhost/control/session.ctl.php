@@ -193,10 +193,41 @@ class SessionControl extends Control
 		return $this->_tpl->fetch('changePassword.html');
 	}
 
+	/**
+	 * 敏感操作再认证：必须提供当前登录密码。
+	 *
+	 * 管理员改密早已强制 oldpasswd，站点侧此前只要会话有效就能直接改
+	 * 面板/FTP 密码与数据库密码——会话被 XSS、共享电脑或劫持利用时，
+	 * 攻击者可立即把临时访问变成长期凭据。这里统一要求旧口令，并复用
+	 * 登录节流，避免把改密接口当成在线爆破旧口令的 oracle。
+	 */
+	private function requireCurrentPassword()
+	{
+		$wait = ep_login_guard_check('vhost');
+
+		if ($wait > 0) {
+			exit('尝试过于频繁，请 ' . $wait . ' 秒后再试');
+		}
+
+		$old = ep_request_str('oldpasswd', '', null, false);
+
+		if ($old === '') {
+			exit('请输入当前登录密码');
+		}
+
+		if (!apicall('vhost', 'checkPassword', array(getRole('vhost'), $old))) {
+			ep_login_guard_fail('vhost');
+			exit('当前登录密码错误');
+		}
+
+		ep_login_guard_clear('vhost');
+	}
+
 	public function changePassword()
 	{
 		$this->require_post();
 		needRole('vhost');
+		$this->requireCurrentPassword();
 		$passwd = filterParam(ep_request_str('passwd', '', null, false));
 		$strlen = strlen($passwd);
 		if (16 < $strlen || $strlen < 4) {
@@ -217,6 +248,9 @@ class SessionControl extends Control
 	{
 		$this->require_post();
 		needRole('vhost');
+		/* 数据库密码与面板密码不同，用户未必记得当前库密；这里校验的是
+		 * 面板登录密码，确认操作者就是账号本人。 */
+		$this->requireCurrentPassword();
 		$vhost = getRole('vhost');
 		// 会话缺失（直接请求 / 会话被裁剪）时回落到数据库，避免 null 下标告警
 		$user = isset($_SESSION['user'][$vhost]) && is_array($_SESSION['user'][$vhost])
