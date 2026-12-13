@@ -566,6 +566,61 @@ else
 fi
 [ -z "$_sso_tmp" ] || rm -rf -- "$_sso_tmp"
 
+# ── 文件名清洗必须剔除控制字符 ───────────────────────────────────
+# safeName() 原实现只删 NUL：\r \n \x1b \x7f 会进入真实文件名，随审计记录、
+# 7z 列表与 shell 输出原样回显，可在按行解析的日志/终端里伪造内容。
+_fm_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_fm_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_fm_tmp/probe.php" <<'PHPEOF'
+<?php
+$src = file_get_contents($argv[1]);
+$start = strpos($src, 'private function safeName(');
+if ($start === false) exit(2);
+$open = strpos($src, '{', $start);
+$depth = 0;
+$end = -1;
+$len = strlen($src);
+for ($i = $open; $i < $len; ++$i) {
+    if ($src[$i] === '{') ++$depth;
+    elseif ($src[$i] === '}' && --$depth === 0) { $end = $i; break; }
+}
+if ($end < 0) exit(2);
+$body = substr($src, $start, $end - $start + 1);
+$body = preg_replace('/^\s*private\s+function/', 'public function', $body, 1);
+eval('class FmNameProbe { ' . $body . ' }');
+$p = new FmNameProbe();
+$cases = array(
+    'newline' => array("a\nb.php", 'ab.php'),
+    'crlf'    => array("x\r\ny", 'xy'),
+    'escape'  => array("z\x1b[31m.txt", 'z[31m.txt'),
+    'del'     => array("q\x7f.txt", 'q.txt'),
+    'nul'     => array("m\x00n.txt", 'mn.txt'),
+    'trav'    => array('..', ''),
+    'trail'   => array('dir/../', ''),
+    'normal'  => array('ok-1.txt', 'ok-1.txt'),
+    'dotted'  => array('a..b', 'a..b'),
+);
+$bad = array();
+foreach ($cases as $name => $case) {
+    $got = $p->safeName($case[0]);
+    if ($got !== $case[1]) $bad[] = $name . '=>' . bin2hex($got);
+}
+printf("safe_name %s\n", $bad ? 'BAD:' . implode(' ', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _fm_out="$(php "$_fm_tmp/probe.php" "$ROOT/data/kangle/nodewww/webftp/framework/api/filemanager.api.php" 2>&1)"
+  _fm_rc=$?
+  rm -rf -- "$_fm_tmp"
+  if [ "$_fm_rc" -eq 0 ]; then
+    ok "文件名清洗剔除控制字符且保留合法名"
+  else
+    bad "文件名仍可携带控制字符进入日志与命令输出"
+    printf '       safe_name_probe_rc=%s %s\n' "$_fm_rc" "$_fm_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过文件名清洗验证\n'
+fi
+
 # ── phpMyAdmin SSO 令牌必须绑定客户端，不能跨主机重放 ────────────
 # 令牌以 HttpOnly Cookie 下发，本身就是一次性凭据：只带 db 与过期时间时，
 # 任何拿到它的一方（日志 / 浏览历史 / Referer）在 TTL 内都能换到数据库登录。

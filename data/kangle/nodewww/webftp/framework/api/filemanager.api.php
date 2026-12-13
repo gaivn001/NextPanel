@@ -457,7 +457,15 @@ class FilemanagerApi extends API
 			return '';
 		}
 
-		$name = str_replace("\0", '', $name);
+		/* 剔除全部 C0 控制字符与 DEL（不只是 NUL）：换行会把一条审计记录拆成
+		 * 两行、ESC 可在终端/7z 输出里伪造内容，DEL 在部分文件系统上非法。
+		 * 清洗后为空（例如名字只有换行）则由下面的空值判断拒绝。 */
+		$name = preg_replace('/[\x00-\x1F\x7F]/', '', $name);
+
+		if (!is_string($name)) {
+			return '';
+		}
+
 		$name = str_replace('\\', '/', $name);
 		$name = basename($name);
 
