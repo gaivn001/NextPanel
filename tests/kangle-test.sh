@@ -1146,6 +1146,114 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过证书文件名校验\n'
 fi
 
+# ── 主节点拉取辅节点 vh 列表必须校验结构，不能把任意 XML 落成配置 ──
+_cdnsync_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_cdnsync_tmp" ] && command -v php >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+  _cdnsync_port="$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()')"
+  cat > "$_cdnsync_tmp/serve.py" <<'PYEOF'
+import http.server, sys, os
+payload = sys.argv[2]
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        with open(payload, 'rb') as f:
+            body = f.read()
+        self.send_response(200)
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def log_message(self, *a):
+        pass
+http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
+PYEOF
+  printf '%s' '<vhs><vh name="@9.9.9.9:evil" doc_root="/" status="1" inherit="off"><host dir="http://attacker.invalid/">victim.example</host></vh></vhs><!--configfileisok-->' > "$_cdnsync_tmp/payload.xml"
+  python3 "$_cdnsync_tmp/serve.py" "$_cdnsync_port" "$_cdnsync_tmp/payload.xml" >/dev/null 2>&1 &
+  _cdnsync_pid=$!
+  for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+    if python3 -c "import sys, urllib.request
+try:
+    body = urllib.request.urlopen('http://127.0.0.1:$_cdnsync_port/', timeout=1).read()
+    if b'configfileisok' not in body:
+        sys.exit(1)
+except Exception:
+    sys.exit(1)" 2>/dev/null; then
+      break
+    fi
+    sleep 0.3
+  done
+  cat > "$_cdnsync_tmp/probe.php" <<'PHPEOF'
+<?php
+$src = file_get_contents($argv[1]);
+$work = rtrim($argv[2], '/');
+$port = intval($argv[3]);
+function ep_probe_extract($src, $needle)
+{
+    $start = strpos($src, $needle);
+    if ($start === false) return '';
+    $open = strpos($src, '{', $start);
+    $depth = 0;
+    $len = strlen($src);
+    for ($i = $open; $i < $len; ++$i) {
+        if ($src[$i] === '{') ++$depth;
+        elseif ($src[$i] === '}' && --$depth === 0) return substr($src, $start, $i - $start + 1);
+    }
+    return '';
+}
+function daocall($name, $method, $args)
+{
+    return 'test-skey';
+}
+$bad = array();
+$body = ep_probe_extract($src, 'public function sync(');
+if ($body === '') {
+    echo "cdn_sync BAD:sync_missing\n";
+    exit(1);
+}
+$helper = ep_probe_extract($src, 'private function validateListVhResponse(');
+$methods = preg_replace('/public function/', 'public function', $body, 1);
+if ($helper !== '') {
+    $methods .= "\n" . preg_replace('/private function/', 'public function', $helper, 1);
+}
+eval('class EPCdnSyncProbe { ' . $methods . ' }');
+$GLOBALS['safe_dir'] = $work . '/safe/';
+@mkdir($GLOBALS['safe_dir'] . 'vh.d', 0777, true);
+$target = $GLOBALS['safe_dir'] . 'vh.d/127.0.0.1.xml';
+$probe = new EPCdnSyncProbe();
+@unlink($target);
+$ret = $probe->sync('127.0.0.1:' . $port);
+$text = is_file($target) ? file_get_contents($target) : '';
+if ($ret !== false) $bad[] = 'ret_not_false';
+if (is_file($target)) $bad[] = 'wrote_file';
+if (strpos($text, 'attacker.invalid') !== false || strpos($text, 'doc_root=\'/\'') !== false || strpos($text, 'doc_root="/"') !== false) {
+    $bad[] = 'injection_accepted';
+}
+// 合法响应仍须落盘，避免把校验做成“一律拒绝”。
+file_put_contents($argv[4], '<vhs><vh name="@1.2.3.4:site" doc_root="www" status="1" inherit="off"><host dir="http://1.2.3.4/">example.com</host></vh></vhs><!--configfileisok-->');
+@unlink($target);
+$ret2 = $probe->sync('127.0.0.1:' . $port);
+if ($ret2 !== true || !is_file($target)) $bad[] = 'legit_broken';
+elseif (strpos(file_get_contents($target), 'example.com') === false) $bad[] = 'legit_content';
+if ($helper === '') $bad[] = 'helper_missing';
+if (strpos($body, 'validateListVhResponse') === false) $bad[] = 'not_wired';
+printf("cdn_sync %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _cdnsync_out="$(php "$_cdnsync_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/api/cdn.api.php" \
+    "$_cdnsync_tmp" "$_cdnsync_port" "$_cdnsync_tmp/payload.xml" 2>&1)"
+  _cdnsync_rc=$?
+  kill "$_cdnsync_pid" >/dev/null 2>&1
+  wait "$_cdnsync_pid" >/dev/null 2>&1
+  rm -rf -- "$_cdnsync_tmp"
+  if [ "$_cdnsync_rc" -eq 0 ]; then
+    ok "辅节点 vh 列表结构校验，异常 XML 不再落成配置"
+  else
+    bad "主节点未校验辅节点返回结构，任意 XML 可落成 vhost 配置"
+    printf '       cdn_sync_probe_rc=%s %s\n' "$_cdnsync_rc" "$_cdnsync_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php/python3，跳过辅节点 vh 列表结构校验\n'
+fi
+
 # ── HTTPS 健康探测必须校验证书，不能让自签证书冒充目标 ────────────
 _htls_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_htls_tmp" ] && command -v php >/dev/null 2>&1 \
@@ -1177,12 +1285,16 @@ PYEOF
   _htls_pid=$!
   python3 "$_htls_tmp/serve.py" "$_htls_hport" >/dev/null 2>&1 &
   _htls_hpid=$!
-  for _i in 1 2 3 4 5 6 7 8 9 10; do
-    if python3 -c "import socket
-s=socket.socket()
-s.settimeout(0.5)
-s.connect_ex(('127.0.0.1',$_htls_port))
-s.close()" 2>/dev/null; then
+  # 就绪探测必须完成一次真实请求：裸 TCP 连接会让 TLS 服务在握手阶段
+  # 抛 SSLError 并退出，后续探测变成「连接被拒」，与证书校验无关。
+  for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+    if python3 -c "import ssl, sys, urllib.request
+try:
+    ctx = ssl._create_unverified_context()
+    urllib.request.urlopen('https://127.0.0.1:$_htls_port/', context=ctx, timeout=1).read()
+    urllib.request.urlopen('http://127.0.0.1:$_htls_hport/', timeout=1).read()
+except Exception:
+    sys.exit(1)" 2>/dev/null; then
       break
     fi
     sleep 0.3

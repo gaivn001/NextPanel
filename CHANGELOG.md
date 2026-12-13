@@ -26,6 +26,16 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 主节点拉取辅节点 `list_vh` 的结果不再只凭一个公开注释标记就落成配置。该响应会被
+  原样写成 `safe_dir/vh.d/<host>.xml` 交给 kangle 加载，旧实现对 `$msg` 只检查是否
+  含 `<!--configfileisok-->`，标记可被任何中间人（默认明文 HTTP）或被控辅节点原样
+  附带，于是任意 `<vh>` 都能写进主节点配置——例如 `doc_root="/"` 让内核把主节点文件
+  系统当作站点根对外提供、或把域名指到第三方后端。现新增
+  `validateListVhResponse()`：拒绝 DOCTYPE/ENTITY，要求根为 `<vhs>`、子元素仅
+  `<vh>`、属性仅 `name/doc_root/status/inherit`，`doc_root` 必须是站点目录下的相对
+  子目录、`status` 取 0/1、`inherit` 取 off/on，`<host>` 只允许 `dir` 且必须是
+  http(s) URL；结构不符整份丢弃，旧配置文件保留。`kangle-test` 用 python3 起本地
+  HTTP 服务分别下发恶意与合法响应，验证恶意载荷不再落盘、合法列表仍能同步。
 - HTTPS 健康探测恢复证书与主机名校验。curl 分支固定 `CURLOPT_SSL_VERIFYPEER=false`、
   `CURLOPT_SSL_VERIFYHOST=0`，stream 分支同样 `verify_peer=false`，等于让任何能插入
   流量的位置（DNS 污染、代理劫持、错误回源）用自签证书冒充被探测站点并返回 200，

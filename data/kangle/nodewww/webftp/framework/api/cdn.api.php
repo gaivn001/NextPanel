@@ -757,8 +757,12 @@ class CdnAPI extends API
 		}
 		$msg = @file_get_contents($url, false, stream_context_create($opts));
 
-		if (strstr($msg, '<!--configfileisok-->') === false) {
-			trigger_error($msg . "\nlist_vh last msg is not ok");
+		/* 该响应会被原样写成 safe_dir/vh.d/<host>.xml 并交给 kangle 加载，
+		 * 只认一个公开注释标记等于把「远端返回什么」当成可信配置：任何中间人
+		 * 或被控辅节点都能附带该标记下发任意 <vh>（改 doc_root 指向 /、把域名
+		 * 指到别的后端、插入 DOCTYPE 实体）。这里按结构白名单校验后再落盘。 */
+		if (!$this->validateListVhResponse($msg)) {
+			trigger_error('list_vh response rejected: unexpected structure');
 			return false;
 		}
 
@@ -794,6 +798,115 @@ class CdnAPI extends API
 			@unlink($file . '.tmp');
 			trigger_error('rename ' . $file . '.tmp to ' . $file . ' failed');
 			return false;
+		}
+
+		return true;
+	}
+
+	/**
+	 * 校验辅节点返回的 vh 列表结构（白名单）。
+	 *
+	 * 合法形态：<vhs> 下只允许 <vh name= doc_root= status= inherit=>，
+	 * <vh> 内只允许 <host dir='...'>文本</host>，根之后允许注释（标记行）。
+	 * 拒绝 DOCTYPE/ENTITY：kangle 直接加载该文件，实体展开与自定义 DTD 都不该
+	 * 出现在这里。结构不符即整份丢弃，旧配置文件原样保留。
+	 *
+	 * @param mixed $msg
+	 * @return bool
+	 */
+	private function validateListVhResponse($msg)
+	{
+		if (!is_string($msg) || $msg === '' || strlen($msg) > 8388608) {
+			return false;
+		}
+
+		if (strpos($msg, '<!--configfileisok-->') === false) {
+			return false;
+		}
+
+		if (stripos($msg, '<!DOCTYPE') !== false || stripos($msg, '<!ENTITY') !== false) {
+			return false;
+		}
+
+		$prev = libxml_use_internal_errors(true);
+		$doc = new DOMDocument();
+		$ok = $doc->loadXML($msg, LIBXML_NONET);
+		libxml_clear_errors();
+		libxml_use_internal_errors($prev);
+
+		if (!$ok || !$doc->documentElement || $doc->documentElement->nodeName !== 'vhs') {
+			return false;
+		}
+
+		$allowed = array('name', 'doc_root', 'status', 'inherit');
+
+		foreach ($doc->documentElement->childNodes as $node) {
+			if ($node->nodeType === XML_COMMENT_NODE) {
+				continue;
+			}
+
+			if ($node->nodeType === XML_TEXT_NODE && trim($node->nodeValue) === '') {
+				continue;
+			}
+
+			if ($node->nodeType !== XML_ELEMENT_NODE || $node->nodeName !== 'vh') {
+				return false;
+			}
+
+			foreach ($node->attributes as $attr) {
+				if (!in_array($attr->nodeName, $allowed, true)) {
+					return false;
+				}
+			}
+
+			/* 语义白名单：doc_root 必须是站点目录下的相对子目录（build_vh 恒为
+			 * www），绝对路径会让 kangle 以配置里的目录为站点根对外提供文件，
+			 * 例如 doc_root='/' 直接把主节点文件系统挂成站点。status/inherit
+			 * 也只接受内核实际使用的取值。 */
+			$docRoot = $node->getAttribute('doc_root');
+
+			if (!preg_match('/^[A-Za-z0-9._-]{1,64}$/', $docRoot)
+				|| $docRoot === '.' || $docRoot === '..') {
+				return false;
+			}
+
+			if (!in_array($node->getAttribute('status'), array('0', '1'), true)) {
+				return false;
+			}
+
+			if (!in_array($node->getAttribute('inherit'), array('off', 'on'), true)) {
+				return false;
+			}
+
+			if (!preg_match('/^@[^\s\'"<>\\\\]{1,200}$/', $node->getAttribute('name'))) {
+				return false;
+			}
+
+			foreach ($node->childNodes as $child) {
+				if ($child->nodeType === XML_TEXT_NODE && trim($child->nodeValue) === '') {
+					continue;
+				}
+
+				if ($child->nodeType !== XML_ELEMENT_NODE || $child->nodeName !== 'host') {
+					return false;
+				}
+
+				foreach ($child->attributes as $a) {
+					if ($a->nodeName !== 'dir') {
+						return false;
+					}
+				}
+
+				if (!preg_match('#^https?://#i', $child->getAttribute('dir'))) {
+					return false;
+				}
+
+				foreach ($child->childNodes as $t) {
+					if ($t->nodeType !== XML_TEXT_NODE) {
+						return false;
+					}
+				}
+			}
 		}
 
 		return true;
