@@ -289,16 +289,33 @@ class DomainControl extends Control
 				}
 			}
 			
-			//当绑定xx.www.com的时候判断*.www.com是否被别的用户绑定
-			if(strpos($domain, '.')!=strrpos($domain, '.') && substr($domain, 0 ,1)!='*' && !getRole('admin')){
-				/* 只把最左侧标签替换为 *。原实现用 str_replace() 全局替换首段，
-				 * 首段在域名中重复出现时（a.a.com / www.www.com）会算成
-				 * `*.*.com`，检查的泛域名根本不存在，从而绕过 *.a.com 的占用校验。 */
-				$domain2 = '*' . substr($domain, strpos($domain, '.'));
-				$ret = daocall('vhostinfo', 'findDomain', array($domain2));
+			/* 普通租户的泛域名必须锚定在自己已绑定的主域名下：findDomain 只按
+			 * 完整记录名比对，查得出 `*.victim.com` 是否被占用，却查不出
+			 * `victim.com` 归谁。旧逻辑在「允许泛绑定域名」开启后，任一租户
+			 * 都能提交 `*.victim.com` 抢占他人主域下所有未显式绑定的子域：
+			 * 受害者的 www/api/mail 等子域流量被指向攻击者站点，可窃取
+			 * Domain=.victim.com 的子域 Cookie、架设钓鱼页，并为这些子域
+			 * 申请 ACME HTTP-01 证书。管理员保留跨域泛绑定能力。 */
+			if (!getRole('admin') && strncmp($domain, '*.', 2) === 0) {
+				$apex = daocall('vhostinfo', 'findDomain', array(substr($domain, 2)));
 
-				if ($ret) {
-					if (($ret['vhost'] != $vhost)) {
+				if (!$apex || !isset($apex['vhost']) || $apex['vhost'] != $vhost) {
+					exit('泛域名只能绑定在自己已绑定的主域名下，如需为其他域名开启泛解析请联系管理员');
+				}
+			}
+
+			//当绑定xx.www.com的时候判断各级父域是否被别的用户泛绑定
+			if(strpos($domain, '.')!=strrpos($domain, '.') && substr($domain, 0 ,1)!='*' && !getRole('admin')){
+				/* 逐级上溯：原实现只检查最左侧标签替换后的 `*.www.com`，
+				 * 于是他人持有 `*.com` 级父域（如 `*.a.com`）时，绑定
+				 * `x.b.a.com` 会绕过占用校验落进对方的泛解析范围。 */
+				$labels = explode('.', $domain);
+
+				for($i = 1; $i < count($labels) - 1; ++$i){
+					$domain2 = '*.' . implode('.', array_slice($labels, $i));
+					$ret = daocall('vhostinfo', 'findDomain', array($domain2));
+
+					if ($ret && (!isset($ret['vhost']) || $ret['vhost'] != $vhost)) {
 						if (!$this->releaseForeignDomain($ret['vhost'], $domain2, $vhost)) {
 							exit('该域名已被他人绑定，请联系管理员');
 						}

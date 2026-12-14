@@ -1253,6 +1253,141 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过域名跨租户占用校验\n'
 fi
 
+# ── 泛域名绑定必须锚定在自己已绑定的主域名 ──────────────
+# 开启节点设置「允许泛绑定域名」后，普通租户可直接提交 *.victim.com：add() 的
+# findDomain() 只能查到同名记录，查不出 victim.com 归谁；绑定成功后引擎把
+# *.victim.com 指向攻击者站点，受害者所有未显式绑定的子域（www/api/mail…）流量
+# 被劫持——可窃取 Domain=.victim.com 的子域 Cookie、架设钓鱼站、并为子域申请
+# ACME HTTP-01 证书。探针执行真实 add()，以是否发生配置写入判定，同时保留
+# 「先绑主域再开泛解析」「管理员跨域泛绑定」「深层子域正常绑定」三个对照组。
+_deepwild_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_deepwild_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_deepwild_tmp/probe.php" <<'PHPEOF'
+<?php
+function ep_probe_extract($src, $needle)
+{
+    $start = strpos($src, $needle);
+    if ($start === false) return '';
+    $open = strpos($src, '{', $start);
+    $depth = 0;
+    $len = strlen($src);
+    for ($i = $open; $i < $len; ++$i) {
+        if ($src[$i] === '{') ++$depth;
+        elseif ($src[$i] === '}' && --$depth === 0) return substr($src, $start, $i - $start + 1);
+    }
+    return '';
+}
+class EpProbeExit extends Exception {}
+function ep_probe_exit($msg = '') { throw new EpProbeExit(strval($msg)); }
+function ep_request_str($key, $default = '')
+{
+    return isset($_REQUEST[$key]) && is_scalar($_REQUEST[$key]) ? trim(strval($_REQUEST[$key])) : $default;
+}
+function getRole($role) { return $role === 'admin' ? $GLOBALS['admin'] : 'tenant-a'; }
+function ep_vhost_user($vhost)
+{
+    return array('cdn' => 0, 'domain' => 10, 'subdir_flag' => 0, 'subdir' => 'wwwroot', 'status' => 1);
+}
+function daocall($name, $method, $args)
+{
+    if ($name === 'setting' && $method === 'get') {
+        return $args[0] === 'domain_bind' ? ($GLOBALS['domain_bind'] ? 1 : null) : false;
+    }
+    if ($name === 'vhostinfo' && $method === 'findDomain') {
+        $d = strval($args[0]);
+        return isset($GLOBALS['domains'][$d]) ? array('vhost' => $GLOBALS['domains'][$d]) : false;
+    }
+    if ($name === 'vhostinfo' && $method === 'getDomainCount') return 0;
+    if ($name === 'vhost' && $method === 'getVhost') return array('status' => 1);
+    return false;
+}
+function apicall($name, $method, $args)
+{
+    if ($name === 'vhost' && ($method === 'addInfo' || $method === 'updateInfo')) {
+        $GLOBALS['writes'][] = array($method, $args);
+        return true;
+    }
+    if ($name === 'vhost' && $method === 'delInfo') {
+        $GLOBALS['deletes'][] = $args;
+        return false;
+    }
+    return true;
+}
+function path_is_safe_subpath($p) { return true; }
+function load_conf($name) {}
+function notice_cdn_changed() {}
+$check_domain = ep_probe_extract(file_get_contents($argv[2]), 'function checkDomain(');
+if ($check_domain === '') {
+    fwrite(STDERR, "deep_wildcard probe_error:checkdomain_missing\n");
+    exit(2);
+}
+eval($check_domain);
+$src = file_get_contents($argv[1]);
+$add = ep_probe_extract($src, 'public function add(');
+$rel = ep_probe_extract($src, 'private function releaseForeignDomain(');
+$main = ep_probe_extract($src, 'private function get_main_domain(');
+if ($add === '' || $rel === '' || $main === '') {
+    fwrite(STDERR, "deep_wildcard probe_error:method_missing\n");
+    exit(2);
+}
+$add = str_replace('exit(', 'ep_probe_exit(', $add);
+eval('class EPDomainWildProbe { public function require_post() {} '
+    . str_replace('private function', 'public function', $rel) . ' '
+    . str_replace('private function', 'public function', $main) . ' ' . $add . ' }');
+function run_bind_case($domain, $admin, $bind_on, $domains)
+{
+    $GLOBALS['admin'] = $admin;
+    $GLOBALS['domain_bind'] = $bind_on;
+    $GLOBALS['domains'] = $domains;
+    $GLOBALS['writes'] = array();
+    $GLOBALS['deletes'] = array();
+    $_REQUEST = array('domain' => $domain, 'subdir' => '', 'proto' => 'http', 'replace' => 0);
+    $message = '';
+    try {
+        $probe = new EPDomainWildProbe();
+        $probe->add();
+    } catch (EpProbeExit $e) {
+        $message = $e->getMessage();
+    }
+    return array($message, $GLOBALS['writes'], $GLOBALS['deletes']);
+}
+$bad = array();
+// 抢占攻击：他人已绑 victim.com，租户-a 绑定 *.victim.com 必须被拒且零写入。
+$attack = run_bind_case('*.victim.com', false, true, array('victim.com' => 'tenant-b'));
+if (count($attack[1]) !== 0) $bad[] = 'wildcard_apex_hijack';
+// 深层子域：他人持有 *.victim.com 时，绑定 a.b.victim.com 同样不得落入其泛解析。
+$deep = run_bind_case('a.b.victim.com', false, true, array('*.victim.com' => 'tenant-b'));
+if (count($deep[1]) !== 0) $bad[] = 'deep_subdomain_hijack';
+// 合法：已绑主域后开启自己的泛解析。
+$own = run_bind_case('*.demo.com', false, true, array('demo.com' => 'tenant-a'));
+if ($own[0] !== '成功' || count($own[1]) !== 1) $bad[] = 'own_wildcard_rejected';
+// 合法：普通多级子域绑定（无他人泛解析占用）。
+$plain = run_bind_case('a.b.demo.com', false, true, array('demo.com' => 'tenant-a'));
+if ($plain[0] !== '成功' || count($plain[1]) !== 1) $bad[] = 'plain_subdomain_rejected';
+// 合法：管理员可为任意父域开启泛解析。
+$admin = run_bind_case('*.victim.com', true, true, array('victim.com' => 'tenant-b'));
+if ($admin[0] !== '成功' || count($admin[1]) !== 1) $bad[] = 'admin_wildcard_rejected';
+// 既有行为：未开启泛绑定设置时普通租户仍不能绑定泛域名。
+$off = run_bind_case('*.demo.com', false, false, array('demo.com' => 'tenant-a'));
+if (count($off[1]) !== 0) $bad[] = 'wildcard_bind_off_bypass';
+printf("deep_wildcard %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _deepwild_out="$(php "$_deepwild_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/vhost/control/domain.ctl.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/runtime.php" 2>&1)"
+  _deepwild_rc=$?
+  rm -rf -- "$_deepwild_tmp"
+  if [ "$_deepwild_rc" -eq 0 ]; then
+    ok "泛域名只能开在自己已绑定的主域名下，管理员与正常子域绑定不变"
+  else
+    bad "普通租户可抢占他人父域名泛解析并劫持子域流量"
+    printf '       deep_wildcard_probe_rc=%s %s\n' "$_deepwild_rc" "$_deepwild_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过泛域名抢占校验\n'
+fi
+
 # ── CDN 站点回源不得由普通租户指向节点内网 ──────────────
 # 界面契约是“源站 IP[:端口]”。旧实现既接受私网 IP，又把带 http(s):// 或
 # server:// 的伪造输入当成已格式化回源串直接写入 vhost_info；reload_vh 后，
@@ -6886,12 +7021,12 @@ grep -Fq "isset(\$user['port']) && strpos(\$user['port'], 's')" "$WEBROOT/vhost/
   && ok "域名页 SSL 判断先判端口" \
   || bad "域名页仍对缺失 port 调用 strpos"
 
-# 泛域名冲突检查：首段在域名中重复出现时（a.a.com / www.www.com），
-# 全局 str_replace 会算成 `*.*.com`，从而绕过真实泛域名 *.a.com 的占用校验。
-grep -Fq "\$domain2 = '*' . substr(\$domain, strpos(\$domain, '.'))" "$WEBROOT/vhost/control/domain.ctl.php" \
+# 泛域名冲突检查：必须逐级上溯所有父域（a.b.a.com 也要查 *.a.com）。
+# 全局 str_replace 首段会算成 `*.*.com`，只查最左一段又会漏掉更高层泛绑定。
+grep -Fq "\$domain2 = '*.' . implode('.', array_slice(\$labels, \$i))" "$WEBROOT/vhost/control/domain.ctl.php" \
   && ! grep -Fq 'str_replace(substr($domain' "$WEBROOT/vhost/control/domain.ctl.php" \
-  && ok "二级域名冲突检查精确替换首段为 *" \
-  || bad "泛域名冲突检查仍全局替换首段（a.a.com 算成 *.*.com）"
+  && ok "二级域名冲突检查逐级上溯全部父域泛绑定" \
+  || bad "泛域名冲突检查仍全局替换首段或只查最左一段（漏检高层泛解析）"
 grep -Fq "ep_vhost_user(\$vhost)" "$WEBROOT/vhost/control/tplenv.ctl.php" \
   && grep -Fq "isset(\$user['templete'])" "$WEBROOT/vhost/control/tplenv.ctl.php" \
   && ok "模板变量页会话读取判空" \
@@ -7700,9 +7835,9 @@ grep -Fq "if (!daocall('slaves', 'slaveDel', array(\$server)))" \
   && ok "serverDel 有辅服务器时仍重建 bind 配置" \
   || bad "serverDel 有辅服务器时跳过 bindInit"
 
-# 添加子域名时若 *.主域 被占用，必须把实际冲突的泛域名（$domain2）
+# 添加子域名时若父域泛绑定被占用，必须把实际冲突的泛域名（$domain2）
 # 交给唯一授权入口；不能误传精确域名，也不能绕过授权直接 delInfo。
-wildcard_body=$(grep -A18 "\$domain2 = '\*' . substr(\$domain" "$WEBROOT/vhost/control/domain.ctl.php")
+wildcard_body=$(grep -A22 "\$domain2 = '\*.' . implode('.', array_slice(\$labels, \$i))" "$WEBROOT/vhost/control/domain.ctl.php")
 body_has "$wildcard_body" "releaseForeignDomain(\$ret['vhost'], \$domain2, \$vhost)" \
   && ! body_has "$wildcard_body" "releaseForeignDomain(\$ret['vhost'], \$domain, \$vhost)" \
   && ! body_has "$wildcard_body" "apicall('vhost', 'delInfo'" \

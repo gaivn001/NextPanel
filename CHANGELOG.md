@@ -26,6 +26,19 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 普通租户不能再抢占他人父域名的泛解析。节点设置「允许泛绑定域名」打开后，
+  `domain.ctl.php::add()` 对 `*.victim.com` 只做完整名比对：`findDomain()` 能查出
+  同名泛绑定是否被占，却查不出 `victim.com` 归谁，任一租户都能把 `*.victim.com`
+  绑到自己的站点。绑定成功后引擎按 Host 把受害者所有未显式绑定的子域
+  （www/api/mail…）路由到攻击者站点，可窃取 `Domain=.victim.com` 的子域 Cookie、
+  架设钓鱼页，并为这些子域申请 ACME HTTP-01 证书；同类问题还存在于只查最左一段
+  父域的旧逻辑——他人持有 `*.victim.com` 时，绑定 `a.b.victim.com` 仍会落进对方
+  泛解析。现普通租户的泛域名必须先由自己绑定主域名（管理员保留跨域泛绑定），
+  多级子域则逐级上溯检查每一层父域泛绑定，冲突仍走统一授权释放入口。
+  `kangle-test` 执行真实 `DomainControl::add()` 并记录配置写入：旧代码放行抢占
+  与深层劫持（RED：`wildcard_apex_hijack`、`deep_subdomain_hijack`，
+  `PASS=1323 FAIL=1`），修复后两个攻击用例零写入，先绑主域再开泛解析、普通多级
+  子域与管理员对照均正常（GREEN：`PASS=1324 FAIL=0`）。
 - 默认不再信任访客提交的 `X-Real-Ip`。全局 `BEGIN` 链原有的
   `mark_replace_ip` 会把该头原样写入 `REMOTE_ADDR`，而管理端、站点端与 DA API
   的登录防爆破正按 `REMOTE_ADDR` 分桶：攻击者每次请求换一个伪造 IP，就能获得
