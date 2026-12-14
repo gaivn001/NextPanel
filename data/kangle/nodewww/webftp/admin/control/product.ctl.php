@@ -14,6 +14,7 @@ class ProductControl extends Control
 
 	public function test()
 	{
+		$this->require_post();
 		apicall('shell', 'check_flow', array());
 	}
 

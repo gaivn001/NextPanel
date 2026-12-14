@@ -7451,6 +7451,80 @@ for pair in "admin/control/manynode.ctl.php:testNode" "admin/control/nodes.ctl.p
     bad "${tfn} 仍是 GET 可写"
   fi
 done
+
+# ── 产品调试路由不得用 GET 触发真实流量关停（真实控制器 + 真实 API 探针）──
+# ProductControl::test() 是 dispatch 可直接调用的公开动作。中央 CSRF 守卫对 GET
+# 只生成 token、不拦截；该动作若自身不强制 POST，同站跨源页面即可借管理员会话
+# 执行 check_flow()。探针用超流量站点状态作为可观察结果，不只检查源码或 apicall 参数。
+_product_flow_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_product_flow_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_product_flow_tmp/probe.php" <<'PHPEOF'
+<?php
+error_reporting(E_ALL);
+$webroot = $argv[1];
+$_SERVER['REQUEST_METHOD'] = $argv[2];
+$GLOBALS['status_calls'] = array();
+class API {}
+function needRole($role) {}
+function daocall($name, $method, $args = array())
+{
+    if ($name === 'setting' && $method === 'getAll') {
+        return array('kangle_type' => 'enterprise');
+    }
+    if ($name === 'vhost' && $method === 'getListvhost') {
+        return array(array('name' => 'victim', 'flow_limit' => 1, 'status' => 0));
+    }
+    return array();
+}
+function apicall($name, $method, $args = array())
+{
+    if ($name === 'shell' && $method === 'check_flow') {
+        $api = new ShellAPI();
+        return $api->check_flow();
+    }
+    if ($name === 'flow' && $method === 'getListflow') {
+        return array(array('month' => date('Ym')));
+    }
+    if ($name === 'flow' && $method === 'getMonthFlow') {
+        return array('flow' => 1048576);
+    }
+    if ($name === 'vhost' && $method === 'changeStatus') {
+        $GLOBALS['status_calls'][] = $args;
+        return true;
+    }
+    return false;
+}
+require $webroot . '/framework/control.php';
+require $webroot . '/framework/api/shell.api.php';
+require $webroot . '/admin/control/product.ctl.php';
+$ref = new ReflectionClass('ProductControl');
+if (!$ref->getMethod('test')->isPublic()) {
+    fwrite(STDERR, "product.test is not a public route\n");
+    exit(2);
+}
+$ctl = $ref->newInstanceWithoutConstructor();
+$ctl->test();
+printf("STATUS_CALLS=%s\n", json_encode($GLOBALS['status_calls']));
+PHPEOF
+  _product_get_out="$(php "$_product_flow_tmp/probe.php" "$WEBROOT" GET 2>&1)"
+  _product_get_rc=$?
+  _product_post_out="$(php "$_product_flow_tmp/probe.php" "$WEBROOT" POST 2>&1)"
+  _product_post_rc=$?
+  rm -rf -- "$_product_flow_tmp"
+  if [[ $_product_get_rc -eq 0 && $_product_post_rc -eq 0 \
+        && "$_product_get_out" == *'请求方式错误：该操作必须使用 POST'* \
+        && "$_product_get_out" != *'STATUS_CALLS='* \
+        && "$_product_post_out" == *'STATUS_CALLS=[["localhost","victim",2]]'* ]]; then
+    ok "产品调试路由拒绝 GET 关停站点，POST 保留真实流量巡检"
+  else
+    bad "产品调试路由可经 GET 触发真实流量关停"
+    printf '       product_flow_get_rc=%s %s\n' "$_product_get_rc" "$_product_get_out"
+    printf '       product_flow_post_rc=%s %s\n' "$_product_post_rc" "$_product_post_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过产品调试路由流量关停探针\n'
+fi
+
 grep -A3 'public function add()' "$WEBROOT/vhost/control/ssi.ctl.php" | grep -q 'require_post()' \
   && ok "SSI 映射新增强制 POST" || bad "SSI 映射新增仍可 GET 写入"
 grep -B3 'a=testNode' "$WEBROOT/admin/view/default/scripts/manynode.js" | grep -q "type:'post'" \

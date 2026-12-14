@@ -26,6 +26,17 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 管理端产品调试路由不再接受 GET 触发真实流量关停或恢复。`ProductControl::test()`
+  是调度器可直接调用的公开动作，原实现未声明 `require_post()`，却直接进入
+  `ShellAPI::check_flow()`；中央 CSRF 守卫对 GET 只生成令牌而不拦截，因此同站跨源
+  页面仍可借管理员会话执行巡检（`SameSite=Strict` 不隔离同一可注册域名下的不同源），
+  在企业版流量超限分支实际调用 `changeStatus(..., 2)` 关停站点，也可在回落分支恢复
+  状态为 2 的站点。现动作首先强制 POST，再由既有中央守卫校验 CSRF token，巡检算法
+  与主动执行能力不变。永久探针直接执行真实控制器和真实 `ShellAPI::check_flow()`，
+  以可控站点/流量数据观察状态变更：旧实现 GET 与 POST 均产生
+  `STATUS_CALLS=[["localhost","victim",2]]`（RED：`PASS=1333 FAIL=1`）；修复后 GET
+  在巡检前返回「请求方式错误」且没有状态调用，POST 仍正常完成关停（GREEN：
+  `PASS=1334 FAIL=0`）。
 - 目录复制不再跟随目标树中已有的符号链接写穿站点边界。站点文件管理链路
   `WebftpControl::parse()` → `mycopydir()` 只对顶层请求路径执行 `getphyfile()`，
   递归后的目标子目录与文件原先直接交给 `is_dir()` / `copy()`；站点用户可预置
