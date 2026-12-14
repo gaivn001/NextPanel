@@ -35,8 +35,22 @@ class MysqlDbProduct extends DbProduct
 	public function create($vhost)
 	{
 		$user = $vhost['db_name'];
-		$passwd = $vhost['passwd'];
-		if ($user == 'mysql' || $user == 'root') {
+
+		/* 数据库口令必须与面板/FTP 口令解耦。$vhost['passwd'] 在新站创建路径上是
+		 * 用户提交的明文面板口令（addVhost 原样交给 product->sell()），在 sync /
+		 * 编辑路径上是 vhs.db 里的 md5（pureftp_auth 的比对值）。旧实现直接拿它当
+		 * 库口令：建站后「库口令 == 面板口令」，站点应用配置、备份、数据库转储、
+		 * 工单里任一处泄露库口令就等于交出面板账号；而 vhs.db 泄露时 passwd 列既
+		 * 是可离线爆破的面板/FTP 哈希，又是可直接登录的库口令，且覆盖全部站点。
+		 * 这里为每个库生成一次性强随机口令（32 字节 hex），只用于本次 CREATE USER，
+		 * 不落库、不复用面板口令；站点需要已知库口令时走「修改数据库密码」。 */
+		$passwd = '';
+
+		if (function_exists('random_bytes')) {
+			$passwd = bin2hex(random_bytes(32));
+		}
+
+		if ($user == 'mysql' || $user == 'root' || $passwd === '') {
 			return false;
 		}
 

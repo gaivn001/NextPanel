@@ -47,9 +47,22 @@ class SqlsrvDbProduct extends DbProduct
 		}
 
 		$db_path = str_replace('/', '\\', $vhost['doc_root']) . '\\database\\';
+		/* 与 mysql 分支同口径：数据库口令不与面板/FTP 口令复用。原实现把
+		 * $vhost['passwd']（明文面板口令或 vhs.db 里的 md5）原样拼进 '...'，
+		 * 既造成凭据复用，又可能因引号破坏 SQL 结构。改用独立随机 hex 口令。 */
+		$passwd = '';
+
+		if (function_exists('random_bytes')) {
+			$passwd = bin2hex(random_bytes(32));
+		}
+
+		if ($passwd === '') {
+			return false;
+		}
+
 		$sql[] = 'CREATE DATABASE ' . $user . ' ON PRIMARY (NAME=' . $user . ',FILENAME=\'' . $db_path . $user . '.ss\',MAXSIZE=' . $vhost['db_quota'] . 'MB,SIZE=5MB)';
 		$sql[] = 'USE ' . $user;
-		$sql[] = 'CREATE LOGIN ' . $user . ' WITH PASSWORD = \'' . $vhost['passwd'] . '\' , DEFAULT_DATABASE=' . $user;
+		$sql[] = 'CREATE LOGIN ' . $user . ' WITH PASSWORD = \'' . $passwd . '\' , DEFAULT_DATABASE=' . $user;
 		$sql[] = 'EXEC sp_grantdbaccess \'' . $user . '\'';
 		$sql[] = 'EXEC sp_addrolemember \'db_owner\', \'' . $user . '\'';
 		return $this->query($sql);

@@ -4039,6 +4039,102 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过计划任务 cmd URL 校验\n'
 fi
 
+# ── 建库口令必须与面板/FTP 口令解耦（防跨信任域凭据复用） ──
+# 建站走 vhostProduct.lib::create() → createMysqlDb/createSqlserverDb →
+# <db>Product::create($vhost)。新站这条链上的 $vhost['passwd'] 是用户提交的
+# 「明文面板口令」（addVhost 原样塞进 $arr 再交给 product->sell()）；sync/编辑
+# 路径则是 vhs.db 里的 md5 值（pureftp_auth 的比对值）。旧实现直接把它拼进
+# CREATE USER ... IDENTIFIED BY / CREATE LOGIN ... PASSWORD =：
+#   · 建站路径：数据库口令 == 面板登录口令（明文），站点应用配置、备份、
+#     数据库转储、工单里任何一处泄露库口令，等于直接交出面板账号；
+#   · sync 路径：数据库口令 == vhs.db 的 passwd 列（md5），一次 vhs.db 泄露
+#     就同时拿到可离线爆破的面板哈希和可直接登录的库口令，且覆盖全部站点；
+#   · sqlsrv 分支还把该值原样拼进 '...'（含引号即 SQL 结构破坏）。
+# 探针提取真实 create()/quoteStr()/quoteIdent()，用截获 query() 的桩类跑一遍
+# 建站路径：断言下发口令既不等于传入口令、也非其 md5，且两次建站互不相同
+# （真随机），同时保留 GRANT/内置库拒绝等既有行为。
+_dbcred_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_dbcred_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_dbcred_tmp/probe.php" <<'PHPEOF'
+<?php
+$src = file_get_contents($argv[1]);
+function ep_probe_extract($src, $needle)
+{
+    $start = strpos($src, $needle);
+    if ($start === false) return '';
+    $open = strpos($src, '{', $start);
+    $depth = 0;
+    $len = strlen($src);
+    for ($i = $open; $i < $len; ++$i) {
+        if ($src[$i] === '{') ++$depth;
+        elseif ($src[$i] === '}' && --$depth === 0) return substr($src, $start, $i - $start + 1);
+    }
+    return '';
+}
+$bad = array();
+$methods = array();
+foreach (array('public function create(', 'private function quoteIdent(',
+               'private function quoteStr(') as $sig) {
+    $b = ep_probe_extract($src, $sig);
+    if ($b === '') { printf("db_cred BAD:%s_missing\n", trim($sig)); exit(1); }
+    $b = preg_replace('/^\s*private\s+function/', 'public function', $b, 1);
+    $methods[] = $b;
+}
+eval('class DbCredProbe { public $pdo = null; public $captured = array();
+    public function query(array $sqls) { $this->captured = $sqls; return true; }
+    ' . implode("\n", $methods) . ' }');
+
+$plain = 'S3cretPanelPw!';
+$p = new DbCredProbe();
+$p->create(array('db_name' => 'db_demo', 'passwd' => $plain, 'db_quota' => 100,
+                 'doc_root' => 'C:\\vhs\\demo', 'db_type' => 'mysql'));
+$sql1 = implode("\n", $p->captured);
+
+// ① 下发的库口令不得等于传入的（明文面板）口令，也不得等于其 md5。
+if (strpos($sql1, $plain) !== false) $bad[] = 'plaintext_panel_password_in_sql';
+if (strpos($sql1, md5($plain)) !== false) $bad[] = 'panel_md5_in_sql';
+
+// ② 必须真的生成了一个口令（IDENTIFIED BY / PASSWORD = 后存在非空值）。
+if (!preg_match('/IDENTIFIED BY\s+\'([^\']*)\'/i', $sql1, $m) && !preg_match('/PASSWORD\s*=\s*\'([^\']*)\'/i', $sql1, $m)) {
+    $bad[] = 'no_password_clause';
+} else {
+    $issued = $m[1];
+    if (strlen($issued) < 24) $bad[] = 'weak_generated_password';
+    if (strpos($issued, $plain) !== false || $issued === md5($plain)) $bad[] = 'generated_equals_input';
+}
+
+// ③ 两次建站口令必须不同（证明是随机而非固定派生）。
+$p2 = new DbCredProbe();
+$p2->create(array('db_name' => 'db_demo', 'passwd' => $plain, 'db_quota' => 100,
+                  'doc_root' => 'C:\\vhs\\demo', 'db_type' => 'mysql'));
+$sql2 = implode("\n", $p2->captured);
+$p1 = $m[1];
+if (!preg_match('/IDENTIFIED BY\s+\'([^\']*)\'/i', $sql2, $m2) || $m2[1] === $p1) {
+    $bad[] = 'password_not_random';
+}
+
+// ④ 既有功能不得被破坏：库名授权、内置库拒绝。
+if (strpos($sql1, 'GRANT ALL PRIVILEGES ON `db_demo`.*') === false) $bad[] = 'grant_lost';
+$p3 = new DbCredProbe();
+if ($p3->create(array('db_name' => 'root', 'passwd' => $plain)) !== false) $bad[] = 'root_not_rejected';
+
+printf("db_cred %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _dbcred_out="$(php "$_dbcred_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/lib/mysqlDbProduct.lib.php" 2>&1)"
+  _dbcred_rc=$?
+  rm -rf -- "$_dbcred_tmp"
+  if [ "$_dbcred_rc" -eq 0 ]; then
+    ok "建库口令与面板/FTP 口令解耦（独立随机，不复用 vhs.db passwd）"
+  else
+    bad "建库仍把面板/FTP 口令当作数据库口令（凭据复用）"
+    printf '       db_cred_probe_rc=%s %s\n' "$_dbcred_rc" "$_dbcred_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过建库口令解耦校验\n'
+fi
+
 # ── PHP 8：defined() 必须传常量名字符串 ─────────────────
 grep -Fq "defined('MODULE_DIR')" "$ROOT/data/kangle/nodewww/webftp/framework/runtime.php" \
   && ok "modlist 的 defined 使用字符串常量名" || bad "modlist 仍传裸常量（PHP 8 致命）"

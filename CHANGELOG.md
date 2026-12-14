@@ -26,6 +26,27 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 建站时数据库口令不再复用面板/FTP 口令，消除跨信任域凭据复用。建站链路
+  `vhostProduct.lib::create()` → `createMysqlDb()`/`createSqlserverDb()` →
+  `MysqlDbProduct::create()` 里，旧实现直接把 `$vhost['passwd']` 拼进
+  `CREATE USER ... IDENTIFIED BY`（sqlsrv 分支为 `CREATE LOGIN ... PASSWORD =`）。
+  该值在新站创建路径上是用户提交的**明文面板口令**（`addVhost()` 原样塞进
+  `$arr` 再交给 `product->sell()`），在 `sync`/编辑路径上则是 `vhs.db` 的
+  `passwd` 列——即 `pureftp_auth` 用来比对 FTP 口令的 md5 值。于是：新站建库后
+  「数据库口令 == 面板登录口令」，站点应用配置、备份、数据库转储、工单等任一处
+  泄露库口令，等于把该站面板账号一并交出；而 `vhs.db` 一旦泄露，`passwd` 列既是
+  可离线快速爆破的面板/FTP 哈希，又是可直接登录对应 MySQL 库的口令，且覆盖全部
+  站点；sqlsrv 分支还把该值原样拼进 `'...'`，含引号即破坏 SQL 结构。现 mysql 与
+  sqlsrv 两个后端在建库时各自生成一次性强随机口令（32 字节 hex）并仅用于本次
+  `CREATE USER`/`CREATE LOGIN`，不落库、不与面板口令发生任何关系，站点如需已知
+  库口令照常走面板「修改数据库密码」。`kangle-test` 提取真实 `create()` 及
+  `quoteStr()`/`quoteIdent()`，用截获 `query()` 的桩类跑建站路径并回读下发的 SQL：
+  旧代码把明文面板口令写进 `IDENTIFIED BY`、两次建站口令相同、且口令长度不足
+  （RED：`db_cred BAD:plaintext_panel_password_in_sql,weak_generated_password,
+  generated_equals_input,password_not_random`，`PASS=1327 FAIL=1`），修复后
+  下发口令与传入口令及其 md5 均无关、两次互不相同、长度 ≥24，且
+  `GRANT ALL PRIVILEGES ON \`db_demo\`.*` 与内置库拒绝行为保留
+  （GREEN：`db_cred all_ok`，`PASS=1328 FAIL=0`）。
 - 站点计划任务的「网址」不得再指向非公网地址，封堵 `file://` 任意文件读与
   内网 SSRF。站点端 cron 把用户填写的 `cmd`（模板标注为「网址」）经
   `CronAPI::add()` 入库后，由 `CronAPI::sync()` 拼成 kangle cron XML 的
