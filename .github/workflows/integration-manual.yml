@@ -81,6 +81,21 @@ jobs:
               echo "HSTS_BEFORE_TENANT_TOGGLE\n";
               $tenant = apicall('hsts', 'toggle', array(true, $opts, ''));
               echo "HSTS_AFTER_TENANT_TOGGLE\n";
+              echo 'HSTS_TENANT_RESULT=' . json_encode($tenant) . "\n";
+              echo 'HSTS_LAST_ERROR=' . (isset($GLOBALS['last_error']) ? json_encode($GLOBALS['last_error']) : '') . "\n";
+              foreach (array('default', null) as $debug_vh) {
+                  $debug_whm = apicall('nodes', 'makeWhm', array('localhost'));
+                  $debug_call = new WhmCall('core.whm', 'list_table');
+                  $debug_call->multi_param = true;
+                  $debug_call->addParam('access', 'response');
+                  if ($debug_vh !== null) {
+                      $debug_call->addParam('vh', $debug_vh);
+                  }
+                  $debug_result = $debug_whm ? $debug_whm->call($debug_call) : false;
+                  echo 'HSTS_LIST_TABLE=' . ($debug_vh === null ? 'global' : $debug_vh)
+                      . ':' . ($debug_result ? $debug_result->getCode() : 'false')
+                      . ':' . ($debug_whm ? json_encode($debug_whm->err_msg) : 'no_whm') . "\n";
+              }
               if (!is_array($tenant) || empty($tenant['success'])) {
                   throw new RuntimeException('租户 HSTS 写入失败');
               }
