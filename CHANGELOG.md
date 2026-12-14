@@ -26,6 +26,18 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 站点私钥不再能经 HTTP 直接下载。引擎全局访问表的私钥拒绝规则只匹配
+  `ssl.key`，但「单域名证书」把私钥写成 `<绑定域名>.key`，与默认文件名完全不同；
+  该文件同样落在站点 `doc_root` 下，任意未登录访客请求
+  `https://站点/example.com.key` 就能拿到私钥，进而冒充站点、解密或中间人
+  攻击该域名流量；租户自己放在站点里的其他 `*.key` 密钥文件同样暴露。现规则
+  改为 `path='/.*[.]key$'`（`nc='1'`），拒绝一切 `*.key` 路径，普通静态资源、
+  `.crt` 公钥证书与 `file.key.txt` 不受影响。`kangle-test` 直接解析配置中
+  `deny` 链的 `acl_reg_path` 并对真实 URL 路径执行 PCRE 匹配：旧规则 RED
+  （`leak:/example.com.key`、`leak:/WWW.Example.COM.KEY`、`leak:/a/b/c.key`），
+  修复后 GREEN（`PASS=1321 FAIL=0`）；真实容器冒烟在面板 docroot 放入
+  `ssl.key` 与 `ep_probe_private.key` 探针，验证两者及追加查询串的请求都返回
+  403，公共 JS 仍为 200。
 - 引擎 root 管理口不再对公网开放。`:3311` 是 Kangle 管理接口，可修改全局配置、
   执行内核命令，且只走明文 HTTP；此前三处叠加把它变成互联网可达：主编排
   `3311:3311` 发布到所有网卡、安装脚本无条件 `ufw/firewalld` 放行 3311、

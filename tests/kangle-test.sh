@@ -2687,9 +2687,65 @@ fi
 # ── 安全预设（参考 NextPanel 上游 2026 预设 / itzmx 安全防护帖）──
 has data/kangle/etc/config.xml "X-Content-Type-Options" \
   && ok "kangle 全局输出 nosniff" || bad "kangle 未输出 nosniff"
-# ssl.key 落在站点 doc_root：全局访问表若不明示 deny，https://站点/ssl.key 可直读私钥。
-grep -Fq "path='/.*ssl[.]key\$'" "$ROOT/data/kangle/etc/config.xml" \
-  && ok "全局访问表拒绝 HTTP 直读 ssl.key" || bad "ssl.key 仍可被 HTTP 直读"
+# 站点私钥落在 doc_root：全局访问表若不明示 deny，https://站点/<domain>.key
+# 可被任意访客直读。规则不能只匹配 ssl.key——单域名证书的文件名是
+# <domain>.key，与默认 ssl.key 完全不同。
+if grep -Fq "path='/.*[.]key\$'" "$ROOT/data/kangle/etc/config.xml"; then
+  ok "全局访问表拒绝 HTTP 直读任意 *.key 私钥"
+else
+  bad "私有密钥仍可被 HTTP 直读（规则只挡 ssl.key）"
+fi
+
+# 上面是文本门禁；这里直接取配置中 deny 链的 acl_reg_path 正则，
+# 对真实 URL 路径做匹配，验证实际拦截语义（含大小写与子目录），
+# 同时确认不会误伤普通静态资源。
+_pkey_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_pkey_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_pkey_tmp/probe.php" <<'PHPEOF'
+<?php
+$src = file_get_contents($argv[1]);
+$xml = @simplexml_load_string($src);
+$bad = array();
+$rules = array();
+if ($xml === false) {
+    $bad[] = 'config_unparsable';
+} else {
+    foreach ($xml->xpath("//chain[@action='deny']/acl_reg_path") as $node) {
+        $p = (string)$node['path'];
+        if ($p !== '') $rules[] = $p;
+    }
+    if (!$rules) $bad[] = 'no_deny_rule';
+}
+function ep_key_denied($rules, $path)
+{
+    foreach ($rules as $re) {
+        // kangle 的 acl_reg_path 是裸 PCRE（无分隔符），nc='1' 表示大小写不敏感
+        $pattern = '#' . str_replace('#', '\\#', $re) . '#i';
+        if (@preg_match($pattern, $path) === 1) return true;
+    }
+    return false;
+}
+foreach (array('/ssl.key', '/example.com.key', '/WWW.Example.COM.KEY', '/a/b/c.key') as $p) {
+    if (!ep_key_denied($rules, $p)) $bad[] = 'leak:' . $p;
+}
+foreach (array('/index.php', '/static/app.js', '/key.txt', '/file.key.txt') as $p) {
+    if (ep_key_denied($rules, $p)) $bad[] = 'overblock:' . $p;
+}
+printf("private_key_acl %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _pkey_out="$(php "$_pkey_tmp/probe.php" "$ROOT/data/kangle/etc/config.xml" 2>&1)"
+  _pkey_rc=$?
+  rm -rf -- "$_pkey_tmp"
+  if [ "$_pkey_rc" -eq 0 ]; then
+    ok "私钥访问规则实际匹配 <domain>.key / 大小写 / 子目录，且不误伤普通文件"
+  else
+    bad "私钥访问规则可被 <domain>.key 绕过或误伤普通文件"
+    printf '       private_key_probe_rc=%s %s\n' "$_pkey_rc" "$_pkey_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过私钥访问规则语义验证\n'
+fi
 # 独立 upgrade.php 是匿名 GET 入口，不能让它直接触发数据库结构变更。
 grep -Fq "a=loginForm" "$ROOT/data/kangle/nodewww/webftp/upgrade.php" \
   && ! grep -Fq "a=upgrade" "$ROOT/data/kangle/nodewww/webftp/upgrade.php" \

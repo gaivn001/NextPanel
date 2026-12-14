@@ -159,6 +159,31 @@ integration_check() {
     bad "3312 敏感文件规则误伤公共 JS（HTTP ${public_code:-超时}）"
   fi
 
+  # 站点私钥落盘在 doc_root：默认的 ssl.key 与单域名证书 <domain>.key 都是私钥。
+  # 这里放真实探针文件，经引擎请求验证拒绝语义（含查询串绕过），而不是只看配置文本。
+  local key_probe_dir="data/kangle/nodewww/webftp"
+  local key_probe_default="$key_probe_dir/ssl.key"
+  local key_probe_domain="$key_probe_dir/ep_probe_private.key"
+  mkdir -p "$key_probe_dir" 2>/dev/null || true
+  printf 'PRIVATE-KEY-PROBE' > "$key_probe_default" 2>/dev/null || true
+  printf 'PRIVATE-KEY-PROBE' > "$key_probe_domain" 2>/dev/null || true
+  local key_path key_code
+  for key_path in ssl.key ep_probe_private.key; do
+    key_code="$(curl -sS -m 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:3312/${key_path}" 2>/dev/null || true)"
+    if [[ "$key_code" == 403 ]]; then
+      ok "3312 私钥拒绝下载: ${key_path}"
+    else
+      bad "3312 私钥可下载: ${key_path}（HTTP ${key_code:-超时}）"
+    fi
+  done
+  key_code="$(curl -sS -m 5 -o /dev/null -w '%{http_code}' 'http://127.0.0.1:3312/ep_probe_private.key?bypass=1' 2>/dev/null || true)"
+  if [[ "$key_code" == 403 ]]; then
+    ok "3312 私钥拒绝下载: 追加查询串仍被拦截"
+  else
+    bad "3312 私钥可带查询串绕过（HTTP ${key_code:-超时}）"
+  fi
+  rm -f "$key_probe_default" "$key_probe_domain" 2>/dev/null || true
+
   local pma_code
   pma_code="$(curl -sS -L --max-redirs 5 -m 15 -o /dev/null -w '%{http_code}' http://127.0.0.1:3313/ 2>/dev/null || true)"
   if [[ "$pma_code" == 200 ]]; then

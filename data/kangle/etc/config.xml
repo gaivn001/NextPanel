@@ -82,9 +82,11 @@
 					<acl_listen_ports split='|'>3312</acl_listen_ports>
 					<acl_file_ext icase='1' split='|'>sql|xml|log|bak|old|orig|inc</acl_file_ext>
 				</chain>
-				<!-- 私钥防护：ssl.key 落在站点 doc_root，禁止经 HTTP 直接读取（仅引擎加载） -->
+				<!-- 私钥防护：站点证书私钥落在 doc_root，禁止经 HTTP 直接读取（仅引擎加载）。
+				     不能只挡默认的 ssl.key：单域名证书写成 <domain>.key，同样在 doc_root 下，
+				     漏掉任何 *.key 都等于把私钥交给任意访客。 -->
 			<chain  action='deny' >
-                <acl_reg_path  nc='1' path='/.*ssl[.]key$'></acl_reg_path>
+                <acl_reg_path  nc='1' path='/.*[.]key$'></acl_reg_path>
             </chain>
 			<chain  action='continue' >
                 <mark_replace_ip   header='X-Real-Ip' > </mark_replace_ip>
