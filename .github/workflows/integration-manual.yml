@@ -79,6 +79,13 @@ jobs:
           $failure = null;
           try {
               echo "HSTS_BEFORE_TENANT_TOGGLE\n";
+              // 种子 default 站点没有 access.xml；正常站点应已有 response BEGIN。
+              // 通过真实 WHM 建表，只补齐夹具，不改 HSTS 调用或安全断言。
+              $tenant_fixture = new Access('default', 'response');
+              if (!$tenant_fixture->addTable('BEGIN')) {
+                  throw new RuntimeException('租户 response BEGIN 夹具初始化失败');
+              }
+              echo "HSTS_TENANT_TABLE_OK\n";
               $tenant = apicall('hsts', 'toggle', array(true, $opts, ''));
               echo "HSTS_AFTER_TENANT_TOGGLE\n";
               echo 'HSTS_TENANT_RESULT=' . json_encode($tenant) . "\n";
