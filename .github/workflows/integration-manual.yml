@@ -24,7 +24,7 @@ jobs:
         run: ./tests/smoke.sh --up
 
       - name: 核验临时容器、网络与 PHP 镜像已清理
-        if: success()
+        if: always()
         shell: bash
         run: |
           left_containers="$(docker ps -a --format '{{.Names}}' | grep -E '^(nextpanel|mysql8|np-proxy-smoke-[0-9]+)$' || true)"
