@@ -73,9 +73,54 @@ class FileAccess
 		return $files;
 	}
 
+	/**
+	 * 文件权限动作最终进入 chain name 及 mark_auth/acl_src 的 XML 属性。
+	 * kangle 3.5.21 写盘时不转义单引号与尖括号，必须在入库前拒绝可闭合属性
+	 * 的值；认证正则保留 ^()|$ 与反斜杠，IP 列表逐项按 IPv4/IPv6/CIDR 校验。
+	 */
+	private function validAction($action)
+	{
+		if (!is_string($action)) {
+			return false;
+		}
+
+		if ($action === 'deny' || $action === 'static') {
+			return true;
+		}
+
+		if (strncasecmp($action, 'auth:', 5) === 0) {
+			$require = substr($action, 5);
+			return strlen($require) <= 512 && !preg_match('/[\'"<>&\x00-\x1F\x7F]/', $require);
+		}
+
+		if (strncasecmp($action, 'ip:', 3) !== 0) {
+			return false;
+		}
+
+		$list = substr($action, 3);
+
+		if ($list === '') {
+			return false;
+		}
+
+		$ips = explode(',', $list);
+
+		if (count($ips) > 100) {
+			return false;
+		}
+
+		foreach ($ips as $ip) {
+			if (!apicall('whitelist', 'validateIp', array($ip))) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
 	public function add($file, $is_dir, $action)
 	{
-		if (!$this->pdo) {
+		if (!$this->pdo || !$this->validAction($action)) {
 			return false;
 		}
 
@@ -125,7 +170,9 @@ class FileAccess
 
 	public function sync_access($is_dir, $action)
 	{
-		if (!$this->pdo) {
+		/* access.xml.db 位于站点可写目录，入口校验不能替代这里的渲染边界；
+		 * 历史残留或被直接篡改的 action 同样不得进入 root 读取的 XML。 */
+		if (!$this->pdo || !$this->validAction($action)) {
 			return false;
 		}
 

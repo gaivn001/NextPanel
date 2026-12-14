@@ -1717,6 +1717,107 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 Access CDATA 注入校验\n'
 fi
 
+# ── 文件权限动作不得闭合 XML 属性、注入 Kangle 代理链 ──────────────────
+# 真实 kangle 3.5.21 实测：chain name / mark_auth require 以单引号属性写盘，
+# 却不转义单引号与尖括号。fileaccess 的 auth_user/ip 原样进入这两个属性，
+# 可闭合当前 chain 并新增 proxy + mark_multi_server，借节点回源内网服务。
+# access.xml.db 本身位于站点可写目录，故 add() 入口与 sync_access() 渲染都必须拦截。
+_file_access_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_file_access_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_file_access_tmp/probe.php" <<'PHPEOF'
+<?php
+class API {}
+class EpWhm200 { public function getCode() { return 200; } }
+class EpRecordingWhm
+{
+    public $calls = array();
+    public function call($call)
+    {
+        $this->calls[] = $call->getCallName() . ' ' . $call->buildPostData();
+        return new EpWhm200();
+    }
+}
+function load_lib($name) {}
+function setLastError($e) {}
+function path_segments($path)
+{
+    $parts = preg_split('~/+~', str_replace('\\', '/', strval($path)), -1, PREG_SPLIT_NO_EMPTY);
+    return array_values(array_diff($parts, array('', '.', '..')));
+}
+function apicall($name, $method, $args = array())
+{
+    if ($name === 'nodes' && $method === 'makeWhm') return $GLOBALS['whm'];
+    if ($name === 'httpauth' && $method === 'getFileName') return $GLOBALS['safe_dir'] . 'httpauth.txt';
+    if ($name === 'whitelist' && $method === 'validateIp') {
+        $api = new WhitelistAPI();
+        return $api->validateIp($args[0]);
+    }
+    return true;
+}
+require $argv[2];
+require $argv[3];
+require $argv[4];
+require $argv[1];
+$work = $argv[5];
+mkdir($work . '/site', 0700, true);
+$GLOBALS['safe_dir'] = $work . '/';
+$GLOBALS['user'] = array('doc_root' => $work . '/site', 'name' => 'tenant-a');
+$GLOBALS['whm'] = new EpRecordingWhm();
+$fa = new FileAccess();
+$GLOBALS['whm']->calls = array();
+$bad = array();
+$proxy = "auth:~eve0'></chain><chain action='proxy' name='ep-injected'><mark_multi_server proto='http' nodes='127.0.0.1:39090:0:1'></mark_multi_server></chain><chain name='tail";
+$result = $fa->add('/auth-private', 0, $proxy);
+if ($result !== false || count($GLOBALS['whm']->calls) !== 0) $bad[] = 'auth_attribute_injection_forwarded';
+$pdo = new PDO('sqlite:' . $work . '/site/access.xml.db');
+$count = $pdo->query("SELECT COUNT(*) FROM file_access WHERE file='/auth-private'")->fetchColumn();
+if (intval($count) !== 0) $bad[] = 'malicious_action_persisted';
+$ip_payload = "ip:203.0.113.1,'></chain><chain action='proxy'><mark_multi_server nodes='127.0.0.1:39090:0:1'></mark_multi_server></chain><chain name='";
+$GLOBALS['whm']->calls = array();
+if ($fa->add('/ip-private', 0, $ip_payload) !== false || count($GLOBALS['whm']->calls) !== 0) {
+    $bad[] = 'ip_attribute_injection_forwarded';
+}
+// 模拟修复前残留或租户直接篡改 SQLite 的动作：渲染层仍须失败关闭。
+$pdo->prepare('INSERT INTO file_access (file,is_dir,action) VALUES (?,?,?)')->execute(array('/legacy', 0, $proxy));
+$GLOBALS['whm']->calls = array();
+if ($fa->sync_access(0, $proxy) !== false || count($GLOBALS['whm']->calls) !== 0) {
+    $bad[] = 'legacy_action_rendered';
+}
+$valid = array(
+    'auth:^(alice|bob)\\d+$' => '/auth-ok',
+    'ip:203.0.113.10,2001:db8::/32' => '/ip-ok',
+    'deny' => '/deny-ok',
+    'static' => '/static-ok',
+);
+foreach ($valid as $action => $file) {
+    $GLOBALS['whm']->calls = array();
+    $ok = $fa->add($file, 0, $action);
+    $calls = $GLOBALS['whm']->calls;
+    if ($ok !== true || count($calls) !== 1 || strpos($calls[0], 'edit_chain ') !== 0) {
+        $bad[] = 'valid_action_rejected:' . $action;
+    }
+}
+printf("file_access_xml %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _file_access_out="$(php "$_file_access_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/lib/webftp.lib.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/lib/whm.lib.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/lib/access.lib.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/api/whitelist.api.php" \
+    "$_file_access_tmp" 2>&1)"
+  _file_access_rc=$?
+  rm -rf -- "$_file_access_tmp"
+  if [ "$_file_access_rc" -eq 0 ]; then
+    ok "文件权限动作拒绝 XML 属性/代理链注入并保留认证正则与 CIDR"
+  else
+    bad "文件权限动作可注入 Kangle XML 属性与代理链"
+    printf '       file_access_probe_rc=%s %s\n' "$_file_access_rc" "$_file_access_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过文件权限 XML 属性注入校验\n'
+fi
+
 # ── 站点改密/改库密必须验证当前登录密码（敏感操作再认证） ──────────────
 # 管理员改密早已强制 oldpasswd；站点用户只要持有会话（XSS、共享电脑、会话
 # 被盗）就能直接改面板/FTP 密码与数据库密码，无需任何再认证。必须补齐。
