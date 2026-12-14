@@ -27,7 +27,7 @@ jobs:
           set -euo pipefail
           # 种子 default 站点没有 access.xml。必须在 Kangle 启动前补齐，
           # 让内核按正常站点启动路径加载 response BEGIN。
-          cat > data/kangle/www/access.xml <<'XML'
+          sudo tee data/kangle/www/access.xml >/dev/null <<'XML'
           <config>
             <request action='allow'></request>
             <response action='allow'><table name='BEGIN'></table></response>
