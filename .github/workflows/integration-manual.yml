@@ -33,20 +33,39 @@ jobs:
             sleep 2
           done
           [ "$status" = healthy ] || { echo "NextPanel 健康状态: $status"; exit 1; }
-          docker exec -i nextpanel /usr/bin/php74 <<'PHP'
+          echo 'HSTS_PROBE_BEGIN'
+          set +e
+          docker exec -i nextpanel /usr/bin/php74 -r 'echo "PHP_PROBE_OK\n";' 2>&1
+          basic_rc=$?
+          set -e
+          echo "PHP_PROBE_EXIT=$basic_rc"
+          [ "$basic_rc" -eq 0 ] || exit "$basic_rc"
+          set +e
+          docker exec -i nextpanel /usr/bin/php74 -d display_errors=1 <<'PHP' 2>&1
           <?php
+          error_reporting(E_ALL);
+          echo "HSTS_PHP_STARTED\n";
+          register_shutdown_function(function () {
+              $error = error_get_last();
+              echo 'HSTS_PHP_SHUTDOWN' . ($error ? ': ' . json_encode($error) : '') . "\n";
+          });
           define('APPLICATON_ROOT', '/vhs/kangle/nodewww/webftp/vhost');
           define('SYS_ROOT', '/vhs/kangle/nodewww/webftp/framework');
           define('VHOST_PATH', 1);
+          echo "HSTS_BEFORE_RUNTIME\n";
           require SYS_ROOT . '/runtime.php';
+          echo "HSTS_AFTER_RUNTIME\n";
           load_lib('pub:access');
+          echo "HSTS_AFTER_ACCESS\n";
           $_SESSION['janbao_role']['vhost'] = 'default';
           unset($_SESSION['janbao_role']['admin']);
           $opts = array('max_age' => 63072000, 'include_subdomains' => 1, 'preload' => 1);
           $expected = 'max-age=63072000; includeSubDomains; preload';
           $failure = null;
           try {
+              echo "HSTS_BEFORE_TENANT_TOGGLE\n";
               $tenant = apicall('hsts', 'toggle', array(true, $opts, ''));
+              echo "HSTS_AFTER_TENANT_TOGGLE\n";
               if (!is_array($tenant) || empty($tenant['success'])) {
                   throw new RuntimeException('租户 HSTS 写入失败');
               }
@@ -92,6 +111,13 @@ jobs:
           }
           echo "HSTS_SCOPE_ALL_OK\n";
           PHP
+          probe_rc=$?
+          set -e
+          echo "HSTS_PROBE_EXIT=$probe_rc"
+          if [ "$probe_rc" -ne 0 ]; then
+              docker exec nextpanel sh -c 'for f in /vhs/kangle/nodewww/webftp/tmp/php-error.log /vhs/kangle/nodewww/tmp/php-error.log; do if [ -f "$f" ]; then echo "--- $f"; tail -80 "$f"; fi; done' || true
+              exit "$probe_rc"
+          fi
 
       - name: 失败时导出容器日志
         if: failure()
