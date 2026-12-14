@@ -26,7 +26,3 @@ jobs:
       - name: 失败时导出容器日志
         if: failure()
         run: docker compose -f docker-compose.yml logs --no-color --tail=300 || true
-
-      - name: 清理真实容器
-        if: always()
-        run: ./tests/smoke.sh --down
