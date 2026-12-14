@@ -26,6 +26,20 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 站点参数过滤规则的编码字段不能再闭合 XML 属性、向 Kangle 注入代理链。
+  普通租户在 `AntisqlControl::antisqlAdd()` 提交的 `charset` 原先只经
+  `ep_request_str()`，随后由真实 `Access::addChain()` 原样进入 `mark_param` 的
+  单引号属性。随仓企业版 kangle 3.5.21.16 隔离实例证实：`value` 会安全转义，
+  但 `charset` 不转义；提交闭合载荷并重载后，配置与 `list_chain` 均实际出现
+  `action='proxy' name='ep-charset'` 和指向 `127.0.0.1:39091` 的
+  `mark_multi_server`，可借节点回源访问回环或内网 HTTP 服务。现入口仅接受
+  1–32 位编码标识符，非法值在任何 WHM 写链前拒绝；默认 UTF-8、GBK/GB18030
+  与含单引号的合法过滤正则保持不变。永久探针执行真实方法体、`Access` 与
+  `WhmCall`：旧实现 RED `charset_attribute_injection_forwarded`
+  （`PASS=1334 FAIL=1`），修复后攻击零调用且正常规则参数不变
+  （GREEN：`antisql_xml all_ok`，`PASS=1335 FAIL=0`）。修复后的真实控制器再连
+  全新 Kangle 实例，攻击前后配置 SHA-256 不变且 `LIVE_CALLS=0`；合法规则实际
+  写盘 1 条，代理链为 0。
 - 管理端产品调试路由不再接受 GET 触发真实流量关停或恢复。`ProductControl::test()`
   是调度器可直接调用的公开动作，原实现未声明 `require_post()`，却直接进入
   `ShellAPI::check_flow()`；中央 CSRF 守卫对 GET 只生成令牌而不拦截，因此同站跨源

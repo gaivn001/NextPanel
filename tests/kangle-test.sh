@@ -1827,6 +1827,112 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过防盗链 XML 属性注入校验\n'
 fi
 
+# ── 参数过滤编码不得闭合 XML 属性、注入 Kangle 代理链 ─────────────────
+# 真实 kangle 3.5.21.16 实测：mark_param value 会转义，但 charset 以原值写入
+# 单引号属性。普通租户可用 charset 闭合当前 chain 并新增 proxy/multi_server。
+# 探针执行真实 antisqlAdd()、Access 与 WhmCall，仅替换最后的网络端点。
+_antisql_xml_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_antisql_xml_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_antisql_xml_tmp/probe.php" <<'PHPEOF'
+<?php
+function ep_probe_extract($src, $needle)
+{
+    $start = strpos($src, $needle);
+    if ($start === false) return '';
+    $open = strpos($src, '{', $start);
+    $depth = 0;
+    for ($i = $open, $len = strlen($src); $i < $len; ++$i) {
+        if ($src[$i] === '{') ++$depth;
+        elseif ($src[$i] === '}' && --$depth === 0) return substr($src, $start, $i - $start + 1);
+    }
+    return '';
+}
+class EpProbeExit extends Exception {}
+function ep_probe_exit($msg = '') { throw new EpProbeExit(strval($msg)); }
+function ep_request_str($key, $default = '')
+{
+    return isset($_REQUEST[$key]) && is_scalar($_REQUEST[$key]) ? trim(strval($_REQUEST[$key])) : $default;
+}
+function getRole($role) { return 'tenant-a'; }
+class EpRecordingWhm
+{
+    public $calls = array();
+    public function call($call)
+    {
+        $this->calls[] = $call->getCallName() . ' ' . $call->buildPostData();
+        $result = new WhmResult();
+        $result->status = 200;
+        return $result;
+    }
+}
+function apicall($name, $method, $args = array())
+{
+    if ($name === 'nodes' && $method === 'makeWhm') return $GLOBALS['whm'];
+    if ($name === 'access' && $method === 'checkAccess') return true;
+    if ($name === 'vhost' && $method === 'updateVhostSyncseq') return true;
+    throw new Exception('unexpected apicall');
+}
+require $argv[2];
+require $argv[3];
+$method = ep_probe_extract(file_get_contents($argv[1]), 'public function antisqlAdd(');
+if ($method === '') {
+    fwrite(STDERR, "antisql_xml probe_error:method_missing\n");
+    exit(2);
+}
+$method = str_replace('exit(', 'ep_probe_exit(', $method);
+define('SQL_TABLE_NAME', '!anti_sql');
+eval('class EpAntisqlProbe { private $access; public function __construct($access) { $this->access = $access; } public function require_post() {} ' . $method . ' }');
+function run_antisql($charset, $value)
+{
+    $GLOBALS['whm'] = new EpRecordingWhm();
+    $_REQUEST = array('charset' => $charset, 'param_value' => $value);
+    $message = '';
+    try {
+        $probe = new EpAntisqlProbe(new Access('tenant-a'));
+        $probe->antisqlAdd();
+    } catch (EpProbeExit $e) {
+        $message = $e->getMessage();
+    }
+    return array($message, $GLOBALS['whm']->calls);
+}
+$bad = array();
+$payload = "utf-8'></mark_param></chain><chain action='proxy' name='ep-charset'><mark_multi_server nodes='127.0.0.1:39091:0:1'></mark_multi_server></chain><chain action='deny'><mark_param charset='";
+$attack = run_antisql($payload, 'safe');
+if ($attack[0] !== '编码不合法' || count($attack[1]) !== 0) $bad[] = 'charset_attribute_injection_forwarded';
+$regex = "(select|union)[\\s(]+'[a-z]+";
+foreach (array('utf-8', 'gbk', '', 'gb18030') as $charset) {
+    $normal = run_antisql($charset, $regex);
+    $expected_charset = $charset === '' ? 'utf-8' : $charset;
+    if ($normal[0] !== '成功' || count($normal[1]) !== 1 || strpos($normal[1][0], 'add_chain ') !== 0) {
+        $bad[] = 'normal_rule_rejected:' . $expected_charset;
+        continue;
+    }
+    parse_str(substr($normal[1][0], 10), $params);
+    if (!isset($params['vh'], $params['value'], $params['charset'])
+        || $params['vh'] !== 'tenant-a' || $params['value'] !== $regex
+        || $params['charset'] !== $expected_charset) {
+        $bad[] = 'normal_rule_changed:' . $expected_charset;
+    }
+}
+printf("antisql_xml %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _antisql_xml_out="$(php "$_antisql_xml_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/vhost/control/antisql.ctl.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/lib/whm.lib.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/lib/access.lib.php" 2>&1)"
+  _antisql_xml_rc=$?
+  rm -rf -- "$_antisql_xml_tmp"
+  if [ "$_antisql_xml_rc" -eq 0 ]; then
+    ok "参数过滤拒绝 charset XML 属性/代理链注入并保留正常编码与正则"
+  else
+    bad "参数过滤 charset 可注入 Kangle XML 属性与代理链，或正常规则被误伤"
+    printf '       antisql_xml_probe_rc=%s %s\n' "$_antisql_xml_rc" "$_antisql_xml_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过参数过滤 XML 属性注入校验\n'
+fi
+
 # ── 文件权限动作与路径不得闭合 XML 属性、注入 Kangle 代理链 ─────────────
 # 真实 kangle 3.5.21 实测：chain name / mark_auth require / acl_file v 以单引号
 # 属性写盘，却不转义单引号与尖括号。fileaccess 的 file/auth_user/ip 原样进入这些

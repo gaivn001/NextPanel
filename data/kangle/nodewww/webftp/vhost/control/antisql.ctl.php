@@ -55,6 +55,11 @@ class AntisqlControl extends Control
 		// trim() 参数加 is_scalar 守卫：PHP 8 下 $_* 可能为数组，trim(array) 抛 TypeError，未定义或数组时降级为空串。
 		$param_value = ep_request_str('param_value');
 		$charset = ep_request_str('charset') ?: 'utf-8';
+		// charset 会被真实 kangle 原样写入 mark_param 的单引号 XML 属性；
+		// 只接受标准编码标识符，非法值必须在发起 WHM 写链前拒绝。
+		if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/', $charset)) {
+			exit('编码不合法');
+		}
 		$param_get = 1;
 		$param_post = 1;
 		$arr['action'] = 'deny';
