@@ -26,6 +26,16 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 目录复制不再跟随目标树中已有的符号链接写穿站点边界。站点文件管理链路
+  `WebftpControl::parse()` → `mycopydir()` 只对顶层请求路径执行 `getphyfile()`，
+  递归后的目标子目录与文件原先直接交给 `is_dir()` / `copy()`；站点用户可预置
+  同名软链接，使复制操作以面板进程权限覆盖链接指向的站外文件，且旧实现仍报告
+  成功。现函数在根落点、每个目标子目录递归前及每个目标文件写入前检查
+  `is_link()`，命中即计为失败并向上传播，不删除链接、不写入链接目标；普通嵌套
+  目录复制和既有源软链接跳过行为保持不变。真实文件探针中，旧代码把目录链接与
+  文件链接指向的外部文件都从 `keep-*` 改为 `replacement`，且两次均返回
+  `success`（RED：`PASS=1331 FAIL=2`）；修复后外部内容不变、两次均返回
+  `failure`，正常复制成功（GREEN：`PASS=1333 FAIL=0`）。
 - 防盗链规则的跳转地址不能再闭合 XML 属性、向 Kangle 注入代理链。普通租户在
   `ProtectionControl::addPath()` 提交的 `redirect` 原先只经 `ep_request_str()`，
   随后通过 `Access::addChain()` 原样进入 `mark_redirect dst`；随仓真实 kangle

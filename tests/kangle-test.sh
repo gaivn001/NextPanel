@@ -4760,6 +4760,42 @@ if command -v php >/dev/null 2>&1; then
     else
       bad "mycopydir 复制了符号链接目标"
     fi
+
+    # 顶层请求路径虽经 getphyfile 检查，目标树内部子项不会再次经过它。
+    # 站点用户可预置同名目录/文件软链接，让面板进程的 copy() 跟随到站点外。
+    mkdir -p "$d/src-dir-link/sub" "$d/dst-dir-link" "$d/outside-dir"
+    echo replacement > "$d/src-dir-link/sub/overwrite.txt"
+    echo keep-dir > "$d/outside-dir/overwrite.txt"
+    ln -s "$d/outside-dir" "$d/dst-dir-link/sub"
+    dir_link_result=$(php -r 'require $argv[1]; $c=0; echo mycopydir($argv[2], $argv[3], $c) ? "success" : "failure";' \
+      "$WEBFTP_LIB" "$d/src-dir-link" "$d/dst-dir-link" 2>&1)
+    if [[ "$dir_link_result" == "failure" && "$(<"$d/outside-dir/overwrite.txt")" == "keep-dir" ]]; then
+      ok "mycopydir 拒绝目标目录软链接且不写穿外部文件"
+    else
+      bad "mycopydir 跟随目标目录软链接或未报告失败：result=$dir_link_result outside=$(<"$d/outside-dir/overwrite.txt")"
+    fi
+
+    mkdir -p "$d/src-file-link" "$d/dst-file-link"
+    echo replacement > "$d/src-file-link/overwrite.txt"
+    echo keep-file > "$d/outside-file.txt"
+    ln -s "$d/outside-file.txt" "$d/dst-file-link/overwrite.txt"
+    file_link_result=$(php -r 'require $argv[1]; $c=0; echo mycopydir($argv[2], $argv[3], $c) ? "success" : "failure";' \
+      "$WEBFTP_LIB" "$d/src-file-link" "$d/dst-file-link" 2>&1)
+    if [[ "$file_link_result" == "failure" && "$(<"$d/outside-file.txt")" == "keep-file" ]]; then
+      ok "mycopydir 拒绝目标文件软链接且不覆盖外部文件"
+    else
+      bad "mycopydir 跟随目标文件软链接或未报告失败：result=$file_link_result outside=$(<"$d/outside-file.txt")"
+    fi
+
+    mkdir -p "$d/src-normal/sub" "$d/dst-normal"
+    echo normal-content > "$d/src-normal/sub/normal.txt"
+    normal_result=$(php -r 'require $argv[1]; $c=0; echo mycopydir($argv[2], $argv[3], $c) ? "success" : "failure";' \
+      "$WEBFTP_LIB" "$d/src-normal" "$d/dst-normal" 2>&1)
+    if [[ "$normal_result" == "success" && "$(<"$d/dst-normal/sub/normal.txt")" == "normal-content" ]]; then
+      ok "mycopydir 正常嵌套目录复制保持成功"
+    else
+      bad "mycopydir 正常嵌套目录复制回归：result=$normal_result"
+    fi
     rm -rf "$d"
   fi
 fi

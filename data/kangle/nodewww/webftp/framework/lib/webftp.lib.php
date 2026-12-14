@@ -324,6 +324,11 @@ class FileAccess
 
 function mycopydir($src, $dst, &$count)
 {
+	// 复制落点本身也不能是软链接；顶层检查之外，递归目标仍需逐层拦截。
+	if (is_link($dst)) {
+		return false;
+	}
+
 	$rd = opendir($src);
 
 	if (!$rd) {
@@ -348,6 +353,11 @@ function mycopydir($src, $dst, &$count)
 		if (is_dir($src_file)) {
 			$dst_dir = $dst . '/' . $file;
 
+			if (is_link($dst_dir)) {
+				$ok = false;
+				continue;
+			}
+
 			// mkdir 失败（权限/磁盘）时继续递归只会让所有子项都失败，
 			// 原实现忽略返回值并最终仍报告复制成功。
 			if (!is_dir($dst_dir) && !@mkdir($dst_dir) && !is_dir($dst_dir)) {
@@ -360,7 +370,15 @@ function mycopydir($src, $dst, &$count)
 			}
 		}
 		else {
-			if (@copy($src_file, $dst . '/' . $file)) {
+			$dst_file = $dst . '/' . $file;
+
+			// copy() 会跟随已有目标软链接并覆盖其指向的文件。
+			if (is_link($dst_file)) {
+				$ok = false;
+				continue;
+			}
+
+			if (@copy($src_file, $dst_file)) {
 				++$count;
 			}
 			else {
