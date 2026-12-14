@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - '.github/workflows/integration-manual.yml'
+      - 'tests/smoke.sh'
   workflow_dispatch:
 
 permissions:
