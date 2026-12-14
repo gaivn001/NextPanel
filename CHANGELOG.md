@@ -26,6 +26,20 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- FTP 外部认证不再把客户端提交的账号直接拼入 SQLite 查询，封堵 UNION 身份伪造。
+  随仓旧 `pureftp_auth` ELF 将 pure-authd 提供的 `AUTHD_ACCOUNT` 原样插入
+  `name='%s'`；真实旧二进制在隔离数据库上执行 UNION 载荷后返回 `auth_ok:1`，
+  并接受攻击者伪造的 `dir:/tmp/chosen/./`、UID/GID 1234/1235、连接数 9 和上下行
+  限速，未认证客户端无需任何有效站点账号即可获得 FTP 身份。现入口改用 PHP + PDO
+  参数化查询 `WHERE name = ? AND ftp = 1 LIMIT 1`，摘要比对统一小写并使用
+  `hash_equals()`；数据库异常、缺少凭据、停用 FTP、错误口令及注入输入均完整返回
+  `auth_ok:0` 与 `end`，失败关闭。生产数据库仍为 `/vhs/kangle/etc/vhs.db`，正常账号的
+  目录、UID/GID、连接数和带宽协议保持不变，也不额外限制既有站点账号字符。
+  永久行为探针对旧 ELF 连续三轮 RED（均为 `PASS=1335 FAIL=1`，唯一失败
+  `union_injection_authenticated`），修复后 GREEN 为 `PASS=1336 FAIL=0`；仅撤回生产
+  修复并保留探针后重新 RED，恢复后再次 GREEN。真实容器冒烟同时经生产
+  `/vhs/kangle/bin/pureftp_auth` 在 PHP 7.4 下覆盖正常登录、错误口令、停用 FTP 与同一
+  UNION 载荷，避免只验证开发机解释器。
 - 站点参数过滤规则的编码字段不能再闭合 XML 属性、向 Kangle 注入代理链。
   普通租户在 `AntisqlControl::antisqlAdd()` 提交的 `charset` 原先只经
   `ep_request_str()`，随后由真实 `Access::addChain()` 原样进入 `mark_param` 的

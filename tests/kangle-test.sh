@@ -149,6 +149,93 @@ has kangle/Dockerfile 'FROM centos:7.9.2009 AS pureftpd-build' \
   && ok "pure-ftpd 1.0.54 固定源码构建并保留 extauth" \
   || bad "pure-ftpd 未完整迁移到 1.0.54 可复现源码构建"
 
+# ── FTP 认证器必须使用参数化查询，禁止 UNION 伪造身份 ───────────────
+# 旧 pureftp_auth ELF 把 AUTHD_ACCOUNT 直接拼进 name='%s'。为在红/绿 A/B
+# 中执行同一份真实程序，旧 ELF 用 LD_PRELOAD 仅把硬编码 vhs.db 重定向到临时库；
+# 当前脚本实现则通过 NEXPANEL_VHS_DB 指向同一临时库，不接触真实 /vhs。
+_pureftp_tmp="$(mktemp -d 2>/dev/null || true)"
+if [[ -n "$_pureftp_tmp" ]] && command -v php >/dev/null 2>&1; then
+  _pureftp_php="$(command -v php)"
+  _pureftp_auth="$ROOT/data/kangle/bin/pureftp_auth"
+  _pureftp_preload=""
+  _pureftp_setup_error=0
+  cat > "$_pureftp_tmp/init.php" <<'PHPEOF'
+<?php
+$pdo = new PDO('sqlite:' . $argv[1]);
+$pdo->exec('CREATE TABLE vhost (name TEXT, passwd TEXT, doc_root TEXT, uid INTEGER, gid INTEGER, status INTEGER, ftp_connect INTEGER, ftp_usl INTEGER, ftp_dsl INTEGER, ftp_subdir TEXT, ftp INTEGER)');
+$insert = $pdo->prepare('INSERT INTO vhost VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+$insert->execute(array('victim', md5('correct'), '/srv/victim', 1001, 1001, 0, 5, 1024, 2048, 'wwwroot', 1));
+$insert->execute(array('disabled', md5('test'), '/srv/disabled', 1002, 1002, 0, 2, 0, 0, '', 0));
+PHPEOF
+  php "$_pureftp_tmp/init.php" "$_pureftp_tmp/vhs.db" || _pureftp_setup_error=1
+
+  _pureftp_magic="$(head -c 4 "$_pureftp_auth" 2>/dev/null | od -An -tx1 | tr -d ' \n')"
+  if [[ "$_pureftp_magic" == '7f454c46' ]]; then
+    if ! command -v cc >/dev/null 2>&1; then
+      _pureftp_setup_error=1
+    else
+      cat > "$_pureftp_tmp/sqlite_redirect.c" <<'CEOF'
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <sqlite3.h>
+#include <stdlib.h>
+int sqlite3_open(const char *filename, sqlite3 **db)
+{
+    static int (*real_open)(const char *, sqlite3 **) = NULL;
+    const char *test_db = getenv("NP_TEST_VHS_DB");
+    if (!real_open) real_open = dlsym(RTLD_NEXT, "sqlite3_open");
+    if (!real_open) return SQLITE_ERROR;
+    if (test_db && *test_db) filename = test_db;
+    return real_open(filename, db);
+}
+CEOF
+      cc -shared -fPIC -O2 -o "$_pureftp_tmp/sqlite_redirect.so" \
+        "$_pureftp_tmp/sqlite_redirect.c" -ldl || _pureftp_setup_error=1
+      _pureftp_preload="$_pureftp_tmp/sqlite_redirect.so"
+    fi
+  fi
+
+  if [[ "$_pureftp_setup_error" -ne 0 ]]; then
+    bad "FTP 认证隔离测试初始化失败（PHP/PDO SQLite 或旧 ELF 所需的 cc 不可用）"
+  else
+    run_pureftp_auth()
+    {
+      if [[ -n "$_pureftp_preload" ]]; then
+        NP_TEST_VHS_DB="$_pureftp_tmp/vhs.db" LD_PRELOAD="$_pureftp_preload" \
+          AUTHD_ACCOUNT="$1" AUTHD_PASSWORD="$2" "$_pureftp_auth" 2>&1
+      else
+        NEXPANEL_PHP_BIN="$_pureftp_php" NEXPANEL_VHS_DB="$_pureftp_tmp/vhs.db" \
+          AUTHD_ACCOUNT="$1" AUTHD_PASSWORD="$2" "$_pureftp_auth" 2>&1
+      fi
+    }
+
+    _pureftp_bad=()
+    _pureftp_expected="$(printf 'auth_ok:1\ndir:/srv/victim/wwwroot/./\nuid:1001\ngid:1001\nper_user_max:5\nthrottling_bandwidth_ul:1048576\nthrottling_bandwidth_dl:2097152\nend')"
+    _pureftp_normal="$(run_pureftp_auth victim correct)"
+    [[ "$_pureftp_normal" == "$_pureftp_expected" ]] \
+      || _pureftp_bad+=('normal_login_or_protocol_changed')
+    _pureftp_wrong="$(run_pureftp_auth victim wrong)"
+    [[ "$_pureftp_wrong" == "$(printf 'auth_ok:0\nend')" ]] \
+      || _pureftp_bad+=('wrong_password_accepted_or_protocol_changed')
+    _pureftp_disabled="$(run_pureftp_auth disabled test)"
+    [[ "$_pureftp_disabled" == "$(printf 'auth_ok:0\nend')" ]] \
+      || _pureftp_bad+=('ftp_disabled_account_accepted')
+    _pureftp_attack="$(run_pureftp_auth "' UNION SELECT 'forged','098f6bcd4621d373cade4e832627b4f6','/tmp',1234,1235,0,9,111,222,'chosen' -- " test)"
+    [[ "$_pureftp_attack" == "$(printf 'auth_ok:0\nend')" ]] \
+      || _pureftp_bad+=('union_injection_authenticated')
+
+    if [[ "${#_pureftp_bad[@]}" -eq 0 ]]; then
+      ok "FTP 认证参数化查询阻止 UNION 身份伪造且正常登录/配额协议不变"
+    else
+      bad "FTP 认证 SQL 注入或正常认证回归：${_pureftp_bad[*]}"
+      printf '       union_response=%q\n' "$_pureftp_attack"
+    fi
+  fi
+  rm -rf -- "$_pureftp_tmp"
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 PHP 或临时目录，跳过 FTP 认证注入校验\n'
+fi
+
 # ── bin/ 下不得残留 CentOS 7 无法加载的二进制 ──
 # webalizer / webazolver / wcmgr 是随旧发行版带进来的预编译程序，均依赖
 # libdb-4.7.so，而 CentOS 7 只有 libdb-5.3，面板与引擎也不调用它们

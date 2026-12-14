@@ -334,6 +334,71 @@ integration_check() {
     printf '%s\n' "$ftp_out" | sed 's/^/    /' || true
   fi
 
+  info "pure-authd 参数化认证"
+  # 在真实镜像的 PHP 7.4 下经生产入口 /vhs/kangle/bin/pureftp_auth 运行，
+  # 不只验证本机 PHP。独立临时库覆盖正常口令、错误口令与 UNION 身份伪造；
+  # NEXPANEL_VHS_DB 只把测试指向临时库，不读取或改写真实站点账号。
+  local ftp_auth_out
+  if ftp_auth_out="$(docker exec -i nextpanel /usr/bin/php74 <<'PHPEOF' 2>&1
+<?php
+$db_path = '/tmp/np-ftp-auth-smoke-' . getmypid() . '.db';
+function run_ftp_auth($account, $password, $db_path)
+{
+    $env = array_merge(getenv(), array(
+        'AUTHD_ACCOUNT' => $account,
+        'AUTHD_PASSWORD' => $password,
+        'NEXPANEL_VHS_DB' => $db_path,
+    ));
+    $pipes = array();
+    $process = proc_open('/vhs/kangle/bin/pureftp_auth', array(
+        0 => array('pipe', 'r'), 1 => array('pipe', 'w'), 2 => array('pipe', 'w'),
+    ), $pipes, null, $env);
+    if (!is_resource($process)) return false;
+    fclose($pipes[0]);
+    $out = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $code = proc_close($process);
+    return $code === 0 ? $out : false;
+}
+try {
+    $pdo = new PDO('sqlite:' . $db_path, null, null, array(PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION));
+    $pdo->exec('CREATE TABLE vhost (name TEXT, passwd TEXT, doc_root TEXT, uid INTEGER, gid INTEGER, status INTEGER, ftp_connect INTEGER, ftp_usl INTEGER, ftp_dsl INTEGER, ftp_subdir TEXT, ftp INTEGER)');
+    $insert = $pdo->prepare('INSERT INTO vhost VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+    $insert->execute(array('victim', md5('correct'), '/srv/victim', 1001, 1001, 0, 5, 1024, 2048, 'wwwroot', 1));
+    $insert->execute(array('disabled', md5('test'), '/srv/disabled', 1002, 1002, 0, 2, 0, 0, '', 0));
+    $expected = "auth_ok:1\ndir:/srv/victim/wwwroot/./\nuid:1001\ngid:1001\nper_user_max:5\nthrottling_bandwidth_ul:1048576\nthrottling_bandwidth_dl:2097152\nend\n";
+    $deny = "auth_ok:0\nend\n";
+    $normal = run_ftp_auth('victim', 'correct', $db_path);
+    $wrong = run_ftp_auth('victim', 'wrong', $db_path);
+    $disabled = run_ftp_auth('disabled', 'test', $db_path);
+    $attack = run_ftp_auth("' UNION SELECT 'forged','098f6bcd4621d373cade4e832627b4f6','/tmp',1234,1235,0,9,111,222,'chosen' -- ", 'test', $db_path);
+    $bad = array();
+    if ($normal !== $expected) $bad[] = 'normal';
+    if ($wrong !== $deny) $bad[] = 'wrong_password';
+    if ($disabled !== $deny) $bad[] = 'ftp_disabled';
+    if ($attack !== $deny) $bad[] = 'union_injection';
+    if ($bad) {
+        echo 'BAD:' . implode(',', $bad) . "\n";
+        echo json_encode(array('normal' => $normal, 'wrong' => $wrong, 'disabled' => $disabled, 'attack' => $attack), JSON_UNESCAPED_SLASHES) . "\n";
+        exit(1);
+    }
+    echo 'ftp_auth all_ok';
+} catch (Throwable $e) {
+    echo 'EXCEPTION:' . $e->getMessage();
+    exit(1);
+} finally {
+    if (isset($pdo)) $pdo = null;
+    @unlink($db_path);
+}
+PHPEOF
+  )" && [[ "$ftp_auth_out" == "ftp_auth all_ok" ]]; then
+    ok "生产 PHP 7.4 pure-authd 参数化认证与 UNION 拦截"
+  else
+    bad "生产 PHP 7.4 pure-authd 认证或 UNION 拦截失败"
+    printf '%s\n' "$ftp_auth_out" | sed 's/^/    /' || true
+  fi
+
   info "内置二进制依赖完整"
   # 仓里随旧发行版带进来的 webalizer / wcmgr 依赖 libdb-4.7，而 CentOS 7 只有
   # libdb-5.3，直到运行时才炸；这里对镜像内所有 ELF 逐个 ldd，任何 "not found"
