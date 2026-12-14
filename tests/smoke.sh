@@ -124,6 +124,24 @@ integration_check() {
   if curl -sS -m 5 -o /dev/null http://127.0.0.1:3311/; then ok "3311 引擎核心管理端口"; else bad "3311"; fi
   if curl -sS -m 5 -o /dev/null http://127.0.0.1:3312/; then ok "3312 NextPanel 后台"; else bad "3312"; fi
 
+  # 3311 是引擎 root 级管理口（明文 HTTP，可改全局配置 / 执行内核命令）。
+  # `docker port` 返回运行时真正生效的发布规则，能证明它不是只写在编排文本里：
+  # 只要出现 0.0.0.0 / [::] 等非回环绑定，同一网络内任何人都能直接爆破与嗅探。
+  local port_3311="" port_line="" port_leak=0
+  port_3311="$(docker port nextpanel 3311 2>/dev/null || true)"
+  if [[ -z "$port_3311" ]]; then
+    bad "3311 未发布端口（无法确认暴露面）"
+  else
+    while IFS= read -r port_line; do
+      [[ -z "$port_line" ]] && continue
+      case "$port_line" in
+        127.0.0.1:*) ;;
+        *) port_leak=1; bad "3311 发布到非回环地址: $port_line" ;;
+      esac
+    done <<< "$port_3311"
+    [[ "$port_leak" -eq 0 ]] && ok "3311 仅绑定宿主机回环（$port_3311）"
+  fi
+
   # 文档根内确有这些文件，必须靠请求链拒绝，不能用 404 掩盖部署缺失。
   local sensitive_path sensitive_code public_code
   for sensitive_path in admin/control/upgrade.sql admin/control/kangle.sql access.xml; do

@@ -40,6 +40,9 @@
   `changeAdminInfo()` → `WhmCall` 记录最终表单，并断言编排绑定、防火墙分支
   与探测位置：旧代码 RED（`admin_ips_wildcard:*`、`3311:3311`、无条件放行
   3311），修复后 GREEN（`PASS=1320 FAIL=0`），口令与用户名参数保持不变。
+  真实容器冒烟同时加入运行时断言：容器存活期间读取 `docker port nextpanel 3311`，
+  任何一条映射不是 `127.0.0.1:*` 即判失败，证明发布规则真的只落在宿主回环，
+  而不是仅写在编排文本里。
 - 普通租户不能再改写整台节点共享的 HSTS 策略。站点端 `setHsts()` 与
   `setDomainHsts()` 原均经 `HstsAPI::toggle()` 使用 `Access(null, 'response')`，
   请求不带 `vh`，因此“全站开关”实际增删的是 root 所有、全节点生效的
