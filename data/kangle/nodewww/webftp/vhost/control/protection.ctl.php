@@ -101,6 +101,13 @@ class ProtectionControl extends Control
 		$models['acl_reg_path'] = array('path' => $path);
 
 		$referer = ep_request_str('referer');
+		$redirect = ep_request_str('redirect');
+		/* dst 会进入 mark_redirect 的单引号 XML 属性，kangle 不转义引号与
+		 * 尖括号，必须在调用 Access 前拒绝属性闭合。referer 走 CDATA，
+		 * 由 Access 已有的 ]]> 终止符检查兜底，不在这里误伤合法正则。 */
+		if (preg_match('/[\'"<>&\x00-\x1F\x7F]/', $redirect)) {
+			exit('规则包含非法字符');
+		}
 
 		if ($referer === '') {
 			$models['acl_referer'] = array('referer' => 'EqHost', 'revers' => 1);
@@ -108,8 +115,6 @@ class ProtectionControl extends Control
 		else {
 			$models['acl_header'] = array('header' => 'Referer', 'val' => $referer, 'regex' => 1, 'revers' => 1);
 		}
-
-		$redirect = ep_request_str('redirect');
 
 		if ($redirect !== '') {
 			$models['mark_redirect'] = array('dst' => $redirect, 'internal' => 0, 'code' => 302);

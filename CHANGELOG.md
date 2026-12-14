@@ -26,6 +26,26 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 防盗链规则的跳转地址不能再闭合 XML 属性、向 Kangle 注入代理链。普通租户在
+  `ProtectionControl::addPath()` 提交的 `redirect` 原先只经 `ep_request_str()`，
+  随后通过 `Access::addChain()` 原样进入 `mark_redirect dst`；随仓真实 kangle
+  3.5.21.16 会把该值写成不转义的单引号属性，提交
+  `https://safe.example/'></mark_redirect></chain><chain action='proxy'>...` 后，
+  配置中实际产生独立的 `action='proxy' name='ep-injected'` 与指向
+  `127.0.0.1:39090` 的 `mark_multi_server`（真实旧版解析结果：
+  `OLD_PROXY_CHAINS=1`、`OLD_MULTI_SERVER=1`），可借节点回源访问回环或内网
+  HTTP 服务。现入口拒绝 `redirect` 中的 XML 属性/标记字符与控制字符，危险规则
+  不再发起 WHM 写链。真实内核同时确认 `referer` 写入的是 CDATA 而非属性，
+  继续由 `Access` 已有的 `]]>` 终止符检查保护，不误伤含单引号的合法正则；
+  `path` 仍沿用现有路径白名单，默认防盗链与普通跳转行为不变。行为探针执行真实
+  `addPath()`、`Access` 与 `WhmCall`，旧代码 RED：
+  `redirect_attribute_injection_forwarded`（`PASS=1329 FAIL=1`）；修复后危险
+  跳转零调用，CDATA 攻击仍被拦截，合法正则、跳转和中文/空格路径正常
+  （GREEN：`protection_xml all_ok`，`PASS=1330 FAIL=0`）。修复版真实实例中，
+  恶意提交前后配置 SHA-256 均为
+  `26ba82a2319c36b6db6c91c21123898c2a4caefec61907d9b6271bb815e173dc`，
+  注入链为零，合法跳转及带单引号的 referer 均成功写盘
+  （`real_kangle_protection all_ok`）。
 - 文件权限的路径、HTTP 认证与允许 IP 规则不能再闭合 XML 属性、向 Kangle
   注入代理链。调用链 `webftp.ctl.php::fileaccess()` → `FileAccess::add()` /
   `sync_access()` → `Access::editChain()` 中，`file`、`auth_user` 与 `ip` 原先只经

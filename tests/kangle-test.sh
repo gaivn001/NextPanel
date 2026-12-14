@@ -1717,6 +1717,116 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 Access CDATA 注入校验\n'
 fi
 
+# ── 防盗链跳转地址不得经 XML 属性注入代理链 ──────────────────────────
+# 真实 kangle 把 mark_redirect dst 写成不转义的单引号属性；acl_header val 则是
+# CDATA，由 Access 已有的 ]]> 防护覆盖。探针执行真实 addPath()、Access 与 WhmCall，
+# 只替换最终网络端点：危险 dst 必须零 WHM 调用，合法正则/跳转与中文路径保留。
+_protection_xml_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_protection_xml_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_protection_xml_tmp/probe.php" <<'PHPEOF'
+<?php
+function ep_probe_extract($src, $needle)
+{
+    $start = strpos($src, $needle);
+    if ($start === false) return '';
+    $open = strpos($src, '{', $start);
+    $depth = 0;
+    $len = strlen($src);
+    for ($i = $open; $i < $len; ++$i) {
+        if ($src[$i] === '{') ++$depth;
+        elseif ($src[$i] === '}' && --$depth === 0) return substr($src, $start, $i - $start + 1);
+    }
+    return '';
+}
+class EpProbeExit extends Exception {}
+function ep_probe_exit($msg = '') { throw new EpProbeExit(strval($msg)); }
+function ep_request_str($key, $default = '')
+{
+    return isset($_REQUEST[$key]) && is_scalar($_REQUEST[$key]) ? trim(strval($_REQUEST[$key])) : $default;
+}
+function filterParam($value, $type = 'param') { return trim(strval($value)); }
+function getRole($role) { return 'tenant-a'; }
+class EpWhm200 { public function getCode() { return 200; } }
+class EpRecordingWhm
+{
+    public $calls = array();
+    public function call($call)
+    {
+        $this->calls[] = $call->getCallName() . ' ' . $call->buildPostData();
+        return new EpWhm200();
+    }
+}
+function apicall($name, $method, $args)
+{
+    if ($name === 'nodes' && $method === 'makeWhm') return $GLOBALS['whm'];
+    return true;
+}
+require $argv[2];
+require $argv[3];
+$addPath = ep_probe_extract(file_get_contents($argv[1]), 'public function addPath(');
+if ($addPath === '') {
+    fwrite(STDERR, "protection_xml probe_error:method_missing\n");
+    exit(2);
+}
+$addPath = str_replace('exit(', 'ep_probe_exit(', $addPath);
+define('DENY_PATH_TABLE', '!deny_referer');
+eval('class EpProtectionProbe { private $access; public function __construct($access) { $this->access = $access; } public function require_post() {} private function show_msg($msg) { ep_probe_exit($msg); } ' . $addPath . ' }');
+function run_protection($path, $referer, $redirect)
+{
+    $GLOBALS['whm'] = new EpRecordingWhm();
+    $_REQUEST = array('path' => $path, 'referer' => $referer, 'redirect' => $redirect);
+    $message = '';
+    try {
+        $probe = new EpProtectionProbe(new Access('tenant-a'));
+        $probe->addPath();
+    } catch (EpProbeExit $e) {
+        $message = $e->getMessage();
+    }
+    return array($message, $GLOBALS['whm']->calls);
+}
+$bad = array();
+// acl_header val 在真实 Kangle 中是 CDATA，已有 Access 终止符防护必须继续生效。
+$cdata_payload = "/pwn]]></acl_header></chain><chain action='proxy'><mark_multi_server nodes='127.0.0.1:39090:0:1'></mark_multi_server></chain><chain action='deny'><acl_header><![CDATA[/safe";
+$attack = run_protection('/download/', $cdata_payload, '');
+if ($attack[0] !== '增加规则失败' || count($attack[1]) !== 0) $bad[] = 'referer_cdata_guard_bypassed';
+$redirect_payload = "https://safe.example/'></mark_redirect></chain><chain action='proxy'><mark_multi_server proto='http' nodes='127.0.0.1:39090:0:1'></mark_multi_server></chain><chain action='deny'><mark_redirect dst='";
+$attack = run_protection('/download/', '', $redirect_payload);
+if ($attack[0] !== '规则包含非法字符' || count($attack[1]) !== 0) $bad[] = 'redirect_attribute_injection_forwarded';
+// 单引号属于合法的 CDATA 正则内容，不能因 dst 的属性注入而误伤 referer。
+$normal_referer = "^https?://(www\\\\.)?example\\\\.com/(alice|bob)'s/.*$";
+$normal_redirect = 'https://example.com/landing';
+$normal = run_protection('/下载 文件/', $normal_referer, $normal_redirect);
+if ($normal[0] !== '成功' || count($normal[1]) !== 1 || strpos($normal[1][0], 'add_chain ') !== 0) {
+    $bad[] = 'normal_rule_rejected';
+} else {
+    parse_str(substr($normal[1][0], 10), $params);
+    if (!isset($params['vh'], $params['val'], $params['dst'])
+        || $params['vh'] !== 'tenant-a' || $params['val'] !== $normal_referer
+        || $params['dst'] !== $normal_redirect) {
+        $bad[] = 'normal_rule_changed';
+    }
+}
+$default = run_protection('/public/', '', '');
+if ($default[0] !== '成功' || count($default[1]) !== 1) $bad[] = 'default_rule_rejected';
+printf("protection_xml %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _protection_xml_out="$(php "$_protection_xml_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/vhost/control/protection.ctl.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/lib/whm.lib.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/lib/access.lib.php" 2>&1)"
+  _protection_xml_rc=$?
+  rm -rf -- "$_protection_xml_tmp"
+  if [ "$_protection_xml_rc" -eq 0 ]; then
+    ok "防盗链拒绝 redirect XML 属性/代理链注入并保留合法正则、跳转与中文路径"
+  else
+    bad "防盗链 redirect 可注入 Kangle XML 属性与代理链，或合法规则被误伤"
+    printf '       protection_xml_probe_rc=%s %s\n' "$_protection_xml_rc" "$_protection_xml_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过防盗链 XML 属性注入校验\n'
+fi
+
 # ── 文件权限动作与路径不得闭合 XML 属性、注入 Kangle 代理链 ─────────────
 # 真实 kangle 3.5.21 实测：chain name / mark_auth require / acl_file v 以单引号
 # 属性写盘，却不转义单引号与尖括号。fileaccess 的 file/auth_user/ip 原样进入这些
