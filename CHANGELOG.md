@@ -26,6 +26,22 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 被管理员「暂停」的站点不再能继续使用面板。管理端暂停只把 `vhost.status`
+  置 1 并重载引擎，站点面板的登录校验（`VhostAPI::checkPassword()`）与每次
+  请求的角色校验（`needRole('vhost')`）都完全不看该状态：被暂停的租户仍可
+  重新登录，继续改面板/FTP 密码、绑定域名、上传或删除站点文件，并经
+  `vhost/?c=index&a=dbadmin` 的 phpMyAdmin 单点登录用 root 授权导出数据库，
+  「暂停」这一滥用处置措施在管理面形同虚设。现登录入口对被暂停站点直接
+  拒绝，`needRole('vhost')` 在每次站点请求时直接查库（不能用 `ep_vhost_user()`
+  的登录时会话副本，否则站点在登录后被暂停仍会放行），站点被暂停或删除即
+  `unregisterRole('vhost')` 并跳回登录页；管理员会话（含模拟登录）不受限，
+  便于运维处理被暂停站点。超流量、数据库超限（status=2/3）保留面板内自助
+  恢复入口，不在此拦截。`kangle-test` 执行真实 `checkPassword()` 与
+  `needRole()`，覆盖正常登录/会话、暂停登录、暂停后既有会话、已删除站点
+  会话、status=3 自助恢复与管理员模拟登录六种场景：修复前暂停站点可登录、
+  既有会话与已删除站点会话均存活（RED：
+  `vhost_suspend BAD:suspended_login_allowed,suspended_session_alive,deleted_session_alive`），
+  修复后全部按预期（GREEN：`vhost_suspend all_ok`）。
 - 普通站点用户不能再借站点端 SSO 签名预言机提权为管理员。`vhost` 的
   `SessionControl::sso()` 会为调用方提交的 `r` 签发交接签名，旧实现是
   `md5(name . r . skey)`；而 admin/vhost 登录校验的是

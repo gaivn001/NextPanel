@@ -740,6 +740,14 @@ class VhostAPI extends API
 			return false;
 		}
 
+		/* 被管理员暂停的站点不允许再登录面板。此前登录只看口令不看状态，
+		 * 被暂停的租户仍可重新登录、改密、绑域名并经 phpMyAdmin 导出数据库，
+		 * 暂停只停了引擎侧的网站，管理面照常可用。
+		 * 超流量/数据库超限（status=2/3）保留面板内自助恢复入口，不在此拦截。 */
+		if (isset($user['status']) && intval($user['status']) === 1) {
+			return false;
+		}
+
 		return $user;
 	}
 

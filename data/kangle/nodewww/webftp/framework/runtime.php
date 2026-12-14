@@ -1393,8 +1393,51 @@ function isAjaxRequest()
 	return false;
 }
 
+/**
+ * 站点会话是否仍然可用（站点存在且未被管理员暂停）。
+ *
+ * 管理端「暂停」此前只写 vhost.status 并重载引擎；站点面板既不校验登录状态，
+ * 也不校验既有会话，被暂停的租户刷新页面仍可改密、绑域名、上传文件，并通过
+ * phpMyAdmin 单点登录导出数据库，暂停这一处置措施形同虚设。
+ *
+ * 只把「暂停」(status=1) 视为必须立即断开的处置；2/3 是超流量、数据库超限等
+ * 自动配额状态，站点面板自带自助恢复入口（如 refreshDbUsed），在此拦截会让
+ * 用户无法自助恢复。
+ *
+ * 这里必须直接查库：ep_vhost_user() 会优先返回登录时缓存的会话副本，站点在
+ * 登录后被暂停时该副本仍是旧状态，用它会漏掉暂停。
+ *
+ * @param mixed $name 站点名
+ * @return bool
+ */
+function ep_vhost_session_alive($name)
+{
+	if (!is_scalar($name) || strval($name) === '') {
+		return false;
+	}
+
+	if (!function_exists('daocall')) {
+		return true;
+	}
+
+	$row = daocall('vhost', 'getVhost', array(strval($name)));
+
+	if (!is_array($row) || !$row) {
+		return false;
+	}
+
+	return !isset($row['status']) || intval($row['status']) !== 1;
+}
+
 function needRole($role)
 {
+	/* 站点被暂停或删除后，既有会话必须立即失效；管理员会话（含模拟登录）
+	   不受此限，以便运维处理被暂停的站点。 */
+	if (strtolower(strval($role)) === 'vhost' && isrole('vhost') && !getrole('admin')
+		&& !ep_vhost_session_alive(getrole('vhost'))) {
+		unregisterRole('vhost');
+	}
+
 	if (!isrole($role)) {
 		/* 登录页豁免：按解析后的 c/a 判定，而不是整串 QUERY_STRING 全等。
 		   原实现要求 QUERY_STRING 一字不差等于 'c=session&a=loginForm'，

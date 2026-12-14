@@ -1849,6 +1849,107 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过站点改密再认证校验\n'
 fi
 
+# ── 站点被暂停后必须失去面板访问（登录 + 既有会话） ──────────────────
+# 管理端「暂停」只写 vhost.status 并重载引擎；站点面板既不校验登录状态、也不
+# 校验既有会话。被暂停的租户仍可重新登录、改密、绑域名、上传文件，并经
+# phpMyAdmin 单点登录导出数据库——暂停这一处置措施形同虚设。
+_susp_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_susp_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_susp_tmp/probe.php" <<'PHPEOF'
+<?php
+$apiSrc = file_get_contents($argv[1]);
+$rtSrc  = file_get_contents($argv[2]);
+function ep_probe_extract($src, $needle)
+{
+    $start = strpos($src, $needle);
+    if ($start === false) return '';
+    $open = strpos($src, '{', $start);
+    $depth = 0;
+    $len = strlen($src);
+    for ($i = $open; $i < $len; ++$i) {
+        if ($src[$i] === '{') ++$depth;
+        elseif ($src[$i] === '}' && --$depth === 0) return substr($src, $start, $i - $start + 1);
+    }
+    return '';
+}
+class EpProbeExit extends Exception {}
+function ep_probe_exit($msg = '') { throw new EpProbeExit(strval($msg)); }
+function isAjaxRequest() { return false; }
+
+/* ── ① 登录入口：暂停站点不得通过口令校验 ── */
+$cp = ep_probe_extract($apiSrc, 'public function checkPassword(');
+if ($cp === '') { printf("vhost_suspend BAD:checkPassword_missing\n"); exit(1); }
+function daocall($name, $method, $args)
+{
+    if ($name === 'vhost' && $method === 'getVhost') {
+        if (!empty($GLOBALS['db_missing'])) return false;
+        return array('name' => 'demo', 'status' => intval($GLOBALS['db_status']),
+                     'passwd' => md5('secret'));
+    }
+    return false;
+}
+eval('class EpCpProbe { ' . $cp . ' }');
+function cp_login($status, $missing = false)
+{
+    $GLOBALS['db_status'] = $status;
+    $GLOBALS['db_missing'] = $missing;
+    $p = new EpCpProbe();
+    return $p->checkPassword('demo', 'secret');
+}
+$bad = array();
+if (!is_array(cp_login(0))) $bad[] = 'normal_login_rejected';
+if (is_array(cp_login(1))) $bad[] = 'suspended_login_allowed';
+if (!is_array(cp_login(3))) $bad[] = 'db_quota_login_broken';
+
+/* ── ② 既有会话：暂停/删除后 needRole 必须撤销角色 ── */
+$parts = array();
+foreach (array('function getRoles(', 'function getRole(', 'function unregisterRole(',
+               'function registerRole(', 'function isRole(',
+               'function ep_vhost_session_alive(', 'function needRole(') as $sig) {
+    $body = ep_probe_extract($rtSrc, $sig);
+    if ($body === '' && $sig === 'function ep_vhost_session_alive(') {
+        continue; // 旧实现无该守卫，needRole 也不会调用它，RED 由行为断言暴露
+    }
+    if ($body === '') { printf("vhost_suspend BAD:%s_missing\n", trim($sig)); exit(1); }
+    $parts[] = $body;
+}
+$code = implode("\n", $parts);
+$code = preg_replace('/\bexit\s*\(/', 'ep_probe_exit(', $code);
+eval($code);
+function session_case($status, $missing, $isAdmin)
+{
+    $_SESSION = array();
+    $_SESSION['janbao_role'] = array('vhost' => 'demo');
+    $_SESSION['janbao_role_ip'] = array('vhost' => '127.0.0.1');
+    if ($isAdmin) $_SESSION['janbao_role']['admin'] = 'admin';
+    $_REQUEST = array('c' => 'index', 'a' => 'main');
+    $GLOBALS['db_status'] = $status;
+    $GLOBALS['db_missing'] = $missing;
+    try { needRole('vhost'); } catch (EpProbeExit $e) { return false; }
+    return true;
+}
+if (!session_case(0, false, false)) $bad[] = 'normal_session_blocked';
+if (session_case(1, false, false)) $bad[] = 'suspended_session_alive';
+if (session_case(0, true, false)) $bad[] = 'deleted_session_alive';
+if (!session_case(1, false, true)) $bad[] = 'admin_impersonation_blocked';
+printf("vhost_suspend %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _susp_out="$(php "$_susp_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/api/vhost.api.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/runtime.php" 2>&1)"
+  _susp_rc=$?
+  rm -rf -- "$_susp_tmp"
+  if [ "$_susp_rc" -eq 0 ]; then
+    ok "暂停站点无法登录面板且既有会话被撤销"
+  else
+    bad "被暂停的站点仍可登录并继续操作面板"
+    printf '       vhost_suspend_probe_rc=%s %s\n' "$_susp_rc" "$_susp_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过暂停站点访问控制校验\n'
+fi
+
 # ── 站点可控 .user.ini 不能覆盖面板注入的前置隔离脚本 ──────────────
 # 站点用户可上传 .user.ini（PHP_INI_PERDIR）。若面板只靠 auto_prepend_file
 # 注入隔离脚本，用户写一行 `auto_prepend_file=` 即可让隔离完全不执行，
