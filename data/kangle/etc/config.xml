@@ -88,9 +88,9 @@
 			<chain  action='deny' >
                 <acl_reg_path  nc='1' path='/.*[.]key$'></acl_reg_path>
             </chain>
-			<chain  action='continue' >
-                <mark_replace_ip   header='X-Real-Ip' > </mark_replace_ip>
-            </chain>
+				<!-- REMOTE_ADDR 必须保持真实连接来源：全局信任 X-Real-Ip 会让访客伪造 IP，
+				     绕过登录节流、IP 封禁并污染审计日志。需要 CDN/反代还原时，
+				     由站点在自身 vhost 范围内显式开启，不再对面板与全部站点默认信任该头。 -->
 			<!--geo-region-blocking start: 地区标签伪头 _geo（文本库，格式见 etc/geo-ipdata.txt；换全量库后 kangle -r 生效）-->
 			<chain  action='continue' >
 				<mark_geo  file='/vhs/kangle/etc/geo-ipdata.txt'  flush_time='86400' name='_geo' > </mark_geo>

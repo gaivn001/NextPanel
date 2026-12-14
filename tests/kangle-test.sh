@@ -2785,6 +2785,64 @@ has data/kangle/nodewww/webftp/admin/control/session.ctl.php "ep_login_guard_che
   && ok "管理端接入 IP 节流" || bad "管理端未接入 IP 节流"
 has data/kangle/nodewww/webftp/vhost/control/session.ctl.php "ep_login_guard_check('vhost')" \
   && ok "用户端接入 IP 节流" || bad "用户端未接入 IP 节流"
+
+# 全局 mark_replace_ip 会把访客提交的 X-Real-Ip 原样变成 REMOTE_ADDR，
+# 而登录节流正按 REMOTE_ADDR 分桶：每次换一个伪造 IP 就得到全新的 15 次额度。
+# 这里执行真实 login_guard 计数；仅当配置里仍有全局 replace_ip 时模拟内核的
+# 头覆盖行为。修复后伪造头不得影响 REMOTE_ADDR，锁定必须继续生效。
+_remote_guard_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_remote_guard_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_remote_guard_tmp/probe.php" <<'PHPEOF'
+<?php
+$GLOBALS['safe_dir'] = $argv[1] . '/';
+require $argv[2];
+$xml = @simplexml_load_string(file_get_contents($argv[3]));
+$bad = array();
+if ($xml === false) {
+    $bad[] = 'config_unparsable';
+    $trust = false;
+} else {
+    $nodes = $xml->xpath("//request/table[@name='BEGIN']/chain/mark_replace_ip");
+    $trust = is_array($nodes) && count($nodes) > 0;
+}
+$scope = 'remote_addr_spoof_probe';
+$_SERVER['REMOTE_ADDR'] = '203.0.113.9';
+for ($i = 0; $i < 15; ++$i) ep_login_guard_fail($scope);
+if (ep_login_guard_check($scope) <= 0) $bad[] = 'guard_not_blocking';
+if ($trust) $_SERVER['REMOTE_ADDR'] = '198.51.100.77';
+if (ep_login_guard_check($scope) === 0) $bad[] = 'x_real_ip_bypass';
+ep_login_guard_clear($scope);
+$_SERVER['REMOTE_ADDR'] = '203.0.113.9';
+ep_login_guard_clear($scope);
+foreach ((array) glob($argv[1] . '/login_guard/*') as $f) @unlink($f);
+@rmdir($argv[1] . '/login_guard');
+printf("remote_addr_guard %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _remote_guard_out="$(php "$_remote_guard_tmp/probe.php" \
+    "$_remote_guard_tmp" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/login_guard.php" \
+    "$ROOT/data/kangle/etc/config.xml" 2>&1)"
+  _remote_guard_rc=$?
+  rm -rf -- "$_remote_guard_tmp"
+  if [ "$_remote_guard_rc" -eq 0 ]; then
+    ok "默认配置不信任 X-Real-Ip，登录锁定不能被换 IP 绕过"
+  else
+    bad "全局 X-Real-Ip 还原可绕过登录失败锁定"
+    printf '       remote_addr_guard_rc=%s %s\n' "$_remote_guard_rc" "$_remote_guard_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 X-Real-Ip 登录节流探针\n'
+fi
+# 合法反代能力仍由站点在自己的 vhost BEGIN 域内显式开启，不走全局信任。
+if grep -Fq 'new Access($vh' "$ROOT/data/kangle/nodewww/webftp/framework/api/realip.api.php" \
+   && grep -Fq "'request'" "$ROOT/data/kangle/nodewww/webftp/framework/api/realip.api.php" \
+   && grep -Fq 'mark_replace_ip' "$ROOT/data/kangle/nodewww/webftp/framework/api/realip.api.php"; then
+  ok "站点级真实 IP 还原仍限定在自身 vhost"
+else
+  bad "移除全局信任时误删站点级真实 IP 功能"
+fi
+
 for pat in "ep_login_guard_check('vhost')" "ep_login_guard_fail('vhost')" "ep_login_guard_clear('vhost')" 'login_guard.php'; do
   has data/kangle/nodewww/webftp/api/control/da.ctl.php "$pat" \
     && ok "DA API 登录含: $pat" || bad "DA API 登录缺: $pat"
