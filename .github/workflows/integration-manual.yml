@@ -1,0 +1,42 @@
+name: Integration
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/integration-manual.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  smoke-up:
+    name: 真实起容器冒烟
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 运行 tests/smoke.sh --up
+        env:
+          SMOKE_PHP_FPM: '1'
+          SMOKE_SOCKET_PROXY: '1'
+        run: ./tests/smoke.sh --up
+
+      - name: 核验临时容器、网络与 PHP 镜像已清理
+        if: always()
+        shell: bash
+        run: |
+          left_containers="$(docker ps -a --format '{{.Names}}' | grep -E '^(nextpanel|mysql8|np-proxy-smoke-[0-9]+)$' || true)"
+          left_networks="$(docker network ls --format '{{.Name}}' | grep -x 'nextpanel_net' || true)"
+          left_images="$(docker image ls --format '{{.Repository}}:{{.Tag}}' | grep -E '^nextpanel-php84-smoke:' || true)"
+          if [[ -n "$left_containers" || -n "$left_networks" || -n "$left_images" ]]; then
+            printf '残留容器：\n%s\n残留网络：\n%s\n残留镜像：\n%s\n' \
+              "$left_containers" "$left_networks" "$left_images" >&2
+            exit 1
+          fi
+          echo 'PASS: nextpanel/mysql8/np-proxy-smoke 容器、nextpanel_net 网络与 PHP 冒烟镜像均已移除'
+
+      - name: 失败时导出容器日志
+        if: failure()
+        run: docker compose -f docker-compose.yml logs --no-color --tail=300 || true
