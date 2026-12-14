@@ -188,13 +188,15 @@ integration_check() {
   # mark_replace_ip 会把伪造值交给 PHP，登录节流因此可以每次换 IP 重获额度。
   # 用真实 PHP 响应验证引擎行为；Docker 端口映射下正常来源可能是网关地址，
   # 所以断言「带头与不带完全一致」，不写死 127.0.0.1。
-  local ip_probe="$key_probe_dir/ep_probe_remoteaddr.php"
+  local ip_probe="$key_probe_dir/vhost/ep_probe_remoteaddr.php"
   local ip_direct="" ip_spoofed=""
   printf '%s\n' '<?php header("Content-Type: text/plain"); header("Cache-Control: no-store"); echo isset($_SERVER["REMOTE_ADDR"]) ? $_SERVER["REMOTE_ADDR"] : "";' > "$ip_probe" 2>/dev/null || true
-  ip_direct="$(curl -sS -m 5 'http://127.0.0.1:3312/ep_probe_remoteaddr.php' 2>/dev/null || true)"
-  ip_spoofed="$(curl -sS -m 5 -H 'X-Real-Ip: 198.51.100.77' 'http://127.0.0.1:3312/ep_probe_remoteaddr.php' 2>/dev/null || true)"
+  ip_direct="$(curl -sS -m 5 'http://127.0.0.1:3312/vhost/ep_probe_remoteaddr.php' 2>/dev/null || true)"
+  ip_spoofed="$(curl -sS -m 5 -H 'X-Real-Ip: 198.51.100.77' 'http://127.0.0.1:3312/vhost/ep_probe_remoteaddr.php' 2>/dev/null || true)"
   rm -f "$ip_probe" 2>/dev/null || true
-  if [[ -n "$ip_direct" && "$ip_spoofed" == "$ip_direct" && "$ip_spoofed" != "198.51.100.77" ]]; then
+  # 先排除 "No input file specified." / PHP 错误页：两边相同的非 IP 文本
+  # 并不代表探针执行过，更不能证明伪造头被忽略。
+  if [[ "$ip_direct" =~ ^[0-9A-Fa-f:.]+$ && "$ip_spoofed" == "$ip_direct" && "$ip_spoofed" != "198.51.100.77" ]]; then
     ok "3312 忽略伪造 X-Real-Ip（REMOTE_ADDR=${ip_direct}）"
   else
     bad "3312 REMOTE_ADDR 可被 X-Real-Ip 伪造（直连=${ip_direct:-空}，伪造后=${ip_spoofed:-空}）"
