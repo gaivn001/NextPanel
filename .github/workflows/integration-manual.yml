@@ -1,0 +1,39 @@
+name: Integration (temporary verification)
+
+on:
+  push:
+    paths:
+      - '.github/workflows/integration-manual.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: 真实容器冒烟与管理口暴露面
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 运行 tests/smoke.sh --up
+        run: SMOKE_PHP_FPM=1 SMOKE_SOCKET_PROXY=1 bash tests/smoke.sh --up
+
+      - name: 校验 3311 仅绑定回环
+        run: |
+          echo "== 3311 监听"
+          ss -ltn | grep -E ':3311[[:space:]]' || { echo "3311 未监听"; exit 1; }
+          if ss -ltn | grep -E '(0\.0\.0\.0|\*|\[::\]):3311[[:space:]]'; then
+            echo "3311 暴露到所有地址"
+            exit 1
+          fi
+          echo "3311_LOOPBACK_ONLY=OK"
+
+      - name: 失败时导出容器日志
+        if: failure()
+        run: docker compose -f docker-compose.yml logs --tail=200 || true
+
+      - name: 清理真实容器
+        if: always()
+        run: bash tests/smoke.sh --down || true
