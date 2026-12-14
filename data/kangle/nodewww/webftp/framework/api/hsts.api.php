@@ -2,13 +2,11 @@
 /**
  * hsts.api.php —— HSTS（HTTP Strict Transport Security）开关核心
  *
- * 机制（本会话在远端容器 WHM 实测锁定，证据见 .temp/integration/hsts-toggle.md）：
- *   - 写链目标 = 全局 response access 链 BEGIN 表：new Access(null,'response')
- *     （与 admin/control/response.ctl.php:31 同款作用域；实测 add_chain 200
- *     后链节点即时落 /vhs/kangle/etc/config.xml，del_chain 即时消失——
- *     单元验收 grep ep_hsts config.xml 计数 1→0 依赖的正是这一行为）。
- *     注意：vh 作用域链（Access($vh,'response')）持久化在 vhs.db 的
- *     vhost.access 列，config.xml 不出现——验收口径按全局链，勿改成带 vh。
+ * 机制（远端容器 WHM 实测）：
+ *   - 写链目标 = 当前调用身份对应的 response access 链 BEGIN 表。普通租户
+ *     使用 Access($vh,'response')，链只持久化到该站点的 vhost.access；
+ *     管理员使用 Access(null,'response')，保留节点级 config.xml 全局能力。
+ *     旧实现对所有身份都传 null，导致普通租户也能增删节点共享 HSTS 策略。
  *   - 模型名用内核实证名 mark_add_header（data/kangle/etc/config.xml:104/
  *     :121 现用同款；评审命名修正：不用上游表单名 mark_add_response_header）。
  *   - add_chain 必须携带 table_name=BEGIN：实测缺省时返回 status=200 但
@@ -30,9 +28,9 @@
  *     且 RFC 6797 §7.2 明确浏览器必须忽略非安全信道上的 STS 头，
  *     明文 HTTP 带上它无危害。
  *
- * 状态唯一事实源：config.xml response BEGIN 链里有无该名字节点（findChain）。
- * 不落 sqlite、不建表、不依赖 dao——面板侧没有第二份状态，kangle reload /
- * 外部改 config.xml / 证书替换后 UI 自动反映真实状态，不存在状态漂移。
+ * 状态唯一事实源：当前 Access 作用域的 response BEGIN 链里有无该名字节点
+ * （findChain）。面板侧不另存第二份状态，kangle reload / 外部改链 / 证书
+ * 替换后 UI 自动反映真实状态，不存在状态漂移。
  */
 
 class HstsAPI extends API
@@ -69,7 +67,7 @@ class HstsAPI extends API
 	}
 
 	/**
-	 * 开关是否启用（唯一事实源：全局 response BEGIN 中该名字节点是否存在）
+	 * 开关是否启用（唯一事实源：当前作用域 response BEGIN 中该名字节点是否存在）
 	 * @param string $domain ''=全站
 	 * @return bool
 	 */
@@ -325,13 +323,15 @@ class HstsAPI extends API
 	}
 
 	/**
-	 * 全局 response 链入口。vh=null 是关键：链落 config.xml（验收口径），
-	 * 带 vh 则落 vhs.db 的 vhost.access（实测两路径持久化位置不同）。
+	 * response 链必须按调用身份隔离：普通租户只写当前站点的 vhost.access，
+	 * 管理员（含模拟登录站点时）仍可写节点级 config.xml。统一 null 会让
+	 * 任一租户增删所有站点共享的 HSTS 策略。
 	 */
 	private function makeAccess()
 	{
 		load_lib('pub:access');
-		return new Access(null, self::ACCESS_CHAIN);
+		$vh = getRole('admin') ? null : getRole('vhost');
+		return new Access($vh, self::ACCESS_CHAIN);
 	}
 
 	/**

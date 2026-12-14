@@ -7961,6 +7961,104 @@ else
   bad "辅助服务器编辑缺少 skey 留空沿用或空密钥防护"
 fi
 
+# ── 普通租户 HSTS 不得写入节点全局 response 链 ─────────────────────
+# HSTS 全站开关的语义是当前虚拟主机的全部域名，不是整台服务器。探针执行真实
+# HstsAPI::toggle() → Access::addChain() → WhmCall，仅在最终网络端点记录表单；
+# 旧实现 Access(null) 不传 vh，普通租户因此能增删 config.xml 里的全局 HSTS 链。
+_hsts_scope_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_hsts_scope_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_hsts_scope_tmp/probe.php" <<'PHPEOF'
+<?php
+class API {}
+class EpWhmResult
+{
+    private $code;
+    public function __construct($code) { $this->code = $code; }
+    public function getCode() { return $this->code; }
+}
+class EpRecordingWhm
+{
+    public $calls = array();
+    public function call($call)
+    {
+        $this->calls[] = array('name' => $call->getCallName(), 'body' => $call->buildPostData());
+        return new EpWhmResult($call->getCallName() === 'list_chain' ? 500 : 200);
+    }
+}
+$GLOBALS['ep_roles'] = array('vhost' => '', 'admin' => '');
+$GLOBALS['ep_whm'] = null;
+function getRole($role) { return isset($GLOBALS['ep_roles'][$role]) ? $GLOBALS['ep_roles'][$role] : ''; }
+function load_lib($name) {}
+function notice_cdn_changed() { return true; }
+function apicall($name, $method, $args)
+{
+    if ($name === 'nodes' && $method === 'makeWhm') return $GLOBALS['ep_whm'];
+    return false;
+}
+require $argv[1];
+require $argv[2];
+require $argv[3];
+function ep_hsts_run($vhost, $admin, $domain = '')
+{
+    $GLOBALS['ep_roles'] = array('vhost' => $vhost, 'admin' => $admin);
+    $GLOBALS['ep_whm'] = new EpRecordingWhm();
+    $api = new HstsAPI();
+    $result = $api->toggle(true, array(
+        'max_age' => 63072000,
+        'include_subdomains' => 1,
+        'preload' => 1,
+    ), $domain);
+    return array($result, $GLOBALS['ep_whm']->calls);
+}
+function ep_hsts_call($calls, $name)
+{
+    foreach ($calls as $call) {
+        if ($call['name'] === $name) return $call['body'];
+    }
+    return '';
+}
+$bad = array();
+$tenant = ep_hsts_run('tenant-a', '');
+$tenant_body = ep_hsts_call($tenant[1], 'add_chain');
+parse_str($tenant_body, $tenant_params);
+if (empty($tenant[0]['success']) || !isset($tenant_params['vh']) || $tenant_params['vh'] !== 'tenant-a') {
+    $bad[] = 'tenant_global_scope';
+}
+$expected_header = 'max-age=63072000; includeSubDomains; preload';
+if (!isset($tenant_params['val']) || $tenant_params['val'] !== $expected_header) {
+    $bad[] = 'tenant_header_changed';
+}
+$domain = ep_hsts_run('tenant-a', '', 'www.tenant-a.example');
+$domain_body = ep_hsts_call($domain[1], 'add_chain');
+parse_str($domain_body, $domain_params);
+if (empty($domain[0]['success']) || !isset($domain_params['vh']) || $domain_params['vh'] !== 'tenant-a') {
+    $bad[] = 'tenant_domain_global_scope';
+}
+$admin = ep_hsts_run('tenant-a', 'admin');
+$admin_body = ep_hsts_call($admin[1], 'add_chain');
+parse_str($admin_body, $admin_params);
+if (empty($admin[0]['success']) || isset($admin_params['vh'])) {
+    $bad[] = 'admin_global_scope_lost';
+}
+printf("hsts_scope %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _hsts_scope_out="$(php "$_hsts_scope_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/lib/whm.lib.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/lib/access.lib.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/api/hsts.api.php" 2>&1)"
+  _hsts_scope_rc=$?
+  rm -rf -- "$_hsts_scope_tmp"
+  if [ "$_hsts_scope_rc" -eq 0 ]; then
+    ok "租户 HSTS 限定当前站点，参数与管理员全局能力保持不变"
+  else
+    bad "普通租户可写入节点全局 HSTS 策略"
+    printf '       hsts_scope_probe_rc=%s %s\n' "$_hsts_scope_rc" "$_hsts_scope_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 HSTS 跨租户作用域校验\n'
+fi
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

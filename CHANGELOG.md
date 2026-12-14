@@ -26,6 +26,17 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 普通租户不能再改写整台节点共享的 HSTS 策略。站点端 `setHsts()` 与
+  `setDomainHsts()` 原均经 `HstsAPI::toggle()` 使用 `Access(null, 'response')`，
+  请求不带 `vh`，因此“全站开关”实际增删的是 root 所有、全节点生效的
+  `config.xml` response BEGIN 链：任一租户可给所有站点强制最长两年的
+  `includeSubDomains; preload` HSTS（令只提供 HTTP 的站点及其子域无法访问），
+  也可删除管理员配置的全局 HSTS。现 `makeAccess()` 对普通租户固定使用当前
+  `vhost`，读写删都限定在该站点的 `vhost.access`；admin（含模拟登录）仍可使用
+  节点全局链，合法 max-age 与单域名配置保持不变。`kangle-test` 直接执行真实
+  `HstsAPI::toggle()` → `Access::addChain()` → `WhmCall` 并记录最终表单：旧代码
+  两种租户入口均缺少 `vh`（RED：`PASS=1315 FAIL=1`），修复后均绑定当前站点，
+  头值与 admin 全局对照组正常（GREEN：`PASS=1316 FAIL=0`）。
 - 普通租户不能再通过 Access 文本模型闭合 CDATA、向 root 读取的站点配置注入
   代理链。`banip.addBanurl()` 的 `url` 原样进入 `acl_url`，`WhmCall` 的 URL 编码
   只保护表单传输；kangle 解码后会把该值直接写入 `access.xml` 的 CDATA，提交
