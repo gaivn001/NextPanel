@@ -106,7 +106,8 @@ jobs:
               apicall('hsts', 'toggle', array(false, array(), ''));
           }
           if ($failure !== null) {
-              fwrite(STDERR, "HSTS_SCOPE_FAIL: " . $failure->getMessage() . "\n");
+              echo "HSTS_SCOPE_FAIL: " . $failure->getMessage() . "\n";
+              echo $failure->getTraceAsString() . "\n";
               exit(1);
           }
           echo "HSTS_SCOPE_ALL_OK\n";
