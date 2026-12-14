@@ -514,7 +514,7 @@ fi
 
 # ── 带签名的 SSO 跳转：同源必须 scheme/host/port 全等 ─────────────
 # 旧 ep_sso_safe_redirect() 只比对主机名：https://panel.local:8443/ 与
-# http://panel.local/（当前请求为 HTTPS）都会通过，前者把 md5(name.r.skey)
+# http://panel.local/（当前请求为 HTTPS）都会通过，前者把 SSO 交接签名
 # 送到同机的另一个服务，后者把签名放进明文链路。两者都等于交出去一次登录。
 SSO_SRC="$ROOT/data/kangle/nodewww/webftp/framework/runtime.php"
 _sso_tmp="$(mktemp -d 2>/dev/null || true)"
@@ -1386,6 +1386,117 @@ PHPEOF
   fi
 else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过泛域名抢占校验\n'
+fi
+
+# ── 站点端 SSO 签名不能成为管理员登录的签名预言机 ──────────────
+# vhost/control/session.ctl.php::sso() 会为调用方提交的 r 签发交接签名；旧实现
+# 是 md5(name.r.skey)，而 admin/vhost 登录校验用 md5(r.name.sess_key.skey)。
+# 普通租户先取到 admin 的 sess_key，再把它当作 r 让 vhost 端签名，即可得到
+# 与 admin 登录完全相同的 md5 串并 registerRole('admin')。探针执行真实 sso()
+# 与 sso.login()：修复前攻击成功（RED），修复后签名改为带用途/长度前缀的
+# HMAC-SHA256，攻击被拒且外部系统按旧协议签发的管理员 SSO 仍可用（GREEN）。
+_ssooracle_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_ssooracle_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_ssooracle_tmp/probe.php" <<'PHPEOF'
+<?php
+function ep_probe_extract($src, $needle)
+{
+    $start = strpos($src, $needle);
+    if ($start === false) return '';
+    $open = strpos($src, '{', $start);
+    $depth = 0;
+    $len = strlen($src);
+    for ($i = $open; $i < $len; ++$i) {
+        if ($src[$i] === '{') ++$depth;
+        elseif ($src[$i] === '}' && --$depth === 0) return substr($src, $start, $i - $start + 1);
+    }
+    return '';
+}
+class EpProbeExit extends Exception {}
+function ep_probe_exit($msg = '') { throw new EpProbeExit(strval($msg)); }
+function getRole($role) { return 'tenant-a'; }
+function ep_request_str($key, $default = '', $x = null, $trim = true)
+{
+    if (!isset($_REQUEST[$key]) || !is_scalar($_REQUEST[$key])) return $default;
+    $v = strval($_REQUEST[$key]);
+    return $trim ? trim($v) : $v;
+}
+function daocall($name, $method, $args)
+{
+    if ($name === 'setting' && $method === 'get' && $args[0] === 'skey') return 'MasterSecret';
+    return false;
+}
+function ep_sso_safe_redirect($url) { return 'index.php'; }
+function ep_probe_header($h) { $GLOBALS['headers'][] = $h; }
+function registerRole($r, $u) { $GLOBALS['roles'][] = array($r, $u); }
+function audit() {}
+$sign_fn = ep_probe_extract(file_get_contents($argv[3]), 'function ep_sso_sign(');
+if ($sign_fn !== '') eval($sign_fn);
+$v_sso = ep_probe_extract(file_get_contents($argv[1]), 'public function sso(');
+$a_login = ep_probe_extract(file_get_contents($argv[2]), 'public function login(');
+if ($v_sso === '' || $a_login === '') {
+    fwrite(STDERR, "sso_oracle probe_error:method_missing\n");
+    exit(2);
+}
+$v_sso = str_replace(array('exit(', 'header('), array('ep_probe_exit(', 'ep_probe_header('), $v_sso);
+$a_login = str_replace(array('exit(', 'header('), array('ep_probe_exit(', 'ep_probe_header('), $a_login);
+eval('class EPSsoVhostProbe { ' . $v_sso . ' }');
+eval('class EPSsoAdminProbe { ' . $a_login . ' }');
+
+$key = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ123456';
+$bad = array();
+
+/* 对照组：外部系统仍按旧协议 md5(r.name.sess_key.skey) 签发的管理员 SSO 必须可用。 */
+$GLOBALS['roles'] = array();
+$_SESSION = array('sess_key_admin' => $key);
+$_REQUEST = array('name' => 'admin', 'r' => 'x', 's' => md5('x' . 'admin' . $key . 'MasterSecret'));
+$msg = '';
+try { (new EPSsoAdminProbe())->login(); } catch (EpProbeExit $e) { $msg = $e->getMessage(); }
+$legit = false;
+foreach ($GLOBALS['roles'] as $r) if ($r[0] === 'admin') $legit = true;
+if (!$legit) $bad[] = 'legit_admin_rejected:' . $msg;
+
+/* 攻击：站点用户把 admin sess_key 当作 r 让 vhost 端签发，再拿去登录 admin。 */
+$_SESSION = array('sess_key_admin' => $key);
+$GLOBALS['headers'] = array();
+$_REQUEST = array('url' => 'index.php', 'r' => $key);
+try { (new EPSsoVhostProbe())->sso(); } catch (EpProbeExit $e) {}
+$loc = '';
+foreach ($GLOBALS['headers'] as $h) if (stripos($h, 'Location:') === 0) $loc = $h;
+parse_str((string) parse_url(substr($loc, 10), PHP_URL_QUERY), $q);
+$sig = isset($q['s']) ? $q['s'] : '';
+$GLOBALS['roles'] = array();
+$_REQUEST = array('name' => '', 'r' => 'tenant-a', 's' => $sig);
+$msg2 = '';
+try { (new EPSsoAdminProbe())->login(); } catch (EpProbeExit $e) { $msg2 = $e->getMessage(); }
+$attack = false;
+foreach ($GLOBALS['roles'] as $r) if ($r[0] === 'admin') $attack = true;
+if ($attack) $bad[] = 'sso_admin_oracle_login';
+
+/* 新签名必须是 64 位 HMAC-SHA256，且与 ep_sso_sign('vhost-out',...) 一致。 */
+if (!preg_match('/^[0-9a-f]{64}$/', $sig)) $bad[] = 'vhost_out_not_hmac';
+if (function_exists('ep_sso_sign')
+    && !hash_equals(ep_sso_sign('vhost-out', 'tenant-a', $key, '', 'MasterSecret'), $sig)) {
+    $bad[] = 'vhost_out_scope_mismatch';
+}
+
+printf("sso_oracle %s siglen=%d\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok', strlen($sig));
+exit($bad ? 1 : 0);
+PHPEOF
+  _ssooracle_out="$(php "$_ssooracle_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/vhost/control/session.ctl.php" \
+    "$ROOT/data/kangle/nodewww/webftp/admin/control/sso.ctl.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/runtime.php" 2>&1)"
+  _ssooracle_rc=$?
+  rm -rf -- "$_ssooracle_tmp"
+  if [ "$_ssooracle_rc" -eq 0 ]; then
+    ok "站点端 SSO 签名不能伪造管理员登录，合法管理员 SSO 保持可用"
+  else
+    bad "普通站点用户可借站点端 SSO 签名预言机提权为管理员"
+    printf '       sso_oracle_probe_rc=%s %s\n' "$_ssooracle_rc" "$_ssooracle_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 SSO 签名预言机校验\n'
 fi
 
 # ── CDN 站点回源不得由普通租户指向节点内网 ──────────────

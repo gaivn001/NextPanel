@@ -26,6 +26,24 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 普通站点用户不能再借站点端 SSO 签名预言机提权为管理员。`vhost` 的
+  `SessionControl::sso()` 会为调用方提交的 `r` 签发交接签名，旧实现是
+  `md5(name . r . skey)`；而 admin/vhost 登录校验的是
+  `md5(r . name . sess_key . skey)`，两者共用同一个全局 `skey`，且 `r`
+  完全由请求方控制。未登录即可访问的 `admin/?c=sso&a=hello` 会把
+  `sess_key_admin` 写进当前会话并回显在 Location 里；站点用户把它当作 `r`
+  交给站点端 SSO 签发，就能得到与 admin 登录完全相同的 md5 串，再以
+  `name` 空值调用 `admin/?c=sso&a=login&r=<站点名>` 即触发
+  `registerRole('admin', 'admin')`，从普通租户直接接管整台面板。现站点端
+  交接签名改为 `ep_sso_sign('vhost-out', ...)`：在 HMAC-SHA256 输入中固定
+  用途标识与每个字段的长度前缀，站点端签出的值在密码学上不可能被 admin
+  登录校验接受；admin/vhost 登录校验保持原协议，外部系统按旧 md5 签发的
+  管理员 SSO 仍可用。消费站点端交接签名的外部系统需按 `ep_sso_sign()`
+  同步升级。`kangle-test` 执行真实 `SessionControl::sso()` 与
+  `SsoControl::login()`：旧代码攻击成功且签名为 32 位 md5（RED：
+  `sso_oracle BAD:sso_admin_oracle_login,vhost_out_not_hmac siglen=32`，
+  `PASS=1324 FAIL=1`），修复后攻击被拒、合法管理员 SSO 正常、签名为 64 位
+  HMAC（GREEN：`sso_oracle all_ok siglen=64`，`PASS=1325 FAIL=0`）。
 - 普通租户不能再抢占他人父域名的泛解析。节点设置「允许泛绑定域名」打开后，
   `domain.ctl.php::add()` 对 `*.victim.com` 只做完整名比对：`findDomain()` 能查出
   同名泛绑定是否被占，却查不出 `victim.com` 归谁，任一租户都能把 `*.victim.com`

@@ -35,7 +35,7 @@ class SessionControl extends Control
 
 			/* 目标地址来自查询串：必须限定为同源相对路径或 setting sso_allowed_hosts
 			 * 配置的受信主机。原实现只校验「是 http(s) 绝对地址」，任意主机都能通过，
-			 * 等于开放重定向——会把带签名（md5(name.r.skey)）的登录参数送到攻击者站点。
+			 * 等于开放重定向——会把带签名的登录参数送到攻击者站点。
 			 * 统一走 ep_sso_safe_redirect()，与 admin/vhost 的 sso 控制器同一白名单口径。 */
 			$url = ep_sso_safe_redirect($raw);
 
@@ -49,7 +49,13 @@ class SessionControl extends Control
 				exit('skey error');
 			}
 
-			$sign = md5($name . $r . strval($sign_key));
+			/* 旧实现是 md5(name . r . skey)，与 admin/vhost 登录校验的
+			 * md5(r . name . sess_key . skey) 共用同一个 skey，且 r 完全由调用方
+			 * 控制：普通站点用户把 admin 的 sess_key 当作 r 提交，就能拿到一条
+			 * 与 admin 登录串相同的签名，进而在 sso.login 里 registerRole('admin')。
+			 * 改用带用途与长度前缀的 HMAC-SHA256，vhost 端签出的值不可能被
+			 * admin 登录校验接受。外部消费方需按 ep_sso_sign() 同步升级。 */
+			$sign = ep_sso_sign('vhost-out', $name, $r, '', strval($sign_key));
 
 			if (strchr($url, '?')) {
 				$url .= '&';

@@ -2240,10 +2240,11 @@ function csrf_request_token()
  * （换行分隔，裸主机仅默认端口，host:port 需端口一致）。控制字符、反斜杠、
  * URL 内嵌 user:pass 一律拒绝。不安全时返回空字符串，由调用方拒绝请求。
  *
- * 为什么需要它：vhost session.sso() 会把带签名（md5(name.r.skey)）的登录参数拼进
- * Location 头；目标若可指向任意站点，攻击者可诱导已登录用户跳转，把签名泄露到
- * 自己的站点（开放重定向 + 签名外泄）。admin / vhost 的 sso 控制器早已用同一白名单，
- * 这里把散落在 session.sso() 的「仅校验 http(s)」补齐为真正的主机白名单。
+ * 为什么需要它：vhost session.sso() 会把带签名（ep_sso_sign() 生成的 HMAC）的
+ * 登录参数拼进 Location 头；目标若可指向任意站点，攻击者可诱导已登录用户跳转，
+ * 把签名泄露到自己的站点（开放重定向 + 签名外泄）。admin / vhost 的 sso 控制器
+ * 早已用同一白名单，这里把散落在 session.sso() 的「仅校验 http(s)」补齐为真正的
+ * 主机白名单。
  *
  * @param mixed $url
  * @return string 安全地址；不安全返回 ''
@@ -2291,8 +2292,8 @@ function ep_sso_safe_redirect($url)
 
 	/* 当前请求口径。带签名的绝对跳转只允许「同源」——方案、主机、端口三者全等；
 	 * 旧实现只比对主机名，于是 https://panel.local:8443/ 这类同机的另一个服务、
-	 * 以及 HTTPS 页面里的 http:// 明文地址都会通过，等于把 md5(name.r.skey)
-	 * 交出去一次（同机服务可记录，明文链路可被嗅探）。 */
+	 * 以及 HTTPS 页面里的 http:// 明文地址都会通过，等于把 SSO 签名交出去一次
+	 * （同机服务可记录，明文链路可被嗅探）。 */
 	$cur_scheme = 'http';
 
 	if (isset($_SERVER['HTTPS']) && is_string($_SERVER['HTTPS'])
@@ -2374,6 +2375,45 @@ function ep_sso_safe_redirect($url)
 	}
 
 	return '';
+}
+
+/**
+ * 生成 SSO 交接签名（域分离，HMAC-SHA256）
+ *
+ * 旧实现用裸 md5(name . r . skey) 给 vhost 端签发交接链接，而 admin/vhost
+ * 登录校验用的是 md5(r . name . sess_key . skey)。两者共用同一个全局 skey，
+ * 且 vhost 端的 r 完全由调用方控制：普通站点用户可先取到 admin 的 sess_key，
+ * 再让 vhost 端把该 sess_key 当作 r 签名，得到与 admin 登录完全相同的
+ * md5 串，从而直接 registerRole('admin') 提权。这里把用途（scope）与每个
+ * 字段的长度固定进 HMAC 输入，不同端点签出的值在密码学上不可互换。
+ *
+ * @param string $scope    用途标识，如 vhost-out
+ * @param string $name     参与签名的站点/账号名
+ * @param string $r        调用方提供的随机串
+ * @param string $sess_key 当前端会话临时密钥（无则传空串）
+ * @param string $skey     节点全局 skey
+ * @return string 小写十六进制签名；skey 为空时返回空串
+ */
+function ep_sso_sign($scope, $name, $r, $sess_key, $skey)
+{
+	$scope = is_scalar($scope) ? strval($scope) : '';
+	$name = is_scalar($name) ? strval($name) : '';
+	$r = is_scalar($r) ? strval($r) : '';
+	$sess_key = is_scalar($sess_key) ? strval($sess_key) : '';
+	$skey = is_scalar($skey) ? strval($skey) : '';
+
+	if ($skey === '') {
+		return '';
+	}
+
+	/* 长度前缀：即使 r 里带分隔符，也无法把字段边界挪到另一用途上。 */
+	$payload = 'nextpanel-sso:v1:'
+		. strlen($scope) . ':' . $scope
+		. ':' . strlen($name) . ':' . $name
+		. ':' . strlen($r) . ':' . $r
+		. ':' . strlen($sess_key) . ':' . $sess_key;
+
+	return hash_hmac('sha256', $payload, $skey);
 }
 
 /**
