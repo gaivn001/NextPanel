@@ -170,10 +170,15 @@ class NodesAPI extends API
 			return false;
 		}
 
+		/* 引擎管理口 :3311 是 root 级接口（可改全局配置、执行内核命令），
+		 * 且只走明文 HTTP。历史上这里硬编码 admin_ips='*'，管理员改一次
+		 * 面板口令就会把整台节点的管理口开放给任意来源，互联网上的攻击者
+		 * 可对 root 接口做口令爆破/明文嗅探。面板与内核同机，固定回环地址
+		 * 即可满足调用；需要远程管理时由部署方显式调整节点配置。 */
 		$whmCall = new WhmCall('core.whm', 'change_admin_password');
 		$whmCall->addParam('admin_user', $user);
 		$whmCall->addParam('admin_passwd', $passwd);
-		$whmCall->addParam('admin_ips', '*');
+		$whmCall->addParam('admin_ips', '127.0.0.1');
 		$result = $whm->call($whmCall, 10);
 
 		if (!$result) {

@@ -72,7 +72,7 @@ services:
     ports:
       - "80:80"
       - "443:443"     # HTTPS
-      - "3311:3311"   # 引擎核心管理
+      - "127.0.0.1:3311:3311"   # 引擎核心管理（root 级接口，仅本机回环；远程运维走 SSH 隧道）
       - "3312:3312"   # NextPanel 后台
       - "3313:3313"   # phpMyAdmin（full 模式：config.xml 监听 3313，dbadmin/mysql 内置 PMA；cdn 编排不暴露此端口）
     volumes:

@@ -265,7 +265,12 @@ security_firewall_apply() {
   local mode ports port ssh_port
   mode="$(mode_detect 2>/dev/null || echo full)"
   ssh_port="$(security_ssh_port)"
-  ports="${ssh_port:-22} 80 443 3311 3312"
+  # 3311 是 Kangle 的 root 级管理口（明文 HTTP）。full 模式下面板与内核同机，
+  # 只走 127.0.0.1，不需要对外放行；只有 CDN 节点要被主控访问管理口时才放行。
+  ports="${ssh_port:-22} 80 443 3312"
+  if [[ "$mode" == "cdn" ]]; then
+    ports="$ports 3311"
+  fi
   # 3313 仅在非 CDN 模式且 phpMyAdmin 实体确实存在时放行：组件没装却开端口
   # 属于无谓暴露（用户打开也只是一个空的/无服务的端口）。
   if [[ "$mode" != "cdn" ]] && [[ -n "${ROOT:-}" ]] \

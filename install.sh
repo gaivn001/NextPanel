@@ -1148,7 +1148,8 @@ if [[ "$(id -u)" -eq 0 ]]; then
     umask 077
     {
       echo "# NextPanel 初始化凭据 $(date '+%F %T')"
-      echo "面板地址: http://$_np_host:3311/ 和 http://$_np_host:3312/admin/"
+      echo "引擎核心（仅本机回环）: http://127.0.0.1:3311/"
+      echo "NextPanel 后台: http://$_np_host:3312/admin/"
       echo "管理员账号: admin"
       echo "管理员密码: $KANGLE_PASS"
       if [[ "$INSTALL_MODE" != "cdn" ]]; then
@@ -1210,14 +1211,14 @@ if [[ "$INSTALL_MODE" != "cdn" ]] && [[ -f "$PROJECT_DIR/data/kangle/nodewww/dba
 fi
 echo
 echo "  访问地址："
-echo "    引擎核心管理:  http://$_np_host:3311/   (admin / 上述密码)"
+echo "    引擎核心管理:  http://127.0.0.1:3311/   (admin / 上述密码；仅本机回环，远程请用 ssh -L 3311:127.0.0.1:3311 隧道)"
 echo "    NextPanel 后台: http://$_np_host:3312/admin/  (admin / 上述密码，用户中心为 :3312/vhost/)"
 if [[ "$PHPMYADMIN_OK" -eq 1 ]]; then
   echo "    phpMyAdmin:    http://$_np_host:3313/   (BasicAuth: 同 MySQL root)"
 fi
 [[ "$_np_host" == "<服务器IP>" ]] \
   && echo "    未能自动识别公网 IP：请把上面的 <服务器IP> 换成你的服务器公网地址。"
-echo "    打不开？请在云厂商控制台「安全组 / 防火墙」放行 3311、3312（网站另需 80/443）。"
+echo "    打不开？NextPanel 后台请在云厂商控制台「安全组 / 防火墙」放行 3312（网站另需 80/443）；3311 为 root 级接口，仅绑定本机回环，不要对外放行。"
 [[ -n "$CRED_FILE" ]] && echo "    初始凭据已保存: $CRED_FILE（仅 root 可读，建议转存后删除）"
 echo
 echo "  已安装组件："

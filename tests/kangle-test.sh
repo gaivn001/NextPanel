@@ -8059,6 +8059,122 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 HSTS 跨租户作用域校验\n'
 fi
 
+# ── 引擎核心管理口不得默认对所有来源开放 ──────────────────────────
+# :3311 是 Kangle 的 root 管理接口（明文 HTTP，可改全局配置 / 执行内核命令）。
+# 旧实现有两处把它扩大成「任何 IP 都能连」：主编排把 3311 发布到所有网卡；
+# 面板改管理员口令时又硬编码 admin_ips='*'。两者叠加后，互联网上的攻击者
+# 可直接对 root 管理口做口令爆破 / 明文嗅探。探针执行真实 changeAdminInfo()，
+# 只替换网络端点为记录器，断言下发的 admin_ips 不再是通配符。
+_whm_admin_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_whm_admin_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_whm_admin_tmp/probe.php" <<'PHPEOF'
+<?php
+class API
+{
+    public function __destruct() {}
+}
+require $argv[1];
+require $argv[2];
+class EpAdminResult
+{
+    private $code;
+    public function __construct($code) { $this->code = $code; }
+    public function getCode() { return $this->code; }
+}
+class EpAdminRecordingWhm
+{
+    public $post = '';
+    public $calls = array();
+    public function call($call, $tmo = 0)
+    {
+        $this->calls[] = $call->getCallName();
+        $this->post = $call->buildPostData();
+        return new EpAdminResult(200);
+    }
+}
+class EpAdminProbeNodesAPI extends NodesAPI
+{
+    public $recorder;
+    public function makeWhm($node = 'localhost')
+    {
+        return $this->recorder;
+    }
+}
+$api = new EpAdminProbeNodesAPI();
+$api->recorder = new EpAdminRecordingWhm();
+$ok = $api->changeAdminInfo('localhost', 'admin', 'N3w-Str0ng-Pass');
+parse_str($api->recorder->post, $params);
+$bad = array();
+if (!$ok) {
+    $bad[] = 'call_failed';
+}
+if (!isset($params['admin_user']) || $params['admin_user'] !== 'admin') {
+    $bad[] = 'admin_user_lost';
+}
+if (!isset($params['admin_passwd']) || $params['admin_passwd'] !== 'N3w-Str0ng-Pass') {
+    $bad[] = 'admin_passwd_lost';
+}
+if (!isset($params['admin_ips'])) {
+    $bad[] = 'admin_ips_missing';
+}
+elseif (strpos($params['admin_ips'], '*') !== false) {
+    $bad[] = 'admin_ips_wildcard:' . $params['admin_ips'];
+}
+elseif ($params['admin_ips'] !== '127.0.0.1') {
+    $bad[] = 'admin_ips_unexpected:' . $params['admin_ips'];
+}
+printf("whm_admin_scope %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'loopback_only');
+exit($bad ? 1 : 0);
+PHPEOF
+  _whm_admin_out="$(php "$_whm_admin_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/lib/whm.lib.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/api/nodes.api.php" 2>&1)"
+  _whm_admin_rc=$?
+  rm -rf -- "$_whm_admin_tmp"
+  if [ "$_whm_admin_rc" -eq 0 ]; then
+    ok "改管理员口令后引擎管理口仅允许回环来源"
+  else
+    bad "改管理员口令会把引擎管理口开放给所有来源"
+    printf '       whm_admin_scope_probe_rc=%s %s\n' "$_whm_admin_rc" "$_whm_admin_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过引擎管理口来源校验\n'
+fi
+
+# 主编排不得把 root 管理口发布到宿主机所有网卡（只允许 127.0.0.1 回环映射，
+# 供本机运维 / 健康检查使用；CDN 节点编排按主从模型另议）。
+_publish_3311="$(grep -nE '^[[:space:]]*-[[:space:]]*"?[^"]*3311' "$ROOT/docker-compose.yml" 2>/dev/null || true)"
+if [ -z "$_publish_3311" ]; then
+  bad "主编排未找到 3311 发布项（结构变化，请同步更新断言）"
+elif printf '%s\n' "$_publish_3311" | grep -q '127\.0\.0\.1:3311:3311'; then
+  ok "主编排 3311 仅绑定宿主机回环"
+else
+  bad "主编排把引擎 root 管理口发布到所有网卡"
+  printf '       %s\n' "$_publish_3311"
+fi
+
+# 防火墙放行同样不得无条件打开 3311：full 模式面板与内核同机，
+# 只有 CDN 节点需要被主控访问引擎管理口。
+_fw_ports="$(grep -nE '^[[:space:]]*ports=\"\$\{ssh_port' "$ROOT/lib/security.sh" 2>/dev/null || true)"
+if printf '%s\n' "$_fw_ports" | grep -q '3311'; then
+  bad "防火墙脚本无条件放行 root 管理口 3311"
+  printf '       %s\n' "$_fw_ports"
+elif grep -Fq 'if [[ "$mode" == "cdn" ]]; then' "$ROOT/lib/security.sh" \
+  && grep -Fq 'ports="$ports 3311"' "$ROOT/lib/security.sh"; then
+  ok "防火墙仅 CDN 节点放行 3311，full 模式不暴露 root 管理口"
+else
+  bad "防火墙缺少按模式放行 3311 的分支"
+fi
+
+# 管理口收紧到回环后，安装脚本的「强口令生效」探测必须从容器内 127.0.0.1
+# 发起：主机侧经 Docker 端口映射会被内核看成网关地址，探测会假失败。
+if grep -Fq 'docker exec -i "$container" curl' "$ROOT/lib/panel.sh" \
+  && grep -Fq 'http://127.0.0.1:3311/' "$ROOT/lib/panel.sh"; then
+  ok "口令生效探测从容器回环发起"
+else
+  bad "口令生效探测仍从主机端口映射发起（管理口收紧后会误报）"
+fi
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

@@ -228,7 +228,15 @@ panel_persist_credentials() {
 
   # Basic Auth 无法表达含冒号的口令；仅在简洁字符集下做强弱口令探测
   if [[ "$admin" =~ ^[A-Za-z0-9._~+-]+$ ]]; then
-    if ! command -v curl >/dev/null 2>&1; then
+    if docker exec "$container" sh -c 'command -v curl >/dev/null 2>&1' 2>/dev/null; then
+      # 3311 只允许回环来源：主机侧经 Docker 端口映射访问会被内核看成网关地址
+      # 而被拒绝，必须进容器从 127.0.0.1 探测。强口令经 -K - 从 stdin 读取，
+      # 不进入 argv / ps / URL。
+      good="$(printf 'user = "admin:%s"\n' "$admin" \
+        | docker exec -i "$container" curl -s -o /dev/null -m5 -w '%{http_code}' -K - http://127.0.0.1:3311/ 2>/dev/null || echo 000)"
+      bad="$(docker exec "$container" curl -s -o /dev/null -m5 -w '%{http_code}' \
+        -u "admin:kangle" http://127.0.0.1:3311/ 2>/dev/null || echo 000)"
+    elif ! command -v curl >/dev/null 2>&1; then
       # 缺 curl 时两次探测都得到 000，会把「无法验证」误报成「验证异常」。
       info "未找到 curl，跳过 Basic Auth 强弱口令探测"
     else
@@ -245,14 +253,16 @@ panel_persist_credentials() {
         rm -f "$_nrf" 2>/dev/null || true
         bad="$(curl -s -o /dev/null -m5 -w '%{http_code}' \
           -u "admin:kangle" http://localhost:3311/ 2>/dev/null || echo 000)"
-        if [[ "$good" == "200" && "$bad" != "200" ]]; then
-          ok "验证通过：强口令生效，弱口令 'kangle' 已被拒绝"
-        else
-          # 弱口令仍被接受是明确的失败：磁盘强口令没有真正生效（或 Basic Auth 仍读旧值），
-          # 历史实现只打一行告警仍返回成功，调用方会把打印的强口令当成已验证的有效凭证。
-          [[ "$bad" == "200" ]] && rc=1
-          warn "验证异常：强口令HTTP=$good 弱口令HTTP=$bad（请手动检查 /vhs/kangle/etc/config.xml）"
-        fi
+      fi
+    fi
+    if [[ -n "$good" || -n "$bad" ]]; then
+      if [[ "$good" == "200" && "$bad" != "200" ]]; then
+        ok "验证通过：强口令生效，弱口令 'kangle' 已被拒绝"
+      else
+        # 弱口令仍被接受是明确的失败：磁盘强口令没有真正生效（或 Basic Auth 仍读旧值），
+        # 历史实现只打一行告警仍返回成功，调用方会把打印的强口令当成已验证的有效凭证。
+        [[ "$bad" == "200" ]] && rc=1
+        warn "验证异常：强口令HTTP=$good 弱口令HTTP=$bad（请手动检查 /vhs/kangle/etc/config.xml）"
       fi
     fi
   else
