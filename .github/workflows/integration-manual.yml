@@ -1,0 +1,104 @@
+name: Integration (temporary verification)
+
+on:
+  push:
+    paths:
+      - '.github/workflows/integration-manual.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  smoke-up:
+    name: 真实起容器冒烟与 HSTS 作用域
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 运行 tests/smoke.sh --up
+        env:
+          SMOKE_PHP_FPM: '1'
+          SMOKE_SOCKET_PROXY: '1'
+        run: ./tests/smoke.sh --up
+
+      - name: 验证普通租户与 admin 的 HSTS 链作用域
+        run: |
+          set -euo pipefail
+          docker compose -f docker-compose.yml up -d
+          for i in $(seq 1 90); do
+            status="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' nextpanel 2>/dev/null || echo missing)"
+            [ "$status" = healthy ] && break
+            [ "$status" = unhealthy ] && { docker logs --tail 200 nextpanel; exit 1; }
+            sleep 2
+          done
+          [ "$status" = healthy ] || { echo "NextPanel 健康状态: $status"; exit 1; }
+          docker exec -i nextpanel /usr/bin/php74 <<'PHP'
+          <?php
+          define('APPLICATON_ROOT', '/vhs/kangle/nodewww/webftp/vhost');
+          define('SYS_ROOT', '/vhs/kangle/nodewww/webftp/framework');
+          define('VHOST_PATH', 1);
+          require SYS_ROOT . '/runtime.php';
+          load_lib('pub:access');
+          $_SESSION['janbao_role']['vhost'] = 'default';
+          unset($_SESSION['janbao_role']['admin']);
+          $opts = array('max_age' => 63072000, 'include_subdomains' => 1, 'preload' => 1);
+          $expected = 'max-age=63072000; includeSubDomains; preload';
+          $failure = null;
+          try {
+              $tenant = apicall('hsts', 'toggle', array(true, $opts, ''));
+              if (!is_array($tenant) || empty($tenant['success'])) {
+                  throw new RuntimeException('租户 HSTS 写入失败');
+              }
+              if (!apicall('hsts', 'isEnabled', array(''))) {
+                  throw new RuntimeException('租户 response 链未生效');
+              }
+              if (apicall('hsts', 'getHeaderValue', array('')) !== $expected) {
+                  throw new RuntimeException('租户 HSTS 头值不完整');
+              }
+              $global = new Access(null, 'response');
+              if ($global->findChain('BEGIN', '!ep_hsts') !== false) {
+                  throw new RuntimeException('租户写入了节点全局 response 链');
+              }
+              if (strpos((string)file_get_contents('/vhs/kangle/etc/config.xml'), '!ep_hsts') !== false) {
+                  throw new RuntimeException('租户写入了全局 config.xml');
+              }
+              echo "TENANT_SCOPE_OK\n";
+
+              $_SESSION['janbao_role']['admin'] = 'admin';
+              $admin = apicall('hsts', 'toggle', array(true, $opts, ''));
+              if (!is_array($admin) || empty($admin['success'])) {
+                  throw new RuntimeException('admin 全局 HSTS 写入失败');
+              }
+              $global = new Access(null, 'response');
+              if ($global->findChain('BEGIN', '!ep_hsts') === false) {
+                  throw new RuntimeException('admin 全局 response 链不存在');
+              }
+              if (strpos((string)file_get_contents('/vhs/kangle/etc/config.xml'), '!ep_hsts') === false) {
+                  throw new RuntimeException('admin 全局 config.xml 未落链');
+              }
+              echo "ADMIN_GLOBAL_SCOPE_OK\n";
+          } catch (Throwable $e) {
+              $failure = $e;
+          } finally {
+              unset($_SESSION['janbao_role']['admin']);
+              apicall('hsts', 'toggle', array(false, array(), ''));
+              $_SESSION['janbao_role']['admin'] = 'admin';
+              apicall('hsts', 'toggle', array(false, array(), ''));
+          }
+          if ($failure !== null) {
+              fwrite(STDERR, "HSTS_SCOPE_FAIL: " . $failure->getMessage() . "\n");
+              exit(1);
+          }
+          echo "HSTS_SCOPE_ALL_OK\n";
+          PHP
+
+      - name: 失败时导出容器日志
+        if: failure()
+        run: |
+          docker compose -f docker-compose.yml logs --no-color --tail=300 || true
+
+      - name: 清理真实容器
+        if: always()
+        run: |
+          docker compose -f docker-compose.yml down || true
