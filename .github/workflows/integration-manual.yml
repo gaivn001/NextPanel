@@ -25,6 +25,14 @@ jobs:
       - name: 验证普通租户与 admin 的 HSTS 链作用域
         run: |
           set -euo pipefail
+          # 种子 default 站点没有 access.xml。必须在 Kangle 启动前补齐，
+          # 让内核按正常站点启动路径加载 response BEGIN。
+          cat > data/kangle/www/access.xml <<'XML'
+          <config>
+            <request action='allow'></request>
+            <response action='allow'><table name='BEGIN'></table></response>
+          </config>
+          XML
           docker compose -f docker-compose.yml up -d
           for i in $(seq 1 90); do
             status="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' nextpanel 2>/dev/null || echo missing)"
@@ -79,24 +87,7 @@ jobs:
           $failure = null;
           try {
               echo "HSTS_BEFORE_TENANT_TOGGLE\n";
-              // 种子 default 站点没有 access.xml，内核因此没有可写的站点 Access。
-              // 补齐正常站点已有的 response BEGIN，再通过真实 WHM 重载；不改 HSTS 调用或断言。
-              $tenant_xml = "<config>\n"
-                  . "\t<request action='allow'></request>\n"
-                  . "\t<response action='allow'><table name='BEGIN'></table></response>\n"
-                  . "</config>\n";
-              if (file_put_contents('/vhs/kangle/www/access.xml', $tenant_xml) !== strlen($tenant_xml)) {
-                  throw new RuntimeException('租户 access.xml 夹具写入失败');
-              }
-              $fixture_whm = apicall('nodes', 'makeWhm', array('localhost'));
-              $fixture_call = new WhmCall('core.whm', 'reload_vh_access');
-              $fixture_call->addParam('name', 'default');
-              $fixture_result = $fixture_whm ? $fixture_whm->call($fixture_call) : false;
-              echo 'HSTS_TENANT_RELOAD=' . ($fixture_result ? $fixture_result->getCode() : 'false')
-                  . ':' . ($fixture_whm ? json_encode($fixture_whm->err_msg) : 'no_whm') . "\n";
-              if (!$fixture_result || $fixture_result->getCode() != 200) {
-                  throw new RuntimeException('租户 Access 夹具重载失败');
-              }
+              // access.xml 已在容器启动前放置；这里只验证内核确实加载了夹具。
               $tenant_fixture = new Access('default', 'response');
               if (count($tenant_fixture->listTable()) === 0) {
                   throw new RuntimeException('租户 response BEGIN 夹具未加载');
