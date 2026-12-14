@@ -79,11 +79,27 @@ jobs:
           $failure = null;
           try {
               echo "HSTS_BEFORE_TENANT_TOGGLE\n";
-              // 种子 default 站点没有 access.xml；正常站点应已有 response BEGIN。
-              // 通过真实 WHM 建表，只补齐夹具，不改 HSTS 调用或安全断言。
+              // 种子 default 站点没有 access.xml，内核因此没有可写的站点 Access。
+              // 补齐正常站点已有的 response BEGIN，再通过真实 WHM 重载；不改 HSTS 调用或断言。
+              $tenant_xml = "<config>\n"
+                  . "\t<request action='allow'></request>\n"
+                  . "\t<response action='allow'><table name='BEGIN'></table></response>\n"
+                  . "</config>\n";
+              if (file_put_contents('/vhs/kangle/www/access.xml', $tenant_xml) !== strlen($tenant_xml)) {
+                  throw new RuntimeException('租户 access.xml 夹具写入失败');
+              }
+              $fixture_whm = apicall('nodes', 'makeWhm', array('localhost'));
+              $fixture_call = new WhmCall('core.whm', 'reload_vh_access');
+              $fixture_call->addParam('name', 'default');
+              $fixture_result = $fixture_whm ? $fixture_whm->call($fixture_call) : false;
+              echo 'HSTS_TENANT_RELOAD=' . ($fixture_result ? $fixture_result->getCode() : 'false')
+                  . ':' . ($fixture_whm ? json_encode($fixture_whm->err_msg) : 'no_whm') . "\n";
+              if (!$fixture_result || $fixture_result->getCode() != 200) {
+                  throw new RuntimeException('租户 Access 夹具重载失败');
+              }
               $tenant_fixture = new Access('default', 'response');
-              if (!$tenant_fixture->addTable('BEGIN')) {
-                  throw new RuntimeException('租户 response BEGIN 夹具初始化失败');
+              if (count($tenant_fixture->listTable()) === 0) {
+                  throw new RuntimeException('租户 response BEGIN 夹具未加载');
               }
               echo "HSTS_TENANT_TABLE_OK\n";
               $tenant = apicall('hsts', 'toggle', array(true, $opts, ''));
