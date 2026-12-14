@@ -26,6 +26,26 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 站点计划任务的「网址」不得再指向非公网地址，封堵 `file://` 任意文件读与
+  内网 SSRF。站点端 cron 把用户填写的 `cmd`（模板标注为「网址」）经
+  `CronAPI::add()` 入库后，由 `CronAPI::sync()` 拼成 kangle cron XML 的
+  `<command>$wget <cmd></command>`，kangle 以节点服务账号拉取并把响应追加到
+  站点 `doc_root/logs/cron.log`（站点用户可读）。`cmd` 此前只校验
+  `is_scalar`，没有 `shell.ctl.php` / `webapp.ctl.php` 已有的协议与公网主机校
+  验：租户填 `file:///etc/shadow` 即可读取节点任意文件，填
+  `http://169.254.169.254/latest/meta-data/` 或 `http://127.0.0.1:3312/` 即可
+  SSRF 云实例元数据、面板与内部服务，响应落回自己可读的 cron.log，等于把节点
+  服务账号的网络与文件读取能力借给普通租户。现 `add()` 入库前用
+  `ep_is_public_http_url()`（urlguard，与 shell 在线命令同一白名单口径）校验
+  `cmd`，仅允许公网 http(s)，`file://` / `gopher://` 与回环、链路本地、私网、
+  云元数据地址一律拒绝；`sync()` 渲染时再兜一层，跳过库中残留的不安全 `cmd`
+  行，清除修复上线前已写入的脏数据；合法公网 URL（含站点自身公网地址）照常
+  保存。`kangle-test` 执行真实 `CronAPI::add()`→`sync()` 并回读生成的 kangle
+  XML：旧代码五个危险 URL 全部入库并渲染进 `<command>` sink、残留脏数据也被
+  渲染（RED：
+  `cron_cmd_url BAD:file_url_accepted_in_xml,loopback_url_accepted_in_xml,metadata_url_accepted_in_xml,private_ip_url_accepted_in_xml,gopher_url_accepted_in_xml,sync_renders_legacy_bad_cmd`，
+  `PASS=1326 FAIL=1`），修复后全部不入库不渲染、合法公网 URL 保留
+  （GREEN：`cron_cmd_url all_ok`，`PASS=1327 FAIL=0`）。
 - 被管理员「暂停」的站点不再能继续使用面板。管理端暂停只把 `vhost.status`
   置 1 并重载引擎，站点面板的登录校验（`VhostAPI::checkPassword()`）与每次
   请求的角色校验（`needRole('vhost')`）都完全不看该状态：被暂停的租户仍可

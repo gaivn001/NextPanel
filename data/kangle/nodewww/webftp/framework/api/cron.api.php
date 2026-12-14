@@ -69,6 +69,20 @@ class CronAPI extends API
 			return false;
 		}
 
+		// cmd 是 cron 模板里的「网址」，sync() 会把它拼进 kangle cron XML 的
+		// <command>$wget <cmd></command>，由 kangle 以节点服务账号拉取并把响应
+		// 追加到站点 doc_root/logs/cron.log。此前只校验 is_scalar，没有协议与
+		// 目标主机校验：租户填 file:///etc/shadow 即可读节点任意文件，填
+		// http://169.254.169.254/ 或 http://127.0.0.1:3312/ 即可 SSRF 云元数据
+		// / 面板 / 内部服务，响应落回自己可读的 cron.log。这里复用与
+		// shell.ctl.php 同一公网 http(s) 白名单（urlguard），只允许发起公网请求。
+		$params['cmd'] = trim(strval($params['cmd']));
+
+		if (!ep_is_public_http_url($params['cmd'])) {
+			trigger_error('cron command must be a public http(s) url');
+			return false;
+		}
+
 		if (daocall('cron', 'add', array($vhost, $params, $max_cron))) {
 			return $this->sync($user);
 		}
@@ -193,7 +207,10 @@ class CronAPI extends API
 					}
 				}
 
-				if (!$ok || !isset($cron['cmd']) || !is_scalar($cron['cmd'])) {
+				// 渲染时再兜一层 cmd 安全：修复上线前入库的 file:// / 内网地址
+				// 等脏数据，绝不能继续写进 kangle XML 被执行；合法公网 URL 保留。
+				if (!$ok || !isset($cron['cmd']) || !is_scalar($cron['cmd'])
+					|| !ep_is_public_http_url(trim(strval($cron['cmd'])))) {
 					trigger_error('skip invalid cron row id=' . intval($cron['id']));
 					break;
 				}

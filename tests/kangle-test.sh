@@ -3887,6 +3887,158 @@ else
   ok "cron time 属性不再直接拼接原始输入"
 fi
 
+# ── 站点计划任务 cmd 网址必须限定公网 http(s)（防 file:// 读文件 / SSRF） ──
+# cron 模板把 cmd 标为「网址」，sync() 直接拼成 kangle cron XML 的
+# <command>$wget <cmd></command>，由 kangle 以节点服务账号拉取并把响应追加到
+# 站点 doc_root/logs/cron.log。cmd 只校验 is_scalar，没有 shell.ctl.php /
+# webapp.ctl.php 已有的协议+公网校验：租户填 file:///etc/shadow 即可读节点任意
+# 文件，填 http://169.254.169.254/ 或 http://127.0.0.1:3312/ 即可 SSRF 云元数据
+# / 面板 / 内部服务，响应落回自己可读的 cron.log。探针执行真实 add()→sync()：
+# 危险 URL 不得入库、不得渲染进 <command>；sync() 还须跳过库中残留的脏数据；
+# 合法公网 URL（IP 字面量，离线可判定）必须仍可用，避免过度拦截。
+_cronurl_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_cronurl_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_cronurl_tmp/probe.php" <<'PHPEOF'
+<?php
+require_once $argv[2];
+$src = file_get_contents($argv[1]);
+function ep_probe_extract($src, $needle)
+{
+    $start = strpos($src, $needle);
+    if ($start === false) return '';
+    $open = strpos($src, '{', $start);
+    $depth = 0;
+    $len = strlen($src);
+    for ($i = $open; $i < $len; ++$i) {
+        if ($src[$i] === '{') ++$depth;
+        elseif ($src[$i] === '}' && --$depth === 0) return substr($src, $start, $i - $start + 1);
+    }
+    return '';
+}
+$bad = array();
+$methods = array();
+foreach (array('public function add(', 'public function sync(',
+               'private function validCronField(', 'private function getFilename(',
+               'private function unlinkCronFile(') as $sig) {
+    $body = ep_probe_extract($src, $sig);
+    if ($body === '') { printf("cron_cmd_url BAD:%s_missing\n", trim($sig)); exit(1); }
+    $body = preg_replace('/^\s*private\s+function/', 'public function', $body, 1);
+    $methods[] = $body;
+}
+eval('class CronCmdProbe { ' . implode("\n", $methods) . ' }');
+
+// 自检 urlguard 语义（离线、IP 字面量，不依赖 DNS）：危险必须拒绝、公网必须放行。
+$guard = array(
+    'file:///etc/passwd' => false,
+    'http://127.0.0.1/' => false,
+    'http://169.254.169.254/latest/meta-data/' => false,
+    'http://10.0.0.1/internal' => false,
+    'gopher://127.0.0.1:6379/' => false,
+    'https://93.184.216.34/cron.php' => true,
+);
+foreach ($guard as $u => $expect) {
+    if (ep_is_public_http_url($u) !== $expect) {
+        $bad[] = 'guard_semantics_drift:' . $u;
+    }
+}
+
+$base = sys_get_temp_dir() . '/ep_cronurl_probe_' . getmypid();
+$GLOBALS['doc_root'] = $base . '/docroot';
+$GLOBALS['safe_dir'] = $base . '/safe/';
+@mkdir($GLOBALS['doc_root'], 0777, true);
+@mkdir($GLOBALS['safe_dir'] . 'cron.d', 0777, true);
+
+function cron_xml_path() { return $GLOBALS['safe_dir'] . 'cron.d/cron_demo.xml'; }
+function cron_reset() { $GLOBALS['cron_store'] = array(); @unlink(cron_xml_path()); }
+function cron_xml_has($needle) {
+    $f = cron_xml_path();
+    return is_file($f) && strpos(file_get_contents($f), $needle) !== false;
+}
+function daocall($name, $method, $args)
+{
+    if ($name === 'vhost' && $method === 'getVhost') {
+        return array('name' => 'demo', 'cron' => 5, 'uid' => 1000, 'gid' => 1000,
+                     'doc_root' => $GLOBALS['doc_root']);
+    }
+    if ($name === 'cron' && $method === 'add') {
+        $row = $args[1];
+        $row['id'] = count($GLOBALS['cron_store']) + 1;
+        $row['cmd_type'] = 0;
+        $GLOBALS['cron_store'][] = $row;
+        return true;
+    }
+    if ($name === 'cron' && $method === 'get') {
+        return $GLOBALS['cron_store'];
+    }
+    if ($name === 'cron' && ($method === 'del' || $method === 'delAll')) return true;
+    return false;
+}
+function apicall($name, $method, $args)
+{
+    if ($name === 'utils' && $method === 'xmlencode') {
+        return htmlspecialchars(strval($args[0]), ENT_QUOTES);
+    }
+    return null;
+}
+function is_win() { return false; }
+function change_to_user($u, $g) {}
+function change_to_super() {}
+function setLastError($m) {}
+
+function cron_try_add($cmd)
+{
+    cron_reset();
+    $p = new CronCmdProbe();
+    return $p->add('demo', array('t' => '* * * * *', 'cmd' => $cmd));
+}
+
+// ① 危险 URL 不得被 add() 接受，更不得渲染进 kangle cron 的 <command> sink。
+$dangerous = array(
+    'file:///etc/passwd' => 'file_url',
+    'http://127.0.0.1/' => 'loopback_url',
+    'http://169.254.169.254/latest/meta-data/' => 'metadata_url',
+    'http://10.0.0.1/internal' => 'private_ip_url',
+    'gopher://127.0.0.1:6379/' => 'gopher_url',
+);
+foreach ($dangerous as $url => $tag) {
+    $ret = cron_try_add($url);
+    if ($ret || cron_xml_has($url)) {
+        $bad[] = $tag . '_accepted' . (cron_xml_has($url) ? '_in_xml' : '');
+    }
+}
+
+// ② sync() 必须跳过库中残留的危险 cmd（修复上线前写入的脏数据），不得渲染。
+cron_reset();
+$GLOBALS['cron_store'][] = array('id' => 99, 'cmd_type' => 0,
+    'min' => '*', 'hour' => '*', 'day' => '*', 'month' => '*', 'mday' => '*',
+    'cmd' => 'file:///etc/shadow');
+$p = new CronCmdProbe();
+$p->sync('demo');
+if (cron_xml_has('file:///etc/shadow')) $bad[] = 'sync_renders_legacy_bad_cmd';
+
+// ③ 合法公网 URL 必须仍能保存并渲染（不能因修复过度拦截正常计划任务）。
+$legit = 'https://93.184.216.34/cron.php';
+$ret = cron_try_add($legit);
+if (!$ret || !cron_xml_has($legit)) $bad[] = 'legit_public_url_blocked';
+
+printf("cron_cmd_url %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _cronurl_out="$(php "$_cronurl_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/api/cron.api.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/lib/urlguard.php" 2>&1)"
+  _cronurl_rc=$?
+  rm -rf -- "$_cronurl_tmp"
+  if [ "$_cronurl_rc" -eq 0 ]; then
+    ok "计划任务 cmd 网址限定公网 http(s)，危险 URL 不入库不渲染"
+  else
+    bad "计划任务 cmd 仍接受 file:// 等危险 URL 并写进 kangle 执行 sink"
+    printf '       cron_cmd_url_probe_rc=%s %s\n' "$_cronurl_rc" "$_cronurl_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过计划任务 cmd URL 校验\n'
+fi
+
 # ── PHP 8：defined() 必须传常量名字符串 ─────────────────
 grep -Fq "defined('MODULE_DIR')" "$ROOT/data/kangle/nodewww/webftp/framework/runtime.php" \
   && ok "modlist 的 defined 使用字符串常量名" || bad "modlist 仍传裸常量（PHP 8 致命）"
