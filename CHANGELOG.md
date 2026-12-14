@@ -26,28 +26,30 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
-- 文件权限的 HTTP 认证与允许 IP 规则不能再闭合 XML 属性、向 Kangle 注入
-  代理链。调用链 `webftp.ctl.php::fileaccess()` → `FileAccess::add()` /
-  `sync_access()` → `Access::editChain()` 中，`auth_user` 与 `ip` 原先只经
-  `filterParam('param')` 剔除控制字符，单引号与尖括号仍可进入 `chain name`、
-  `mark_auth require` 和 `acl_src ip`。随仓真实 kangle 3.5.21.16 隔离实例证实，
-  内核把这些值写进单引号属性时不会转义：提交
+- 文件权限的路径、HTTP 认证与允许 IP 规则不能再闭合 XML 属性、向 Kangle
+  注入代理链。调用链 `webftp.ctl.php::fileaccess()` → `FileAccess::add()` /
+  `sync_access()` → `Access::editChain()` 中，`file`、`auth_user` 与 `ip` 原先只经
+  `filterParam('param')` 或路径归一化，单引号与尖括号仍可进入 `chain name`、
+  `mark_auth require`、`acl_src ip` 以及 `acl_file/acl_dir v`。随仓真实 kangle
+  3.5.21.16 隔离实例证实，内核把这些值写进单引号属性时不会转义：提交
   `auth:~eve0'></chain><chain action='proxy'>...` 后，配置中实际出现独立的
   `action='proxy' name='ep-injected'` 与 `mark_multi_server`，可把节点回源指向
   仅回环或内网可达的 HTTP 服务，绕过 CDN 回源与文件管理器的配置写入边界。
-  现 `FileAccess::validAction()` 在入库前拦截危险动作：认证规则拒绝 XML 属性/
-  标记字符与控制字符、最长 512 字节，但保留 `^()|$`、反斜杠等正则能力；IP
-  列表逐项复用 `WhitelistAPI::validateIp()` 校验 IPv4/IPv6/CIDR，最多 100 项；
-  `deny`、`static` 行为不变。`sync_access()` 渲染前再执行同一校验，防止站点
-  可写的 `access.xml.db` 被直接篡改或修复前残留动作绕过入口。`kangle-test`
-  直接实例化真实 `FileAccess`、SQLite 权限库、`Access` 与 `WhmCall`：旧代码转发
-  两类恶意动作、落库并渲染残留数据（RED：
-  `file_access_xml BAD:auth_attribute_injection_forwarded,malicious_action_persisted,
-  ip_attribute_injection_forwarded,legacy_action_rendered`，`PASS=1328 FAIL=1`），
-  修复后恶意动作零网络调用、零入库、零渲染，合法认证正则、双栈 CIDR、锁定与
-  静态规则均正常（GREEN：`file_access_xml all_ok`，`PASS=1329 FAIL=0`）；
-  修复后的完整链路再对真实 Kangle 验证，恶意提交前后配置 SHA-256 不变且合法
-  正则成功写盘（`real_kangle_file_access all_ok`）。
+  现 `FileAccess` 在入库前拒绝带 XML 属性/标记字符及控制字符的路径和动作；
+  认证规则最长 512 字节，但保留 `^()|$`、反斜杠等正则能力，IP 列表逐项复用
+  `WhitelistAPI::validateIp()` 校验 IPv4/IPv6/CIDR，最多 100 项；`deny`、`static`
+  与普通中文/空格文件名行为不变。`sync_access()` 对站点可写的 `access.xml.db`
+  逐行执行同一校验并跳过危险路径，全部非法时失败关闭，防止直接改库或修复前
+  残留数据绕过入口。`kangle-test` 直接实例化真实 `FileAccess`、SQLite 权限库、
+  `Access` 与 `WhmCall`：旧代码会转发并持久化恶意认证、IP 和文件路径，且渲染
+  残留数据（首轮 RED：`auth_attribute_injection_forwarded,
+  malicious_action_persisted,ip_attribute_injection_forwarded,legacy_action_rendered`；
+  路径扩展 RED：`path_attribute_injection_forwarded,malicious_path_persisted,
+  legacy_path_rendered`，均 `PASS=1328 FAIL=1`）。修复后全部零网络调用、零入库、
+  零渲染，合法认证正则、双栈 CIDR、锁定、静态规则与中文/空格路径均正常
+  （GREEN：`file_access_xml all_ok`，`PASS=1329 FAIL=0`）；修复后的完整链路再对
+  真实 Kangle 验证，恶意提交前后配置 SHA-256 不变且合法正则成功写盘
+  （`real_kangle_file_access all_ok`）。
 - 建站时数据库口令不再复用面板/FTP 口令，消除跨信任域凭据复用。建站链路
   `vhostProduct.lib::create()` → `createMysqlDb()`/`createSqlserverDb()` →
   `MysqlDbProduct::create()` 里，旧实现直接把 `$vhost['passwd']` 拼进

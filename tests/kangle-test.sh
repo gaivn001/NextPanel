@@ -1717,10 +1717,10 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 Access CDATA 注入校验\n'
 fi
 
-# ── 文件权限动作不得闭合 XML 属性、注入 Kangle 代理链 ──────────────────
-# 真实 kangle 3.5.21 实测：chain name / mark_auth require 以单引号属性写盘，
-# 却不转义单引号与尖括号。fileaccess 的 auth_user/ip 原样进入这两个属性，
-# 可闭合当前 chain 并新增 proxy + mark_multi_server，借节点回源内网服务。
+# ── 文件权限动作与路径不得闭合 XML 属性、注入 Kangle 代理链 ─────────────
+# 真实 kangle 3.5.21 实测：chain name / mark_auth require / acl_file v 以单引号
+# 属性写盘，却不转义单引号与尖括号。fileaccess 的 file/auth_user/ip 原样进入这些
+# 属性，可闭合当前 chain 并新增 proxy + mark_multi_server，借节点回源内网服务。
 # access.xml.db 本身位于站点可写目录，故 add() 入口与 sync_access() 渲染都必须拦截。
 _file_access_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_file_access_tmp" ] && command -v php >/dev/null 2>&1; then
@@ -1772,6 +1772,13 @@ if ($result !== false || count($GLOBALS['whm']->calls) !== 0) $bad[] = 'auth_att
 $pdo = new PDO('sqlite:' . $work . '/site/access.xml.db');
 $count = $pdo->query("SELECT COUNT(*) FROM file_access WHERE file='/auth-private'")->fetchColumn();
 if (intval($count) !== 0) $bad[] = 'malicious_action_persisted';
+$path_payload = "/safe'></chain><chain action='proxy'><mark_multi_server nodes='127.0.0.1:39090:0:1'></mark_multi_server></chain><chain name='";
+$GLOBALS['whm']->calls = array();
+if ($fa->add($path_payload, 0, 'deny') !== false || count($GLOBALS['whm']->calls) !== 0) {
+    $bad[] = 'path_attribute_injection_forwarded';
+}
+$count = $pdo->query("SELECT COUNT(*) FROM file_access WHERE file LIKE '/safe%'")->fetchColumn();
+if (intval($count) !== 0) $bad[] = 'malicious_path_persisted';
 $ip_payload = "ip:203.0.113.1,'></chain><chain action='proxy'><mark_multi_server nodes='127.0.0.1:39090:0:1'></mark_multi_server></chain><chain name='";
 $GLOBALS['whm']->calls = array();
 if ($fa->add('/ip-private', 0, $ip_payload) !== false || count($GLOBALS['whm']->calls) !== 0) {
@@ -1783,11 +1790,17 @@ $GLOBALS['whm']->calls = array();
 if ($fa->sync_access(0, $proxy) !== false || count($GLOBALS['whm']->calls) !== 0) {
     $bad[] = 'legacy_action_rendered';
 }
+$legacy_path = "/legacy'></chain><chain action='proxy'><mark_multi_server nodes='127.0.0.1:39090:0:1'></mark_multi_server></chain><chain name='";
+$pdo->prepare('INSERT INTO file_access (file,is_dir,action) VALUES (?,?,?)')->execute(array($legacy_path, 0, 'deny'));
+$GLOBALS['whm']->calls = array();
+if ($fa->sync_access(0, 'deny') !== false || count($GLOBALS['whm']->calls) !== 0) {
+    $bad[] = 'legacy_path_rendered';
+}
 $valid = array(
     'auth:^(alice|bob)\\d+$' => '/auth-ok',
     'ip:203.0.113.10,2001:db8::/32' => '/ip-ok',
     'deny' => '/deny-ok',
-    'static' => '/static-ok',
+    'static' => '/目录/a b.txt',
 );
 foreach ($valid as $action => $file) {
     $GLOBALS['whm']->calls = array();
@@ -1809,9 +1822,9 @@ PHPEOF
   _file_access_rc=$?
   rm -rf -- "$_file_access_tmp"
   if [ "$_file_access_rc" -eq 0 ]; then
-    ok "文件权限动作拒绝 XML 属性/代理链注入并保留认证正则与 CIDR"
+    ok "文件权限动作与路径拒绝 XML 属性/代理链注入并保留认证正则与 CIDR"
   else
-    bad "文件权限动作可注入 Kangle XML 属性与代理链"
+    bad "文件权限动作或路径可注入 Kangle XML 属性与代理链"
     printf '       file_access_probe_rc=%s %s\n' "$_file_access_rc" "$_file_access_out"
   fi
 else
@@ -2817,8 +2830,9 @@ grep -Fq '$n !== strlen($str)' "$ROOT/data/kangle/nodewww/webftp/framework/lib/w
 # 文件属性 ACL 的 file 会拼进 doc_root，必须归一化掉 ..；属性表可能被站点用户改写
 grep -Fq 'trimdir($file);' "$ROOT/data/kangle/nodewww/webftp/vhost/control/webftp.ctl.php" \
   && ok "文件属性路径弹掉 .." || bad "文件属性路径未防穿越"
-grep -Fq 'strpos($rel, "\0") !== false' "$ROOT/data/kangle/nodewww/webftp/framework/lib/webftp.lib.php" \
-  && ok "ACL 记录同步拒绝 NUL" || bad "ACL 记录同步未过滤 NUL"
+grep -Fq 'if (!$this->validXmlAttribute($rel))' "$ROOT/data/kangle/nodewww/webftp/framework/lib/webftp.lib.php" \
+  && grep -Fq "preg_match('/[\\'\"<>&\\x00-\\x1F\\x7F]/'" "$ROOT/data/kangle/nodewww/webftp/framework/lib/webftp.lib.php" \
+  && ok "ACL 记录同步拒绝 NUL 与 XML 属性字符" || bad "ACL 记录同步未过滤 NUL 或 XML 属性字符"
 # PHP 8 未定义键/变量告警：空属性表、未设置属性的条目、无剪贴板
 grep -Fq '$files = array();' "$ROOT/data/kangle/nodewww/webftp/framework/lib/webftp.lib.php" \
   && ok "空属性表返回空数组而非 null" || bad "空属性表返回未定义变量"

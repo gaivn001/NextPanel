@@ -73,10 +73,16 @@ class FileAccess
 		return $files;
 	}
 
+	/* kangle 3.5.21 写 XML 单引号属性时不转义引号与尖括号。 */
+	private function validXmlAttribute($value)
+	{
+		return is_string($value) && !preg_match('/[\'"<>&\x00-\x1F\x7F]/', $value);
+	}
+
 	/**
-	 * 文件权限动作最终进入 chain name 及 mark_auth/acl_src 的 XML 属性。
-	 * kangle 3.5.21 写盘时不转义单引号与尖括号，必须在入库前拒绝可闭合属性
-	 * 的值；认证正则保留 ^()|$ 与反斜杠，IP 列表逐项按 IPv4/IPv6/CIDR 校验。
+	 * 文件权限动作与路径最终进入 chain name、mark_auth/acl_src、acl_file/acl_dir
+	 * 的 XML 属性，必须在入库前拒绝可闭合属性的值；认证正则保留 ^()|$ 与
+	 * 反斜杠，IP 列表逐项按 IPv4/IPv6/CIDR 校验。
 	 */
 	private function validAction($action)
 	{
@@ -90,7 +96,7 @@ class FileAccess
 
 		if (strncasecmp($action, 'auth:', 5) === 0) {
 			$require = substr($action, 5);
-			return strlen($require) <= 512 && !preg_match('/[\'"<>&\x00-\x1F\x7F]/', $require);
+			return strlen($require) <= 512 && $this->validXmlAttribute($require);
 		}
 
 		if (strncasecmp($action, 'ip:', 3) !== 0) {
@@ -120,7 +126,8 @@ class FileAccess
 
 	public function add($file, $is_dir, $action)
 	{
-		if (!$this->pdo || !$this->validAction($action)) {
+		if (!$this->pdo || !$this->validAction($action)
+			|| $file === '' || !$this->validXmlAttribute($file)) {
 			return false;
 		}
 
@@ -172,7 +179,8 @@ class FileAccess
 	{
 		/* access.xml.db 位于站点可写目录，入口校验不能替代这里的渲染边界；
 		 * 历史残留或被直接篡改的 action 同样不得进入 root 读取的 XML。 */
-		if (!$this->pdo || !$this->validAction($action)) {
+		if (!$this->pdo || !$this->validAction($action)
+			|| !$this->validXmlAttribute($this->doc_root)) {
 			return false;
 		}
 
@@ -199,10 +207,11 @@ class FileAccess
 
 		foreach ($rows as $row) {
 			/* access.xml.db 位于站点目录内，站点用户可直接改写。这里再次归一化
-			 * 每条记录：弹掉 '..' 并拒绝 NUL，避免被篡改的库把 ACL 指向站点外。 */
+			 * 每条记录：弹掉 '..' 并拒绝 XML 属性字符，避免被篡改的库把 ACL
+			 * 指向站点外，或闭合 acl_file/acl_dir 的 v 属性注入新链。 */
 			$rel = strval($row['file']);
 
-			if (strpos($rel, "\0") !== false) {
+			if (!$this->validXmlAttribute($rel)) {
 				continue;
 			}
 
@@ -219,6 +228,11 @@ class FileAccess
 			}
 
 			$file .= '|' . $this->doc_root . $rel;
+		}
+
+		// 所有记录均非法时失败关闭，不能写入空 ACL 或沿用攻击者构造的路径。
+		if ($file === '') {
+			return false;
 		}
 
 		if ($is_dir) {
