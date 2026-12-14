@@ -88,12 +88,10 @@ jobs:
           $failure = null;
           try {
               echo "HSTS_BEFORE_TENANT_TOGGLE\n";
-              // access.xml 已在容器启动前放置；这里只验证内核确实加载了夹具。
+              // listTable() 只读顶层 table，不能作为嵌套 table_info 是否存在的门禁；
+              // 直接执行真实 HSTS 写读，并由下方 list_table 状态与链内容断言验收。
               $tenant_fixture = new Access('default', 'response');
-              if (count($tenant_fixture->listTable()) === 0) {
-                  throw new RuntimeException('租户 response BEGIN 夹具未加载');
-              }
-              echo "HSTS_TENANT_TABLE_OK\n";
+              echo 'HSTS_TENANT_TABLE_COUNT=' . count($tenant_fixture->listTable()) . "\n";
               $tenant = apicall('hsts', 'toggle', array(true, $opts, ''));
               echo "HSTS_AFTER_TENANT_TOGGLE\n";
               echo 'HSTS_TENANT_RESULT=' . json_encode($tenant) . "\n";
