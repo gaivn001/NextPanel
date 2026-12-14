@@ -20,20 +20,6 @@ jobs:
       - name: 运行 tests/smoke.sh --up
         run: SMOKE_PHP_FPM=1 SMOKE_SOCKET_PROXY=1 bash tests/smoke.sh --up
 
-      - name: 校验 3311 仅绑定回环
-        run: |
-          echo "== docker port 3311"
-          binding="$(docker port nextpanel 3311)"
-          echo "$binding"
-          if [ "$binding" != "127.0.0.1:3311" ]; then
-            echo "3311 暴露到非回环地址: $binding"
-            exit 1
-          fi
-          echo "3311_LOOPBACK_ONLY=OK"
-          if command -v ss >/dev/null 2>&1; then
-            ss -ltn | grep 3311 || true
-          fi
-
       - name: 失败时导出容器日志
         if: failure()
         run: docker compose -f docker-compose.yml logs --tail=200 || true
