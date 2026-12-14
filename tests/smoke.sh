@@ -161,12 +161,15 @@ integration_check() {
 
   # 站点私钥落盘在 doc_root：默认的 ssl.key 与单域名证书 <domain>.key 都是私钥。
   # 这里放真实探针文件，经引擎请求验证拒绝语义（含查询串绕过），而不是只看配置文本。
-  local key_probe_dir="data/kangle/nodewww/webftp"
+  # entrypoint 会把 bind mount 递归 chown 为 root；必须从容器内创建，不能用
+  # `|| true` 掩盖宿主机 Permission denied，否则 403 也可能只是文件根本不存在。
+  local key_probe_dir="/vhs/kangle/nodewww/webftp"
   local key_probe_default="$key_probe_dir/ssl.key"
   local key_probe_domain="$key_probe_dir/ep_probe_private.key"
-  mkdir -p "$key_probe_dir" 2>/dev/null || true
-  printf 'PRIVATE-KEY-PROBE' > "$key_probe_default" 2>/dev/null || true
-  printf 'PRIVATE-KEY-PROBE' > "$key_probe_domain" 2>/dev/null || true
+  if ! docker exec nextpanel sh -c 'printf "%s" "PRIVATE-KEY-PROBE" > "$1" && printf "%s" "PRIVATE-KEY-PROBE" > "$2"' sh "$key_probe_default" "$key_probe_domain"; then
+    bad "无法在容器 doc_root 创建私钥探针"
+    return 1
+  fi
   local key_path key_code
   for key_path in ssl.key ep_probe_private.key; do
     key_code="$(curl -sS -m 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:3312/${key_path}" 2>/dev/null || true)"
@@ -182,7 +185,7 @@ integration_check() {
   else
     bad "3312 私钥可带查询串绕过（HTTP ${key_code:-超时}）"
   fi
-  rm -f "$key_probe_default" "$key_probe_domain" 2>/dev/null || true
+  docker exec nextpanel rm -f -- "$key_probe_default" "$key_probe_domain"
 
   # REMOTE_ADDR 必须来自真实连接，而不是访客提交的 X-Real-Ip。全局
   # mark_replace_ip 会把伪造值交给 PHP，登录节流因此可以每次换 IP 重获额度。
@@ -190,10 +193,13 @@ integration_check() {
   # 所以断言「带头与不带完全一致」，不写死 127.0.0.1。
   local ip_probe="$key_probe_dir/vhost/ep_probe_remoteaddr.php"
   local ip_direct="" ip_spoofed=""
-  printf '%s\n' '<?php header("Content-Type: text/plain"); header("Cache-Control: no-store"); echo isset($_SERVER["REMOTE_ADDR"]) ? $_SERVER["REMOTE_ADDR"] : "";' > "$ip_probe" 2>/dev/null || true
+  if ! printf '%s\n' '<?php header("Content-Type: text/plain"); header("Cache-Control: no-store"); echo isset($_SERVER["REMOTE_ADDR"]) ? $_SERVER["REMOTE_ADDR"] : "";' | docker exec -i nextpanel sh -c 'cat > "$1"' sh "$ip_probe"; then
+    bad "无法在容器 doc_root 创建 REMOTE_ADDR PHP 探针"
+    return 1
+  fi
   ip_direct="$(curl -sS -m 5 'http://127.0.0.1:3312/vhost/ep_probe_remoteaddr.php' 2>/dev/null || true)"
   ip_spoofed="$(curl -sS -m 5 -H 'X-Real-Ip: 198.51.100.77' 'http://127.0.0.1:3312/vhost/ep_probe_remoteaddr.php' 2>/dev/null || true)"
-  rm -f "$ip_probe" 2>/dev/null || true
+  docker exec nextpanel rm -f -- "$ip_probe"
   # 先排除 "No input file specified." / PHP 错误页：两边相同的非 IP 文本
   # 并不代表探针执行过，更不能证明伪造头被忽略。
   if [[ "$ip_direct" =~ ^[0-9A-Fa-f:.]+$ && "$ip_spoofed" == "$ip_direct" && "$ip_spoofed" != "198.51.100.77" ]]; then
