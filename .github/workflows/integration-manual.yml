@@ -55,6 +55,21 @@ jobs:
           echo "HSTS_BEFORE_RUNTIME\n";
           require SYS_ROOT . '/runtime.php';
           echo "HSTS_AFTER_RUNTIME\n";
+          // 初始冒烟不执行首次登录，node.cfg.php 尚未生成。读取正在运行的
+          // config.xml 凭据，建立安装完成态的内存节点配置；WHM 网络调用不替换。
+          if (!isset($GLOBALS['node_cfg']['localhost'])) {
+              $core = simplexml_load_file('/vhs/kangle/etc/config.xml');
+              $GLOBALS['node_cfg']['localhost'] = array(
+                  'name' => 'localhost',
+                  'host' => '127.0.0.1',
+                  'port' => '3311',
+                  'user' => strval($core->admin['user']),
+                  'passwd' => strval($core->admin['password']),
+                  'win' => '0',
+                  'type' => 'kangle',
+              );
+          }
+          echo "HSTS_NODE_CONFIG_OK\n";
           load_lib('pub:access');
           echo "HSTS_AFTER_ACCESS\n";
           $_SESSION['janbao_role']['vhost'] = 'default';
