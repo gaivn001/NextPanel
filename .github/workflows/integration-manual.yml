@@ -22,13 +22,17 @@ jobs:
 
       - name: 校验 3311 仅绑定回环
         run: |
-          echo "== 3311 监听"
-          ss -ltn | grep -E ':3311[[:space:]]' || { echo "3311 未监听"; exit 1; }
-          if ss -ltn | grep -E '(0\.0\.0\.0|\*|\[::\]):3311[[:space:]]'; then
-            echo "3311 暴露到所有地址"
+          echo "== docker port 3311"
+          binding="$(docker port nextpanel 3311)"
+          echo "$binding"
+          if [ "$binding" != "127.0.0.1:3311" ]; then
+            echo "3311 暴露到非回环地址: $binding"
             exit 1
           fi
           echo "3311_LOOPBACK_ONLY=OK"
+          if command -v ss >/dev/null 2>&1; then
+            ss -ltn | grep 3311 || true
+          fi
 
       - name: 失败时导出容器日志
         if: failure()
