@@ -26,6 +26,29 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- CC 防护的白名单文件后缀存在与缓存规则同类的 Kangle 配置注入，且被拒绝的保存会
+  静默清掉既有防护。普通租户在 `AnticcControl::anticcAdd()` 提交的 `whiteext`
+  原先只经 `ep_request_str()` 就直接作为 `acl_file_ext` 的元素文本下发；随仓真实
+  kangle 3.5.21.16 隔离实例证实该元素不转义 `< > &`，提交
+  `x</acl_file_ext></chain><chain action='proxy' name='ep-injected'><mark_multi_server
+  proto='http' nodes='127.0.0.1:39093:0:1'></mark_multi_server></chain><chain
+  action='continue'><acl_file_ext split='z'>y` 后，站点根下由 root 加载的
+  `access.xml` 实际写出独立的 `action='proxy'` 与指向回环的 `mark_multi_server`
+  （修复前该文件 SHA-256 由 `5e43c4aa…f568a8` 变为 `f3236ae3…feec04`），可把整站
+  流量转发到节点回环或内网 HTTP 服务。另一处缺陷是删除旧链发生在参数校验之前：
+  后缀非法时虽然报错，但站点既有 CC 规则已被删除，一次被拒绝的保存就把防护静默
+  关掉（真实实例上表现为配置从含规则退回只剩空表）。现入口只接受「字母数字与
+  `. _ + ~ -`、单段最长 64、以 `|` 或换行分隔、最多 100 段」的后缀白名单，非法值
+  在删除旧链与任何 WHM 写链之前拒绝；删除动作移到全部校验与模型组装之后，非法
+  输入不再改动线上规则。`css|js|woff2`、换行分隔的 `css\njs`（归一化为
+  `css|js`）以及 URL 白名单的 CDATA 行为均保持不变。行为探针执行真实
+  `anticcAdd()`、`Access` 与 `WhmCall`，并让 `findChain()` 认为旧链存在：旧实现
+  RED `file_ext_text_injection_forwarded`（`PASS=1338 FAIL=1`），修复后危险值零
+  写链、零删链，正常后缀先删后写且内容不变（GREEN：`anticc_file_ext_xml all_ok`，
+  `PASS=1339 FAIL=0`）；仅撤回生产修复、保留探针后重新得到相同 RED，恢复后再次
+  GREEN。修复版真实控制器对全新 Kangle 实例复测：同一载荷返回「文件后缀不合法」
+  且 `access.xml` 的 SHA-256 保持 `33531d69…3fb1fc` 不变、代理链为 0，既有
+  `acl_file_ext`（`css|js|woff2`）规则原样保留。
 - 站点缓存规则的「文件后缀」不能再闭合 Kangle 节点、注入代理链。普通租户在
   `CacheControl::cacheAdd()` 提交的 `cache_value` 原先只经 `ep_request_str()`，
   随后由 `Access::addChain()` 原样进入 `acl_file_ext`；随仓真实 kangle

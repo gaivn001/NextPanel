@@ -2248,6 +2248,149 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过缓存文件后缀 XML 注入校验\n'
 fi
 
+# ── CC 防护白名单后缀不得闭合 Kangle 节点、注入代理链 ──────────────────
+# 与缓存规则同一类 sink：anticcAdd() 把 whiteext 原样交给 Access，真实 kangle
+# 3.5.21.16 把它写成 <acl_file_ext split='|'>V</acl_file_ext> 的元素文本，
+# < > & 不转义。普通租户提交 </acl_file_ext></chain><chain action='proxy'>
+# 即可在 root 加载的 access.xml 里新增代理链，把节点回源指向回环或内网服务。
+# 探针执行真实 anticcAdd() + Access + WhmCall，仅替换网络端点。
+_anticc_ext_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_anticc_ext_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_anticc_ext_tmp/probe.php" <<'PHPEOF'
+<?php
+function ep_probe_extract($src, $needle)
+{
+    $start = strpos($src, $needle);
+    if ($start === false) return '';
+    $open = strpos($src, '{', $start);
+    $depth = 0;
+    for ($i = $open, $len = strlen($src); $i < $len; ++$i) {
+        if ($src[$i] === '{') ++$depth;
+        elseif ($src[$i] === '}' && --$depth === 0) return substr($src, $start, $i - $start + 1);
+    }
+    return '';
+}
+class EpProbeExit extends Exception {}
+function ep_probe_exit($msg = '') { throw new EpProbeExit(strval($msg)); }
+function ep_request_str($key, $default = '', $x = null, $trim = true)
+{
+    if (!isset($_REQUEST[$key]) || !is_scalar($_REQUEST[$key])) return $default;
+    return $trim ? trim(strval($_REQUEST[$key])) : strval($_REQUEST[$key]);
+}
+function getRole($role) { return 'tenant-a'; }
+class EpRecordingWhm
+{
+    public $calls = array();
+    public function call($call)
+    {
+        $this->calls[] = $call->getCallName() . ' ' . $call->buildPostData();
+        return new EpWhm200();
+    }
+}
+class EpWhm200
+{
+    public function getCode() { return 200; }
+    public function get($name, $index = 0)
+    {
+        if ($name === 'table_info' && !empty($GLOBALS['chain_exists'])) {
+            return simplexml_load_string('<table_info><chain name="!anticc"/></table_info>');
+        }
+        return false;
+    }
+    public function getAll($name) { return array(); }
+}
+function apicall($name, $method, $args = array())
+{
+    if ($name === 'nodes' && $method === 'makeWhm') return $GLOBALS['whm'];
+    if ($name === 'vhost' && $method === 'updateVhostSyncseq') return true;
+    if ($name === 'access' && $method === 'checkAccess') return true;
+    throw new Exception('unexpected apicall');
+}
+require $argv[2];
+require $argv[3];
+$src = file_get_contents($argv[1]);
+$add = ep_probe_extract($src, 'public function anticcAdd(');
+$mode = ep_probe_extract($src, 'private function anticc_mode(');
+if ($add === '' || $mode === '') {
+    fwrite(STDERR, "anticc_file_ext_xml probe_error:method_missing\n");
+    exit(2);
+}
+$add = str_replace('exit(', 'ep_probe_exit(', $add);
+define('BEGIN', 'BEGIN');
+define('TABLENAME', '!anticc');
+define('ACTION', 'table:!anticc');
+eval('class EpAnticcProbe { private $access; public function __construct($access) { $this->access = $access; } public function require_post() {} ' . $mode . ' ' . $add . ' }');
+function run_anticc($whiteext, $whiteurl = '', $chain_exists = false)
+{
+    $GLOBALS['whm'] = new EpRecordingWhm();
+    $GLOBALS['chain_exists'] = $chain_exists;
+    $_REQUEST = array('mode' => 'redirect', 'request' => '100', 'second' => '10',
+        'whiteip' => '', 'whiteurl' => $whiteurl, 'whiteext' => $whiteext);
+    $message = '';
+    try {
+        (new EpAnticcProbe(new Access('tenant-a')))->anticcAdd();
+    } catch (EpProbeExit $e) {
+        $message = $e->getMessage();
+    }
+    return array($message, $GLOBALS['whm']->calls);
+}
+$bad = array();
+/* findChain() 自身会发 list_chain，统计写链只看 add_chain，删除看 del_chain。 */
+function call_named($calls, $prefix)
+{
+    $out = array();
+    foreach ($calls as $one) {
+        if (strpos($one, $prefix) === 0) $out[] = $one;
+    }
+    return $out;
+}
+function add_calls($calls)
+{
+    return call_named($calls, 'add_chain ');
+}
+$payload = "x</acl_file_ext></chain><chain action='proxy' name='ep-injected'><mark_multi_server proto='http' nodes='127.0.0.1:39093:0:1'></mark_multi_server></chain><chain action='continue'><acl_file_ext split='z'>y";
+/* 让 findChain() 认为旧链存在：被拒绝的保存不得先删掉既有 CC 规则。 */
+$attack = run_anticc($payload, '', true);
+if (strpos($attack[0], '不合法') === false
+    || count(add_calls($attack[1])) !== 0
+    || count(call_named($attack[1], 'del_chain ')) !== 0) {
+    $bad[] = 'file_ext_text_injection_forwarded';
+}
+$normal = run_anticc('css|js|woff2', '', true);
+$normal_calls = add_calls($normal[1]);
+if ($normal[0] !== '成功' || count($normal_calls) !== 1
+    || count(call_named($normal[1], 'del_chain ')) !== 1) {
+    $bad[] = 'normal_file_ext_rejected';
+} else {
+    parse_str(substr($normal_calls[0], 10), $params);
+    if (!isset($params['v']) || $params['v'] !== 'css|js|woff2' || $params['table_name'] !== '!anticc') {
+        $bad[] = 'normal_file_ext_changed';
+    }
+}
+$url = run_anticc('', '/static/');
+$url_calls = add_calls($url[1]);
+if ($url[0] !== '成功' || count($url_calls) !== 1 || strpos($url_calls[0], 'url=%2Fstatic%2F') === false) {
+    $bad[] = 'normal_whiteurl_rejected';
+}
+printf("anticc_file_ext_xml %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _anticc_ext_out="$(php "$_anticc_ext_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/vhost/control/anticc.ctl.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/lib/whm.lib.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/lib/access.lib.php" 2>&1)"
+  _anticc_ext_rc=$?
+  rm -rf -- "$_anticc_ext_tmp"
+  if [ "$_anticc_ext_rc" -eq 0 ]; then
+    ok "CC 白名单后缀拒绝 Kangle 节点/代理链注入并保留正常后缀与 URL 白名单"
+  else
+    bad "CC 白名单后缀可闭合 Kangle 节点并注入代理链，或正常规则被误伤"
+    printf '       anticc_file_ext_probe_rc=%s %s\n' "$_anticc_ext_rc" "$_anticc_ext_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 CC 白名单后缀 XML 注入校验\n'
+fi
+
 # ── 站点改密/改库密必须验证当前登录密码（敏感操作再认证） ──────────────
 # 管理员改密早已强制 oldpasswd；站点用户只要持有会话（XSS、共享电脑、会话
 # 被盗）就能直接改面板/FTP 密码与数据库密码，无需任何再认证。必须补齐。

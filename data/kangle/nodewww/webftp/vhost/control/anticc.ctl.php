@@ -127,13 +127,6 @@ class AnticcControl extends Control
 		if(!array_key_exists($mode, $mode_list))exit('未知防护模式');
 		$msg = $mode_list[$mode]['html'];
 
-		// 重配前先清旧链。原实现忽略删除结果：删除失败又追加新链时，
-		// 新旧两套 CC 阈值会同时生效，实际拦截强度与页面设置不一致。
-		if ($this->access->findChain(TABLENAME, TABLENAME)
-			&& !$this->access->delChainByName(TABLENAME, TABLENAME)) {
-			exit('清除旧防护规则失败，请重试');
-		}
-
 		$request = intval(ep_request_str('request'));
 		$second = intval(ep_request_str('second'));
 		$whiteip = ep_request_str('whiteip', '', null, false);
@@ -170,9 +163,35 @@ class AnticcControl extends Control
 			}
 		}
 		if(!empty($whiteext)){
-			$modeles['acl_file_ext'] = array('revers' => 1, 'icase' => 1, 'split' => '|', 'v' => $whiteext);
+			/* 白名单后缀最终进入 acl_file_ext 的元素文本
+			 * （<acl_file_ext split='|'>V</acl_file_ext>），真实 kangle 3.5.21.16
+			 * 不转义 < > &：带 </acl_file_ext></chain><chain action='proxy'> 的
+			 * 载荷会闭合当前节点，在 root 加载的 access.xml 里新增代理链，把节点
+			 * 回源指向回环或内网服务。入口只接受后缀字符（含 | 与换行分隔）。 */
+			$exts = array();
+			foreach(preg_split('/[\r\n|]+/', $whiteext) as $ext){
+				$ext = trim($ext);
+				if($ext === '')continue;
+				if(!preg_match('/^[A-Za-z0-9._+~-]{1,64}$/', $ext) || count($exts) >= 100){
+					exit('文件后缀不合法：只能包含字母、数字与 . _ + ~ -，多个后缀用 | 分隔');
+				}
+				$exts[] = $ext;
+			}
+			if(!empty($exts)){
+				$modeles['acl_file_ext'] = array('revers' => 1, 'icase' => 1, 'split' => '|', 'v' => implode('|', $exts));
+			}
 		}
 		$modeles['mark_anti_cc'] = array('request' => $request, 'second' => $second, 'wl' => $wl, 'fix_url' => $fix_url, 'skip_cache' => $skip_cache, 'msg' => $msg);
+
+		// 重配前先清旧链。原实现忽略删除结果：删除失败又追加新链时，
+		// 新旧两套 CC 阈值会同时生效，实际拦截强度与页面设置不一致。
+		// 删除必须放在全部参数校验之后：原顺序对非法后缀也会先清链再报错，
+		// 一次被拒绝的保存就把站点既有 CC 防护静默关掉。
+		if ($this->access->findChain(TABLENAME, TABLENAME)
+			&& !$this->access->delChainByName(TABLENAME, TABLENAME)) {
+			exit('清除旧防护规则失败，请重试');
+		}
+
 		$result = $this->access->addChain(TABLENAME, $arr, $modeles);
 
 		if (!$result) {
