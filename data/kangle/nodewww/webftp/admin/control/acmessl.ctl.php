@@ -864,18 +864,43 @@ class AcmesslControl extends control
 	{
 		$uid = intval($uid);
 		$gid = intval($gid);
+		$docRoot = rtrim(strval($docRoot), '/');
 
-		/* doc_root 通常位于站点用户可写的 vhost 主目录下，站点用户可以先把它
-		 * 换成软链：旧实现 is_dir() 会跟随软链，随后 mkdir()/chown()/chgrp()
-		 * 也以 root 身份作用到软链目标（例如 mkdir 在 /etc 下建目录、把 /etc
-		 * 的属主改成站点 uid），签/续证书这种常规后台动作即可被用来提权。
-		 * 这里拒绝 doc_root 本身是软链，并在 mkdir 之后再确认一次类型。 */
-		if (is_link($docRoot)) {
+		if ($docRoot === '' || $docRoot[0] !== '/') {
 			return false;
 		}
 
-		if (!is_dir($docRoot)) {
-			if (!@mkdir($docRoot, 0750, true)) {
+		/* doc_root 通常位于站点用户可写的 vhost 主目录下，站点用户可以替换
+		 * 其中任意一段（不只是最后一段）：例如把 doc_root/wwwroot 的父级换成
+		 * 软链后，is_dir() 会跟随软链，随后 mkdir()/chown()/chgrp() 也以 root
+		 * 身份作用到软链目标（在 /etc 下建目录、把目标属主改成站点 uid），
+		 * 签/续证书这种常规后台动作即可被用来提权。这里从 / 开始逐段检查，
+		 * 任一段是软链就失败关闭；缺失的段用单层 mkdir 逐级创建。 */
+		$parts = explode('/', trim($docRoot, '/'));
+
+		if (empty($parts)) {
+			return false;
+		}
+
+		$walk = '';
+
+		foreach ($parts as $part) {
+			if ($part === '' || $part === '.') {
+				continue;
+			}
+
+			$walk .= '/' . $part;
+
+			if (is_link($walk)) {
+				return false;
+			}
+
+			if (!file_exists($walk)) {
+				if (!@mkdir($walk, 0750)) {
+					return false;
+				}
+			}
+			elseif (!is_dir($walk)) {
 				return false;
 			}
 		}

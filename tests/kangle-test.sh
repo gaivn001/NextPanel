@@ -10392,6 +10392,86 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过证书部署 doc_root 软链校验\n'
 fi
 
+# ── 证书部署不得跟随 doc_root 中任意一段父级软链 ─────────────────
+# 上一轮已拒绝「最后一段是软链」，但站点用户可替换更高层目录：
+# doc_root=/home/ftp/site/tenant/wwwroot 中把 tenant 换成指向 /etc 的软链，
+# ensureDocRoot 的 is_link(最后一段) 为假，mkdir/chown 仍会作用到软链目标。
+# 探针构造 base/link -> outside，要求 ensureDocRoot 拒绝且不在 outside 下建目录。
+_acparent_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_acparent_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_acparent_tmp/probe.php" <<'PHPEOF'
+<?php
+function ep_extract_method($src, $name)
+{
+    $p = strpos($src, 'function ' . $name . '(');
+    if ($p === false) { return ''; }
+    $b = strpos($src, '{', $p);
+    $depth = 0;
+    for ($i = $b; $i < strlen($src); $i++) {
+        if ($src[$i] === '{') { $depth++; }
+        elseif ($src[$i] === '}') {
+            $depth--;
+            if ($depth === 0) { return substr($src, $p, $i - $p + 1); }
+        }
+    }
+    return '';
+}
+$src = file_get_contents($argv[1]);
+$m = ep_extract_method($src, 'ensureDocRoot');
+if ($m === '') { fwrite(STDERR, "acmessl_parent probe_error:method_missing\n"); exit(2); }
+eval('class EpAcmesslParentProbe { ' . $m . ' }');
+$work = $argv[2];
+@mkdir($work . '/base', 0777, true);
+@mkdir($work . '/outside', 0777, true);
+$link = $work . '/base/link';
+@unlink($link);
+@symlink($work . '/outside', $link);
+
+$o = new EpAcmesslParentProbe();
+$bad = array();
+
+if ($o->ensureDocRoot($link . '/sub', 1234, 1234)) {
+    $bad[] = 'parent_symlink_accepted';
+}
+
+if (is_dir($work . '/outside/sub')) {
+    $bad[] = 'parent_symlink_mkdir_followed';
+}
+
+if (function_exists('posix_geteuid') && posix_geteuid() === 0
+    && is_dir($work . '/outside/sub') && @fileowner($work . '/outside/sub') === 1234) {
+    $bad[] = 'parent_symlink_chown_followed';
+}
+
+$nested = $work . '/new/a/b';
+if (!$o->ensureDocRoot($nested, 0, 0) || !is_dir($nested)) {
+    $bad[] = 'normal_nested_broken';
+}
+
+$real = $work . '/real';
+@mkdir($real, 0777, true);
+if (!$o->ensureDocRoot($real, 0, 0)) {
+    $bad[] = 'normal_existing_rejected';
+}
+
+printf("acmessl_docroot_parent %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _acparent_out="$(php "$_acparent_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/admin/control/acmessl.ctl.php" \
+    "$_acparent_tmp/work" 2>&1)"
+  _acparent_rc=$?
+  rm -rf -- "$_acparent_tmp"
+  if [ "$_acparent_rc" -eq 0 ]; then
+    ok "证书部署拒绝 doc_root 任意一段父级软链，普通多级目录创建不变"
+  else
+    bad "证书部署跟随 doc_root 父级软链建目录/改属主，或普通目录创建异常"
+    printf '       acmessl_parent_probe_rc=%s %s\n' "$_acparent_rc" "$_acparent_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过证书部署父级软链校验\n'
+fi
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

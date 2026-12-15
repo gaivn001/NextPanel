@@ -26,6 +26,18 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 证书部署改为拒绝 `doc_root` 中任意一段父级软链。上一轮只拦住了
+  「`doc_root` 最后一段是软链」，但站点用户可以替换更高层目录：把
+  `doc_root` 的父级换成指向 `/etc` 的软链后，`is_link()` 对最后一段为假，
+  `ensureDocRoot()` 的递归 `mkdir()`/`chown()`/`chgrp()` 仍会以 root 身份作用到
+  软链目标（在站点外建目录、把目标属主改成站点 uid），签/续证书即可触发提权。
+  现从 `/` 开始逐段 `is_link()` 检查，缺失的段用单层 `mkdir()` 逐级创建，任一段
+  是软链即失败关闭；普通多级目录创建与已有目录复用不变。行为探针构造
+  `base/link -> outside` 后调用真实 `ensureDocRoot()`：旧实现 RED
+  `acmessl_docroot_parent BAD:parent_symlink_accepted,parent_symlink_mkdir_followed,parent_symlink_chown_followed`
+  （`PASS=1344 FAIL=1`），修复后 GREEN `acmessl_docroot_parent all_ok`
+  （`PASS=1345 FAIL=0`）；仅撤回生产修复、保留探针后重新得到相同 RED，恢复后
+  再次 GREEN。非 root 的 CI runner 仍断言父级软链被拒绝且站点外未建出目录。
 - 证书部署不再对软链形式的 `doc_root` 执行 root `mkdir`/`chown`/`chgrp`。
   `acmessl.ctl.php::ensureDocRoot()` 在签/续证书时以面板进程（root）身份确保站点
   目录存在并改属主，但 `doc_root` 通常位于站点用户可写的 vhost 主目录下：站点
