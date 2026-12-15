@@ -26,6 +26,18 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 站点迁移/备份打包不再跟随站点软链读取站点外文件。`shell.whm` 的
+  `backup_web_system`（`runas='system'`，root）与 `backup_web`（`runas='user'`）
+  都直接对 `${vhfile:/}*` 打包，而 7z 默认**跟随**软链：站点用户只要在自己的
+  doc_root 里建一条 `x -> /root/.ssh/id_rsa`，root 打包时就会把目标内容当作
+  普通文件写进迁移包（实测归档条目为 `A -rw-r--r--`，内容即目标文件），随后
+  随迁移/备份传输到站点目录之外。PHP 侧的 `backup.api::listFileEx()` 早前已
+  逐条跳过软链，但这条 kangle 模板走的是 shell 通配，完全绕过了那层检查。
+  现给两条打命令都加 `-snl`（软链按软链存储，不读目标内容），打包语义与
+  PHP 侧一致。探针分两段：结构断言 `shell.whm` 两条命令含 `-snl`（旧模板 RED
+  `PASS=1350 FAIL=1`，修复后 GREEN `PASS=1351 FAIL=0`），以及用仓库内真实 7z
+  实测「默认跟随会把 secret 打进归档、`-snl` 只存 `lrwxrwxrwx` 且不含内容」，
+  反向验证仅撤回模板改动、保留探针后重得相同 RED，恢复后再次 GREEN。
 - 证书 API 的 acme.sh 证书目录解析不再接受穿越域名。`api/control/cert.ctl.php::getCertDir()`
   与 admin 端 `acmessl::getCertDir()` 是同源实现，但只有后者加了域名白名单：域名被直接
   拼成 `<acmeHome>/<domain>`（再补 `_ecc`），`domain=../evil` 时 `is_dir()` /

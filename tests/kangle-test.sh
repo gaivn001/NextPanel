@@ -10850,6 +10850,53 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过证书目录穿越校验\n'
 fi
 
+# ── 站点迁移备份：root 打包不得跟随站点软链 ─────────────────────────
+# shell.whm 的 backup_web_system 以 runas='system'（root）对 ${vhfile:/}* 打包，
+# 7z 默认会「跟随」软链把目标内容当普通文件写进归档（实测：站点内 link ->
+# /root/.ssh/id_rsa 时，归档里 link 是 A -rw-r--r--，内容是私钥）。站点用户
+# 随手建一条软链，root 就会把站点外任意文件塞进迁移包并随迁移传输。
+# backup_web（runas=user）同样加了 -snl，保证打包语义一致。
+_whm_file="$ROOT/data/kangle/webadmin/shell.whm"
+if [ -f "$_whm_file" ]; then
+  _whm_ok=1
+  grep -A8 "name='backup_web' async" "$_whm_file" | grep -q -- '-snl' || _whm_ok=0
+  grep -A4 "name='backup_web_system' async" "$_whm_file" | grep -q -- '-snl' || _whm_ok=0
+  if [ "$_whm_ok" -eq 1 ]; then
+    ok "站点备份打包使用 -snl，不跟随站点软链读取站点外文件"
+  else
+    bad "站点备份打包未禁用软链跟随（root 可被打包进程读出任意文件）"
+    grep -n "name='backup_web" -A 3 "$_whm_file" | head -12
+  fi
+else
+  bad "缺少 shell.whm，无法校验迁移打包参数"
+fi
+
+# 机制验证：同一站点目录，默认跟随 vs -snl 的实际归档差异
+_snl_tmp="$(mktemp -d 2>/dev/null || true)"
+RT7Z_SNL="$ROOT/data/kangle/bin/7z"
+if [ -n "$_snl_tmp" ] && [ -x "$RT7Z_SNL" ]; then
+  mkdir -p "$_snl_tmp/site"
+  printf 'ROOTSECRETMARK\n' > "$_snl_tmp/secret.txt"
+  ln -s "$_snl_tmp/secret.txt" "$_snl_tmp/site/link.txt" 2>/dev/null
+  ( cd "$_snl_tmp" && "$RT7Z_SNL" a -t7z follow.7z site >/dev/null 2>&1 ) || true
+  ( cd "$_snl_tmp" && "$RT7Z_SNL" a -t7z -snl nolink.7z site >/dev/null 2>&1 ) || true
+  _follow_attr="$("$RT7Z_SNL" l -slt "$_snl_tmp/follow.7z" 2>/dev/null | grep -c 'A -rw-r--r--')"
+  _nolink_link="$("$RT7Z_SNL" l -slt "$_snl_tmp/nolink.7z" 2>/dev/null | grep -c 'lrwxrwxrwx')"
+  _follow_leak="$("$RT7Z_SNL" x -so "$_snl_tmp/follow.7z" 2>/dev/null | grep -c 'ROOTSECRETMARK')"
+  _nolink_leak="$("$RT7Z_SNL" x -so "$_snl_tmp/nolink.7z" 2>/dev/null | grep -c 'ROOTSECRETMARK')"
+  if [ "$_follow_leak" -ge 1 ] && [ "$_nolink_leak" -eq 0 ] \
+      && [ "$_nolink_link" -ge 1 ] && [ "$_follow_attr" -ge 1 ]; then
+    ok "7z -snl 实测阻止把软链目标内容写入归档"
+  else
+    bad "7z -snl 行为不符合预期（无法作为软链跟随的防护）"
+    printf '       follow_attr=%s nolink_link=%s follow_leak=%s nolink_leak=%s\n' \
+      "$_follow_attr" "$_nolink_link" "$_follow_leak" "$_nolink_leak"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 7z 不可执行，跳过 -snl 行为验证\n'
+fi
+[ -z "$_snl_tmp" ] || rm -rf -- "$_snl_tmp"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1
