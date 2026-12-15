@@ -10472,6 +10472,90 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过证书部署父级软链校验\n'
 fi
 
+# ── 原生证书 API 部署不得跟随 doc_root 软链（root mkdir/chown） ──
+# api/control/cert.ctl.php 的 apply/deploy 走另一份 ensureDir()：旧实现直接
+# @mkdir($dir,0750,true) 后 chown/chgrp，既跟随最后一段软链，也跟随任意父级
+# 软链，与 admin 端修复前同源。这里构造 base/link -> outside 调用真实
+# ensureDir()，要求拒绝且站点外不出现新目录。
+_certdir_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_certdir_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_certdir_tmp/probe.php" <<'PHPEOF'
+<?php
+function ep_extract_method($src, $name)
+{
+    $p = strpos($src, 'function ' . $name . '(');
+    if ($p === false) { return ''; }
+    $b = strpos($src, '{', $p);
+    $depth = 0;
+    for ($i = $b; $i < strlen($src); $i++) {
+        if ($src[$i] === '{') { $depth++; }
+        elseif ($src[$i] === '}') {
+            $depth--;
+            if ($depth === 0) { return substr($src, $p, $i - $p + 1); }
+        }
+    }
+    return '';
+}
+$src = file_get_contents($argv[1]);
+$m = ep_extract_method($src, 'ensureDir');
+if ($m === '') { fwrite(STDERR, "cert_api_dir probe_error:method_missing\n"); exit(2); }
+eval('class EpCertApiDirProbe { ' . $m . ' }');
+$work = $argv[2];
+@mkdir($work . '/base', 0777, true);
+@mkdir($work . '/outside', 0777, true);
+$link = $work . '/base/link';
+@unlink($link);
+@symlink($work . '/outside', $link);
+
+$o = new EpCertApiDirProbe();
+$bad = array();
+
+/* 父级软链：link/sub 的父级是软链，旧实现会在 outside 下建出 sub。 */
+if ($o->ensureDir($link . '/sub', 1234, 1234)) {
+    $bad[] = 'parent_symlink_accepted';
+}
+if (is_dir($work . '/outside/sub')) {
+    $bad[] = 'parent_symlink_mkdir_followed';
+}
+
+/* 最后一段软链：旧实现 is_dir() 为真，直接 chown/chgrp 到软链目标。 */
+if ($o->ensureDir($link, 1234, 1234)) {
+    $bad[] = 'final_symlink_accepted';
+}
+if (function_exists('posix_geteuid') && posix_geteuid() === 0
+    && @fileowner($work . '/outside') === 1234) {
+    $bad[] = 'final_symlink_chown_followed';
+}
+
+/* 对照组：站点内普通多级目录创建、已存在目录复用必须保持成功。 */
+$nested = $work . '/new/a/b';
+if (!$o->ensureDir($nested, 0, 0) || !is_dir($nested)) {
+    $bad[] = 'normal_nested_broken';
+}
+$real = $work . '/real';
+@mkdir($real, 0777, true);
+if (!$o->ensureDir($real, 0, 0)) {
+    $bad[] = 'normal_existing_rejected';
+}
+
+printf("cert_api_dir %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _certdir_out="$(php "$_certdir_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/api/control/cert.ctl.php" \
+    "$_certdir_tmp/work" 2>&1)"
+  _certdir_rc=$?
+  rm -rf -- "$_certdir_tmp"
+  if [ "$_certdir_rc" -eq 0 ]; then
+    ok "证书 API 部署拒绝 doc_root 软链（含父级），普通目录创建不变"
+  else
+    bad "证书 API 部署跟随 doc_root 软链做 root mkdir/chown"
+    printf '       cert_api_dir_probe_rc=%s %s\n' "$_certdir_rc" "$_certdir_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过证书 API doc_root 软链校验\n'
+fi
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

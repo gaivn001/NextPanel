@@ -26,6 +26,19 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 原生证书 API 的 `ensureDir()` 同样拒绝 `doc_root` 软链。`api/control/cert.ctl.php`
+  是 `?c=cert&a=apply|deploy` 的机器通道，`deployPair()` 与 HTTP-01 验签目录都先调用
+  自带的 `ensureDir()`；它是 admin 端 `ensureDocRoot()` 的同源副本，旧实现
+  `@mkdir($dir, 0750, true)` + `chown()`/`chgrp()` 既不检查最后一段软链，也不检查
+  任何父级：站点用户把 `doc_root` 或其父级换成指向 `/etc` 的软链后，通过证书 API
+  部署证书即可让 root 在站点外建目录、把目标属主改成站点 uid。现改为从 `/` 起
+  逐段 `is_link()` 检查、缺失段单层 `mkdir()`、非目录或软链一律失败关闭；普通多级
+  创建与已存在目录复用不变。行为探针 `base/link -> outside` 调用真实 `ensureDir()`：
+  旧实现 RED
+  `cert_api_dir BAD:parent_symlink_accepted,parent_symlink_mkdir_followed,final_symlink_accepted,final_symlink_chown_followed`
+  （`PASS=1345 FAIL=1`），修复后 GREEN `cert_api_dir all_ok`（`PASS=1346 FAIL=0`）；
+  仅撤回生产修复、保留探针后重得相同 RED，恢复后再次 GREEN。非 root 的 CI runner
+  仍断言软链被拒绝且站点外未建出目录。
 - 证书部署改为拒绝 `doc_root` 中任意一段父级软链。上一轮只拦住了
   「`doc_root` 最后一段是软链」，但站点用户可以替换更高层目录：把
   `doc_root` 的父级换成指向 `/etc` 的软链后，`is_link()` 对最后一段为假，

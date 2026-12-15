@@ -912,11 +912,51 @@ class CertControl extends Control
 	{
 		$uid = intval($uid);
 		$gid = intval($gid);
-		if (!is_dir($dir)) {
-			if (!@mkdir($dir, 0750, true)) {
+		$dir = rtrim(strval($dir), '/');
+
+		if ($dir === '' || $dir[0] !== '/') {
+			return false;
+		}
+
+		/* doc_root 位于站点用户可写的 vhost 主目录下，站点用户可以替换其中任意
+		 * 一段（含最后一段）为软链：旧实现 is_dir() 跟随软链，随后递归
+		 * mkdir()/chown()/chgrp() 会以面板 root 身份作用到软链目标（在站点外
+		 * 建目录、把目标属主改成站点 uid），调用 cert API 部署证书即可提权。
+		 * 这里从 / 开始逐段检查，任一段是软链就失败关闭；缺失的段用单层
+		 * mkdir() 逐级创建，不再让递归 mkdir 顺着软链走。 */
+		$parts = explode('/', trim($dir, '/'));
+
+		if (empty($parts)) {
+			return false;
+		}
+
+		$walk = '';
+
+		foreach ($parts as $part) {
+			if ($part === '' || $part === '.') {
+				continue;
+			}
+
+			$walk .= '/' . $part;
+
+			if (is_link($walk)) {
+				return false;
+			}
+
+			if (!file_exists($walk)) {
+				if (!@mkdir($walk, 0750)) {
+					return false;
+				}
+			}
+			elseif (!is_dir($walk)) {
 				return false;
 			}
 		}
+
+		if (is_link($dir) || !is_dir($dir)) {
+			return false;
+		}
+
 		@chown($dir, $uid);
 		@chgrp($dir, $gid);
 		return true;
