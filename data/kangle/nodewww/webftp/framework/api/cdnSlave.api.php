@@ -181,7 +181,12 @@ class CdnSlaveAPI extends API
 		}
 
 		foreach ($certs as $filename => $filedata) {
-			$filename = basename(strval($filename));
+			$filename = $this->extra_cert_name($filename);
+
+			if ($filename === false) {
+				return array('ok' => false, 'error' => '附加证书文件名非法');
+			}
+
 			$data = $this->decode_payload($filedata);
 
 			if ($data === false || !$this->write_file_atomic($filename, $data)) {
@@ -401,6 +406,24 @@ class CdnSlaveAPI extends API
 		}
 
 		if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]*$/', $name)) {
+			return false;
+		}
+
+		return $name;
+	}
+
+	/**
+	 * 附加证书文件名：与站点无关的全局文件名（<域名>.crt/.key）
+	 *
+	 * 载荷里的 `certs` 是 server:// 绑定引用的证书（主节点按域名取名）。'@' 开头
+	 * 属于 `@<节点>_<站点>` 的 access/cert/key 命名空间，允许写入就等于让对端
+	 * 覆盖任意站点的接入配置或证书（流量劫持 / 串证书），因此直接拒绝。
+	 */
+	private function extra_cert_name($name)
+	{
+		$name = basename(str_replace('\\', '/', strval($name)));
+
+		if ($name === '' || $name[0] === '@' || !$this->safe_filename($name)) {
 			return false;
 		}
 

@@ -26,6 +26,15 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 从节点不再允许「附加证书」占用站点命名空间。`cdnSlave::sync_vhost()` 把载荷里
+  `certs` 的每个文件名 `basename()` 后直接写进**共享** access 目录，而
+  `@<节点>_<站点>.xml/.crt/.key` 正是各站点接入配置与证书的命名空间：对端只要在
+  `certs` 里放一个 `@node1_site1.xml`，就能覆盖任意站点的 access 规则或证书
+  （流量劫持 / 串证书），且只受扩展名白名单约束。新增 `extra_cert_name()`：合法
+  附加证书只允许 `<域名>.crt/.key` 这类全局名，`@` 开头一律拒绝并按失败返回。
+  探针验证 `example.com.crt` 保留、`@node1_site1.xml`、`@node1_site1.key`、
+  `evil.php` 全部拒绝；旧实现 RED `extra_cert_probe_rc=2`（`PASS=1355 FAIL=1`），
+  修复后 GREEN `PASS=1356 FAIL=0`，仅撤回生产修复、保留探针后重得相同 RED。
 - 站点迁移的 root 下载落点不再跟随站点软链覆盖站点外文件。`migrate.ctl::migrateWget()`
   用 `system_wget`（`runas='system'`，root）把归档写到 `doc_root/<账号>.web.7z`，而
   `wget -O` 会跟随软链：站点用户把自己站点目录改名再建同名软链、或预先把

@@ -11088,6 +11088,58 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 ep_dir_no_symlink 校验\n'
 fi
 
+# ── cdnSlave 附加证书文件名不得占用站点命名空间 ──────────────────────
+# 从节点把载荷里的 certs 写进共享 access 目录。'@<节点>_<站点>.*' 是各站点
+# access/cert/key 的命名空间，允许对端用附加证书写进去，就能覆盖任意站点的
+# 接入配置或证书（流量劫持）。附加证书只应是 <域名>.crt/.key 这类全局名。
+_exc_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_exc_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_exc_tmp/probe.php" <<'PHPEOF'
+<?php
+$src = file_get_contents($argv[1]);
+$get = function ($name) use ($src) {
+    $start = strpos($src, 'private function ' . $name . '(');
+    if ($start === false) return false;
+    $open = strpos($src, '{', $start);
+    if ($open === false) return false;
+    $depth = 0;
+    $len = strlen($src);
+    for ($i = $open; $i < $len; ++$i) {
+        if ($src[$i] === '{') ++$depth;
+        elseif ($src[$i] === '}' && --$depth === 0) return substr($src, $start, $i - $start + 1);
+    }
+    return false;
+};
+$m1 = $get('extra_cert_name');
+$m2 = $get('safe_filename');
+if ($m1 === false || $m2 === false) exit(2);
+$m1 = str_replace('private function', 'public function', $m1);
+$m2 = str_replace('private function', 'public function', $m2);
+eval('class CdnCertProbe { ' . $m2 . "\n" . $m1 . ' }');
+$p = new CdnCertProbe();
+$ok = $p->extra_cert_name('example.com.crt');
+$own = $p->extra_cert_name('@node1_site1.xml');
+$ownKey = $p->extra_cert_name('@node1_site1.key');
+$bad = $p->extra_cert_name('evil.php');
+printf("ok=%s own=%s ownkey=%s bad=%s\n",
+    var_export($ok, true), var_export($own, true),
+    var_export($ownKey, true), var_export($bad, true));
+exit($ok === 'example.com.crt' && $own === false && $ownKey === false && $bad === false ? 0 : 1);
+PHPEOF
+  _exc_out="$(php "$_exc_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/api/cdnSlave.api.php" 2>&1)"
+  _exc_rc=$?
+  rm -rf -- "$_exc_tmp"
+  if [ "$_exc_rc" -eq 0 ]; then
+    ok "附加证书文件名不得占用 @节点_站点 命名空间"
+  else
+    bad "附加证书可覆盖任意站点的 access/证书（跨站点劫持）"
+    printf '       extra_cert_probe_rc=%s %s\n' "$_exc_rc" "$_exc_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过附加证书命名空间校验\n'
+fi
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1
