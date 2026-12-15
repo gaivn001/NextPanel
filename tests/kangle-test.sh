@@ -11228,6 +11228,48 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过私钥下载防护校验\n'
 fi
 
+# 迁移中转包落在站点 doc_root（<账号>.web.7z 含整站源码与 ssl.key，<账号>.sql.7z
+# 是整库导出），而 .7z 在静态缓存白名单里会被直接下发并公共缓存一年。迁移完成前
+# 或中断后，任何访客都能整包下载；这两个名字是面板保留产物，全局访问表必须拒绝。
+_mig_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_mig_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_mig_tmp/probe.php" <<'PHPEOF'
+<?php
+$cfg = file_get_contents($argv[1]);
+if (!preg_match_all("/acl_reg_path\s+nc='1' path='([^']+)'/", $cfg, $m)) exit(2);
+$re = '';
+foreach ($m[1] as $p) {
+    /* 只取与本类产物相关的规则，避免误取同一访问表里的其他 deny 规则。 */
+    if (strpos($p, '7z') !== false) { $re = $p; break; }
+}
+if ($re === '') exit(2);
+$full = '#' . trim($re, '/') . '#i';
+/* nc='1' 在 kangle 里是忽略大小写；末尾 [.]*$ 覆盖 Windows 去尾点写法。 */
+$must_deny = array('/t.web.7z', '/T.WEB.7Z', '/a/b/t.sql.7z', '/t.web.7z.');
+$must_pass = array('/t.zip', '/index.php', '/t.web.7z.txt', '/a.web.zip');
+$bad = array();
+foreach ($must_deny as $p) {
+    if (!preg_match($full, $p)) $bad[] = 'allow:' . $p;
+}
+foreach ($must_pass as $p) {
+    if (preg_match($full, $p)) $bad[] = 'deny:' . $p;
+}
+printf("re=%s bad=%s\n", $re, implode(',', $bad));
+exit(count($bad) === 0 ? 0 : 1);
+PHPEOF
+  _mig_out="$(php "$_mig_tmp/probe.php" "$ROOT/data/kangle/etc/config.xml" 2>&1)"
+  _mig_rc=$?
+  rm -rf -- "$_mig_tmp"
+  if [ "$_mig_rc" -eq 0 ]; then
+    ok "迁移中转包（*.web.7z / *.sql.7z）禁止 HTTP 下载"
+  else
+    bad "迁移中转包可被 HTTP 直下（整站源码与整库导出泄露）"
+    printf '       migrate_deny_probe_rc=%s %s\n' "$_mig_rc" "$_mig_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过迁移包下载防护校验\n'
+fi
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

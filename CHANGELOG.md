@@ -26,6 +26,20 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 迁移中转包禁止 HTTP 下载（整站源码 / 整库导出泄露）。接收端迁移把
+  `<账号>.web.7z`、`<账号>.sql.7z` 下载进站点 `doc_root`，再由 `restore_web`
+  就地解包；`.7z` 在静态资源白名单内，会被当作普通文件直接下发并按
+  `max_age=31536000` 公共缓存一年。迁移完成前（`migrate_complete` 才 unlink）
+  或中断后残留时，任何访客请求 `https://站点/<账号>.web.7z` 即可整包下载：
+  前者含整站源码与 doc_root 里的 `ssl.key`，后者是整库导出。上一轮把面板侧
+  迁移归档从 web 根移到了 tmp，接收端这条链路仍然落在站点根下，属于同一缺陷的
+  漏改面。全局访问表新增 deny 规则 `path='/[^/]*[.](web|sql)[.]7z[.]*$'`
+  （两个名字是面板保留产物，站点正常内容不会使用；末尾任意点覆盖 Windows
+  去尾点写法）。探针把规则当正则实测：`/t.web.7z`、`/T.WEB.7Z`、
+  `/a/b/t.sql.7z`、`/t.web.7z.` 必须命中；`/t.zip`、`/index.php`、
+  `/t.web.7z.txt`、`/a.web.zip` 必须放行。退化为只挡 `*.web.7z` 的旧写法时
+  RED 直接列出漏放行项 `bad=allow:/a/b/t.sql.7z,allow:/t.web.7z.`
+  （`PASS=1358 FAIL=1`），修复后 GREEN `PASS=1359 FAIL=0`。
 - 私钥 HTTP 防护补上 Windows 去尾点写法。`config.xml` 用 `acl_reg_path` 拒绝任意
   `*.key` 被直读（单域名证书私钥就落在站点 doc_root 里），但原模式
   `path='/.*[.]key$'` 只认「正好以 .key 结尾」的路径；Windows 会剥掉文件名末尾的
