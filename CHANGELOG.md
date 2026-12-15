@@ -26,6 +26,16 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 私钥 HTTP 防护补上 Windows 去尾点写法。`config.xml` 用 `acl_reg_path` 拒绝任意
+  `*.key` 被直读（单域名证书私钥就落在站点 doc_root 里），但原模式
+  `path='/.*[.]key$'` 只认「正好以 .key 结尾」的路径；Windows 会剥掉文件名末尾的
+  点，请求 `/ssl.key.` 实际读到的就是 `ssl.key`，规则不匹配即把私钥以静态文件
+  返回（泛域名证书私钥泄露会连带所有使用同一证书的站点）。改为
+  `path='/.*[.]key[.]*$'`，Linux 上多点只是不存在的文件名，无副作用。探针用 PHP
+  把规则当正则实测：`/ssl.key`、`/SSL.KEY`、`/a/b.example.com.key`、`/ssl.key.`
+  必须命中；`/ssl.key.jpg`、`/index.php`、`/certs/chain.crt` 必须放行（避免过宽
+  拦截正常静态资源）。旧模式 RED 两条断言同时失败（`PASS=1357 FAIL=1`），修复后
+  GREEN `PASS=1358 FAIL=0`。
 - 迁移归档不再写进面板自己的 web 根。`api/control/migrate.ctl.php` 的
   `migrate_hello_vh_web()` / `migrate_hello_vh_sql()` 以 root 打包整站与数据库后，
   把归档落在 `safe_dir . '../nodewww/webftp/'`——那正是面板的文档根：`<账号>.web.7z`

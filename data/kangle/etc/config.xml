@@ -86,7 +86,10 @@
 				     不能只挡默认的 ssl.key：单域名证书写成 <domain>.key，同样在 doc_root 下，
 				     漏掉任何 *.key 都等于把私钥交给任意访客。 -->
 			<chain  action='deny' >
-                <acl_reg_path  nc='1' path='/.*[.]key$'></acl_reg_path>
+                <!-- 末尾允许任意个点：Windows 会剥掉文件名尾部的点（ssl.key. 等价于
+                     ssl.key），只锚定 [.]key$ 时该写法直接读到私钥；Linux 上多点
+                     只是不存在的文件名，一并挡掉无副作用。 -->
+                <acl_reg_path  nc='1' path='/.*[.]key[.]*$'></acl_reg_path>
             </chain>
 				<!-- REMOTE_ADDR 必须保持真实连接来源：全局信任 X-Real-Ip 会让访客伪造 IP，
 				     绕过登录节流、IP 封禁并污染审计日志。需要 CDN/反代还原时，

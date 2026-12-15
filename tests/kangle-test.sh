@@ -3939,8 +3939,8 @@ has data/kangle/etc/config.xml "X-Content-Type-Options" \
 # 站点私钥落在 doc_root：全局访问表若不明示 deny，https://站点/<domain>.key
 # 可被任意访客直读。规则不能只匹配 ssl.key——单域名证书的文件名是
 # <domain>.key，与默认 ssl.key 完全不同。
-if grep -Fq "path='/.*[.]key\$'" "$ROOT/data/kangle/etc/config.xml"; then
-  ok "全局访问表拒绝 HTTP 直读任意 *.key 私钥"
+if grep -Fq "path='/.*[.]key[.]*\$'" "$ROOT/data/kangle/etc/config.xml"; then
+  ok "全局访问表拒绝 HTTP 直读任意 *.key 私钥（含 Windows 去尾点写法）"
 else
   bad "私有密钥仍可被 HTTP 直读（规则只挡 ssl.key）"
 fi
@@ -11188,6 +11188,44 @@ PHPEOF
   fi
 else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过迁移归档落点校验\n'
+fi
+
+# ── 私钥 HTTP 防护规则：覆盖 Windows 去尾点写法 ──────────────────────
+# config.xml 用 acl_reg_path 拒绝 .key 下载。Windows 会剥掉文件名末尾的点，
+# 请求 ssl.key. 实际读到的就是 ssl.key；只锚定 [.]key$ 的规则在 Windows 节点上
+# 会把私钥发给任意访客（泛域名证书私钥泄露即影响同证书的所有站点）。
+_deny_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_deny_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_deny_tmp/probe.php" <<'PHPEOF'
+<?php
+$cfg = file_get_contents($argv[1]);
+if (!preg_match("/acl_reg_path\s+nc='1' path='([^']+)'/", $cfg, $m)) exit(2);
+$re = $m[1];
+/* kangle 的 path 值是「/包裹」的模式片段（没有结尾分隔符），换 # 分隔并追加 i。 */
+$full = '#' . trim($re, '/') . '#i';
+$must_deny = array('/ssl.key', '/SSL.KEY', '/a/b.example.com.key', '/ssl.key.');
+$must_pass = array('/ssl.key.jpg', '/index.php', '/certs/chain.crt');
+$bad = array();
+foreach ($must_deny as $p) {
+    if (!preg_match($full, $p)) $bad[] = 'allow:' . $p;
+}
+foreach ($must_pass as $p) {
+    if (preg_match($full, $p)) $bad[] = 'deny:' . $p;
+}
+printf("re=%s bad=%s\n", $re, implode(',', $bad));
+exit(count($bad) === 0 ? 0 : 1);
+PHPEOF
+  _deny_out="$(php "$_deny_tmp/probe.php" "$ROOT/data/kangle/etc/config.xml" 2>&1)"
+  _deny_rc=$?
+  rm -rf -- "$_deny_tmp"
+  if [ "$_deny_rc" -eq 0 ]; then
+    ok "私钥 HTTP 防护覆盖 ssl.key 与 Windows 去尾点写法"
+  else
+    bad "私钥防护规则漏掉去尾点/大小写写法，Windows 节点可下载私钥"
+    printf '       key_deny_probe_rc=%s %s\n' "$_deny_rc" "$_deny_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过私钥下载防护校验\n'
 fi
 
 printf '\n----------------------------------------------\n'
