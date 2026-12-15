@@ -26,6 +26,18 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 面板保留目录（`/logs/`、`/backup/`）禁止 HTTP 下载。上一轮只挡住了访问日志
+  `/logs/`，同一类落点还有 `backup/`：`mysql_dump_out` 写
+  `<站点>/backup/<站点>_<时间戳>.sql.7z`、`bakupweb` 写同名 `.web.7z`，
+  `mysqldumpin` 还接受 `.zip`。两者都在 `doc_root` 内，`log` 在静态资源缓存
+  白名单里、`3312` 的 `sql|log|...` deny 链又只作用于面板端口，因此站点端口上
+  `/backup/<站点>_<时间戳>.*`（时间戳可枚举）与 `/logs/access.log` 一起构成
+  可下载面。规则合并为 `path='/(logs|backup)/'`（仍不带 `acl_listen_ports`）。
+  探针同步扩到 `/backup/site_20260101_120000.web.7z`、`/BACKUP/a.zip` 必须命中，
+  `/blog/backup.html` 必须放行。把规则收窄回 `/logs/`（即漏掉 `backup/`）的
+  反向 RED 为 `PASS=1360 FAIL=1`，
+  `logs_deny_probe_rc=1 re=/logs/ bad=allow:/backup/site_20260101_120000.web.7z,allow:/BACKUP/a.zip`；
+  修复后 GREEN `PASS=1361 FAIL=0`。
 - 站点访问日志目录禁止 HTTP 下载。面板建站时把每个站点的访问日志写成
   `doc_root/logs/access.log`（`log_file='logs/access.log'`；站点打包命令
   `-xr0!logs` 也印证该目录就落在站点根内）。`log` 在静态资源缓存白名单里，

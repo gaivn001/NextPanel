@@ -11385,8 +11385,9 @@ foreach ($x->xpath('//request/table/chain') as $chain) {
 if ($found === null) exit(2);
 /* kangle 的 path 值直接就是正则片段（不带定界符），用 # 定界并追加 i 复现 nc='1'。 */
 $full = '#' . $found . '#i';
-$must_deny = array('/logs/access.log', '/LOGS/ACCESS.LOG', '/logs/2026/access.log.1.gz', '/a/logs/b.txt');
-$must_pass = array('/index.php', '/blog/logs.html', '/logs', '/assets/app.js');
+$must_deny = array('/logs/access.log', '/LOGS/ACCESS.LOG', '/logs/2026/access.log.1.gz', '/a/logs/b.txt',
+    '/backup/site_20260101_120000.web.7z', '/BACKUP/a.zip');
+$must_pass = array('/index.php', '/blog/logs.html', '/logs', '/assets/app.js', '/blog/backup.html');
 $bad = array();
 foreach ($must_deny as $p) {
     if (!preg_match($full, $p)) { $bad[] = 'allow:' . $p; }
@@ -11402,9 +11403,9 @@ PHPEOF
   _logs_rc=$?
   rm -rf -- "$_logs_tmp"
   if [ "$_logs_rc" -eq 0 ]; then
-    ok "站点访问日志目录（/logs/）禁止 HTTP 下载且规则不限端口"
+    ok "面板保留目录（/logs/、/backup/）禁止 HTTP 下载且规则不限端口"
   else
-    bad "站点访问日志可被任意访客下载（/logs/access.log 泄露访客 IP 与 URL）"
+    bad "面板保留目录可被任意访客下载（访问日志 / 站点备份泄露）"
     printf '       logs_deny_probe_rc=%s %s\n' "$_logs_rc" "$_logs_out"
   fi
 else

@@ -100,15 +100,16 @@
 			<chain  action='deny' >
                 <acl_reg_path  nc='1' path='/[^/]*[.](web|sql)[.]7z[.]*$'></acl_reg_path>
             </chain>
-				<!-- 站点访问日志禁止 HTTP 下载：面板建站时把每个站点的访问日志写成
-				     doc_root/logs/access.log（log_file='logs/access.log'，站点打包时
-				     -xr0!logs 也印证该目录就落在站点根内）。log 在静态资源缓存白名单
-				     内，而 3312 的 deny 规则只管面板端口，站点端口上没有任何拦截：
-				     任意访客 GET /logs/access.log 即可下载全站访问日志（访客 IP、含
-				     token/邮箱的完整 URL、Referer、UA），并被公共缓存一年。logs/ 是
-				     面板保留目录，站点正常内容不会放在这里。 -->
+				<!-- 站点面板保留目录禁止 HTTP 下载：logs/ 是每个站点的访问日志
+				     （log_file='logs/access.log'），backup/ 是站点数据库导出与整站
+				     打包的落点（mysql_dump_out、bakupweb 都写 <站点>/backup/）。
+				     两者都在 doc_root 内，而 log 在静态资源缓存白名单里、3312 的
+				     sql|log|... deny 链又只作用于面板端口：站点端口上任意访客都能
+				     GET /logs/access.log 拿走全站访问日志（访客 IP、含 token 的完整
+				     URL、Referer、UA），或按时间猜 /backup/<站点>_<时间戳>.* 拿走
+				     备份。这两个目录名由面板建站时生成，站点正常内容不会放在这里。 -->
 			<chain  action='deny' >
-                <acl_reg_path  nc='1' path='/logs/'></acl_reg_path>
+                <acl_reg_path  nc='1' path='/(logs|backup)/'></acl_reg_path>
             </chain>
 				<!-- REMOTE_ADDR 必须保持真实连接来源：全局信任 X-Real-Ip 会让访客伪造 IP，
 				     绕过登录节流、IP 封禁并污染审计日志。需要 CDN/反代还原时，
