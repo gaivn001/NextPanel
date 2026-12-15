@@ -96,15 +96,15 @@ class WebappAPI extends API
 
 		// appid 来自请求：不编码时 & / # 会截断查询串，请求到错误的远端动作。
 		$url = 'https://' . $store . '/admin/?c=webapp&a=info&appid=' . urlencode(strval($appid));
-		$opts = array(
-			'http' => array('method' => 'GET', 'timeout' => 10)
-			);
-		$msg = @file_get_contents($url, false, stream_context_create($opts));
+		// 普通 PHP 流会在校验后自行重解析 DNS，并可能受运行时代理配置影响；
+		// 与安装包下载统一走 curl 钉址，且元数据始终 HTTPS-only。
+		$response = ep_safe_http_request($url, true);
 
-		if ($msg === FALSE) {
+		if (!is_array($response) || $response['code'] !== 0) {
 			$this->err_msg = 'cann\'t connect to host';
 			return false;
 		}
+		$msg = $response['body'];
 
 		$whm = new DOMDocument();
 

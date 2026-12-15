@@ -78,9 +78,7 @@ class RestoreAPI extends API
 		/* mysqlEnv() 把数据库口令写进进程环境变量（避免出现在 exec/ps 的 argv）。
 		 * PHP-FPM 工作进程的 environ 会在请求之间复用，不清理就会让口令残留在
 		 * 后续请求里；请求结束（对象析构）时立即清除。 */
-		if ($this->os != 'win') {
-			@putenv('MYSQL_PWD');
-		}
+		@putenv('MYSQL_PWD');
 
 		/* 还原工作目录：chdir 是进程级状态，PHP-FPM 工作进程跨请求复用，
 		 * 不还原会让后续请求/任务在错误目录下解析相对路径。 */
@@ -884,10 +882,8 @@ class RestoreAPI extends API
 
 	private function mysqlEnv()
 	{
-		// Linux 下通过环境变量传口令，避免出现在 exec 的 argv / ps 中。
-		if ($this->os != 'win') {
-			@putenv('MYSQL_PWD=' . $this->db_passwd);
-		}
+		// mysql 在 Linux 与 Windows 均支持 MYSQL_PWD，口令不进入 argv。
+		@putenv('MYSQL_PWD=' . $this->db_passwd);
 	}
 
 	private function getMysqlCmdArray($database = null)
@@ -900,10 +896,6 @@ class RestoreAPI extends API
 
 		$this->mysqlEnv();
 		$cmd = array($mysqlexe, '-f', '-u', $this->db_user);
-
-		if ($this->os == 'win') {
-			$cmd[] = '-p' . $this->db_passwd;
-		}
 
 		$cmd[] = '-h';
 		$cmd[] = $this->db_host;
@@ -972,11 +964,6 @@ class RestoreAPI extends API
 
 		$this->mysqlEnv();
 		$cmd .= ' -h ' . escapeshellarg($this->db_host) . '  -f -u ' . escapeshellarg($this->db_user);
-		if ($this->os == 'win') {
-			// Windows 分支没有 MYSQL_PWD，口令直接进 argv；至少做 shell 转义，
-			// 否则含空格/& 的口令会被拆分或注入命令。
-			$cmd .= ' -p' . escapeshellarg($this->db_passwd);
-		}
 
 		return $cmd;
 	}
@@ -993,11 +980,6 @@ class RestoreAPI extends API
 		$cmd .= '"';
 		$this->mysqlEnv();
 		$cmd .= ' -h ' . escapeshellarg($this->db_host) . '  -f -u ' . escapeshellarg($this->db_user);
-		if ($this->os == 'win') {
-			// Windows 分支没有 MYSQL_PWD，口令直接进 argv；至少做 shell 转义，
-			// 否则含空格/& 的口令会被拆分或注入命令。
-			$cmd .= ' -p' . escapeshellarg($this->db_passwd);
-		}
 
 		return $cmd;
 	}

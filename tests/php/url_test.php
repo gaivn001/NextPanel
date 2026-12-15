@@ -126,6 +126,24 @@ check('本地 NAT64 前缀整体拒绝',
 check('Teredo 前缀整体拒绝',
 	ep_url_ips_are_public(array('2001:0:4136:e378:8000:63bf:3fff:fdd2')), false);
 
+/* ── DNS 钉址：校验与连接必须共用同一份解析结果 ─────────────── */
+$t = ep_http_target('https://example.com:8443/a', true, array('8.8.8.8', '1.1.1.1'));
+check('公网域名生成 curl --resolve 目标', is_array($t) ? $t['resolve'] : false, 'example.com:8443:8.8.8.8');
+check('钉址保留原 URL（SNI/证书主机名不变）', is_array($t) ? $t['url'] : false, 'https://example.com:8443/a');
+check('钉址默认 HTTPS 端口', ep_http_target('https://example.com/', true, array('8.8.8.8'))['resolve'], 'example.com:443:8.8.8.8');
+check('IPv6 钉址加方括号，避免 curl 参数歧义',
+	ep_http_target('http://[2606:4700:4700::1111]/', true)['resolve'],
+	'2606:4700:4700::1111:80:[2606:4700:4700::1111]');
+check('公网 A + 私网 AAAA 整体拒绝，不挑公网结果连接',
+	ep_http_target('http://example.com/', true, array('8.8.8.8', '::1')), false);
+check('解析结果为空拒绝', ep_http_target('http://example.com/', true, array()), false);
+check('伪造的非法解析结果拒绝', ep_http_target('http://example.com/', true, array('not-an-ip')), false);
+check('节点迁移可显式允许内网，但仍生成钉址',
+	ep_http_target('http://node.internal:3312/api/', false, array('10.0.0.8'))['resolve'],
+	'node.internal:3312:10.0.0.8');
+check('非公网模式仍拒绝非 HTTP 协议', ep_http_target('file:///etc/passwd', false, array('10.0.0.8')), false);
+check('非公网模式仍拒绝 userinfo', ep_http_target('http://u:p@node.internal/', false, array('10.0.0.8')), false);
+
 /* ── 汇总 ─────────────────────────────────────────────────── */
 printf("\n----------------------------------------------\n");
 printf("PHP url_test: PASS=%d FAIL=%d\n", $pass, $fail);

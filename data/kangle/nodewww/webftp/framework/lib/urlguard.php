@@ -167,19 +167,23 @@ function ep_ipv4_bin_is_public($bin)
 }
 
 /**
- * 是否为可安全请求的公网 HTTP(S) 地址。
+ * 解析 HTTP(S) URL，并生成可直接交给 curl --resolve 的固定目标。
  *
- * 规则：仅 http/https；拒绝 `user:pass@host` 混淆写法；主机必须是公网 IP 或
- * 能解析出公网 IP；拒绝私有 / 保留 / 回环 / 链路本地 / 100.64.0.0/10（运营商
- * 级 NAT）/ 0.0.0.0/8 网段。
+ * 校验与连接必须使用同一次解析结果：只返回 true/false 的旧接口会让 wget 随后
+ * 再解析一次，攻击者可用 TTL=0 的 DNS 在两次解析间把公网 A 换成 127.0.0.1 或
+ * 云元数据地址（DNS rebinding）。这里把已校验 IP 一并返回，传输层用 --resolve
+ * 钉住它；URL 中的主机名保持不变，因此 TLS SNI 与证书主机名校验仍然有效。
  *
- * 注意：本函数只做「发起前」校验，不防 DNS 重绑定与目标站点的重定向；对不可信
- * 来源仍应在节点侧限制协议与出口网络。
+ * 第三个参数仅供离线测试注入解析结果；生产调用不得传入，避免绕过真实 DNS。
+ * $public_only=false 用于管理员配置的节点间迁移（允许内网地址），但仍要求
+ * HTTP(S)、无 userinfo、解析结果全部是合法 IP，并同样钉住首条结果。
  *
- * @param mixed $url
- * @return bool
+ * @param mixed      $url
+ * @param bool       $public_only
+ * @param array|null $resolved_ips
+ * @return array|false url/host/port/ip/resolve；非法目标返回 false
  */
-function ep_is_public_http_url($url)
+function ep_http_target($url, $public_only = true, $resolved_ips = null)
 {
 	if (!is_string($url) || $url === '') {
 		return false;
@@ -191,11 +195,13 @@ function ep_is_public_http_url($url)
 		return false;
 	}
 
-	if (!in_array(strtolower($parts['scheme']), array('http', 'https'), true)) {
+	$scheme = strtolower($parts['scheme']);
+
+	if (!in_array($scheme, array('http', 'https'), true)) {
 		return false;
 	}
 
-	// user:pass@host 常用于混淆真实主机，下载场景无此需求。
+	// user:pass@host 常用于混淆真实主机，下载与迁移均无此需求。
 	if (isset($parts['user']) || isset($parts['pass'])) {
 		return false;
 	}
@@ -203,42 +209,90 @@ function ep_is_public_http_url($url)
 	$host = $parts['host'];
 
 	/* parse_url 对 IPv6 字面量保留方括号（https://[2001:db8::1]/ 的 host
-	 * 是 "[2001:db8::1]"），直接交给 filter_var 会判为非法，导致所有 IPv6
-	 * 公网地址被静默拒绝。先去掉方括号再按 IP 校验。 */
+	 * 是 "[2001:db8::1]"），先去掉方括号再做 IP/DNS 校验。 */
 	if (strlen($host) > 2 && $host[0] === '[' && substr($host, -1) === ']') {
 		$host = substr($host, 1, -1);
 	}
 
-	$ips = array();
-
-	if (filter_var($host, FILTER_VALIDATE_IP)) {
-		$ips[] = $host;
+	if ($host === '' || strpos($host, "'") !== false || preg_match('/[\s\x00-\x1f\x7f]/', $host)) {
+		return false;
 	}
-	else {
-		$resolved = @gethostbynamel($host);
 
-		if (is_array($resolved)) {
-			$ips = $resolved;
+	$port = isset($parts['port']) ? intval($parts['port']) : ($scheme === 'https' ? 443 : 80);
+
+	if ($port < 1 || $port > 65535) {
+		return false;
+	}
+
+	if ($resolved_ips === null) {
+		$ips = array();
+
+		if (filter_var($host, FILTER_VALIDATE_IP)) {
+			$ips[] = $host;
 		}
+		else {
+			$resolved = @gethostbynamel($host);
 
-		/* 必须无条件同时查 AAAA：只查 A 会漏掉「公网 A + 私网 AAAA」的
-		 * 混合解析，而 curl 优先走 AAAA，等于放行了一次内网访问。 */
-		if (function_exists('dns_get_record')) {
-			$aaaa = @dns_get_record($host, DNS_AAAA);
+			if (is_array($resolved)) {
+				$ips = $resolved;
+			}
 
-			if (is_array($aaaa)) {
-				foreach ($aaaa as $record) {
-					if (is_array($record) && isset($record['ipv6']) && $record['ipv6'] !== '') {
-						$ips[] = $record['ipv6'];
+			/* 无条件同时查 AAAA：只查 A 会漏掉「公网 A + 私网 AAAA」的混合
+			 * 解析；而传输层可能优先走 AAAA，等于放行一次内网访问。 */
+			if (function_exists('dns_get_record')) {
+				$aaaa = @dns_get_record($host, DNS_AAAA);
+
+				if (is_array($aaaa)) {
+					foreach ($aaaa as $record) {
+						if (is_array($record) && isset($record['ipv6']) && $record['ipv6'] !== '') {
+							$ips[] = $record['ipv6'];
+						}
 					}
 				}
 			}
 		}
 	}
+	else {
+		$ips = $resolved_ips;
+	}
 
 	$ips = array_values(array_unique($ips));
 
-	return ep_url_ips_are_public($ips);
+	if (count($ips) === 0) {
+		return false;
+	}
+
+	foreach ($ips as $ip) {
+		if (!is_string($ip) || !filter_var($ip, FILTER_VALIDATE_IP)) {
+			return false;
+		}
+	}
+
+	if ($public_only && !ep_url_ips_are_public($ips)) {
+		return false;
+	}
+
+	$ip = $ips[0];
+	$resolve_ip = filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) ? '[' . $ip . ']' : $ip;
+
+	return array(
+		'url' => $url,
+		'host' => $host,
+		'port' => $port,
+		'ip' => $ip,
+		'resolve' => $host . ':' . $port . ':' . $resolve_ip,
+	);
+}
+
+/**
+ * 是否为可安全请求的公网 HTTP(S) 地址。
+ *
+ * @param mixed $url
+ * @return bool
+ */
+function ep_is_public_http_url($url)
+{
+	return ep_http_target($url, true) !== false;
 }
 
 /**

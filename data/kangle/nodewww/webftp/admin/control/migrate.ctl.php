@@ -281,7 +281,17 @@ class MigrateControl extends Control
 
 		$arr['host'] = 'localhost';
 		$arr['user'] = $G['db_user'];
-		$arr['passwd'] = $G['db_passwd'];
+		/* root 库口令只写 0600 option file；WHM 与 sh/mysql 命令行仅见路径。 */
+		$safe_dir = isset($GLOBALS['safe_dir']) ? rtrim($GLOBALS['safe_dir'], '/') : '';
+		$defaults = $safe_dir === '' ? false : ep_mysql_write_client_cnf(
+			$safe_dir . '/dbcnf', 'migrate-root.cnf', $G['db_passwd']
+		);
+
+		if ($defaults === false) {
+			$this->migrate_result(500, '无法安全初始化数据库凭据');
+		}
+
+		$arr['defaults'] = $defaults;
 		$arr['file'] = $vh . MYSQL_FILE_EXT;
 		$arr['dbname'] = $this->setting['migrate_prefix'] . $vh;
 		$call = 'system_mysql_dumpin_compress_sql';
@@ -339,8 +349,17 @@ class MigrateControl extends Control
 		}
 
 		$call = 'system_wget';
-		$arr['ext_arg'] = '-c';
+		$arr['ext_arg'] = '-C -';
 		$arr['url'] = $url;
+		/* 节点迁移允许内网地址，但仍钉住本次 DNS 结果，避免校验与连接之间
+		 * 被重绑定；curl 保留原主机名用于 TLS SNI/证书校验。 */
+		$http_target = ep_http_target($url, false);
+
+		if ($http_target === false) {
+			$this->migrate_result(500, '目标服务器地址无法安全解析');
+		}
+
+		$arr['resolve'] = $http_target['resolve'];
 		$target = $vh_info['doc_root'] . '/' . $vh . $file_ext;
 		$arr['file'] = $target;
 

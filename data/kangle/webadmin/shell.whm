@@ -3,28 +3,28 @@
 
 <extend type='shell' name='mysql_dumpin_sql' async='1'>
 	<commands stdin="${vhfile:$file}" runas='user'>
-		<command>${kangle_home}/bin/mysql${exe} -f -h ${url:host} -u ${url:vh} -p${url:passwd}  ${url:vh}</command>
+		<command>${kangle_home}/bin/mysql${exe} --defaults-extra-file='${url:defaults}' -f -h ${url:host} -u ${url:vh} ${url:vh}</command>
 	</commands>
 </extend>
 
 <extend type='shell' name='remote_mysql_dumpin_sql' async='1'>
 	<commands  runas='user'>
-		<command>${kangle_home}/bin/mysqldump${exe} -f -h ${url:rehost} -u ${url:reuser} -p${url:repasswd} ${url:redate}</command>
-		<command>${kangle_home}/bin/mysql${exe} -f -h ${url:host} -u ${url:vh} -p${url:passwd}  ${url:vh}</command>
+		<command>${kangle_home}/bin/mysqldump${exe} --defaults-extra-file='${url:redefaults}' -f -h ${url:rehost} -u ${url:reuser} ${url:redate}</command>
+		<command>${kangle_home}/bin/mysql${exe} --defaults-extra-file='${url:defaults}' -f -h ${url:host} -u ${url:vh} ${url:vh}</command>
 	</commands>
 </extend>
 
 <extend type='shell' name='mysql_dumpin_compress_sql' async='1'>
 	<commands  runas='user'>
 		<command>${kangle_home}/bin/7z${exe} x -so ${vhfile:$file}</command>
-		<command>${kangle_home}/bin/mysql${exe} -f -h ${url:host} -u ${url:vh} -p${url:passwd} ${url:vh}</command>
+		<command>${kangle_home}/bin/mysql${exe} --defaults-extra-file='${url:defaults}' -f -h ${url:host} -u ${url:vh} ${url:vh}</command>
 	</commands>
 </extend>
 
 <extend type='shell' name='system_mysql_dumpin_compress_sql' async='1'>
 	<commands  runas='system'>
 		<command>${kangle_home}/bin/7z${exe} x -so ${vhfile:$file}</command>
-		<command>${kangle_home}/bin/mysql${exe} -f -u '${url:user}' -p'${url:passwd}' '${url:dbname}'</command>
+		<command>${kangle_home}/bin/mysql${exe} --defaults-extra-file='${url:defaults}' -f -u '${url:user}' '${url:dbname}'</command>
 	</commands>
 </extend>
 
@@ -33,14 +33,14 @@
 		<command>${kangle_home}/bin/busybox${exe} mkdir backup</command>
 	</commands>
 	<commands  runas='user'>
-		<command>${kangle_home}/bin/mysqldump${exe} -f -h ${url:host} -u ${url:vh} -p${url:passwd} ${url:vh}</command>
+		<command>${kangle_home}/bin/mysqldump${exe} --defaults-extra-file='${url:defaults}' -f -h ${url:host} -u ${url:vh} ${url:vh}</command>
 		<command>${kangle_home}/bin/7z${exe} a -si${url:vh}.sql ${vhfile:$file}</command>
 	</commands>
 </extend>
 
 <extend type='shell' name='mysql_dumpout_sql_system' async='1'>
 	<commands  runas='system'>
-		<command>${kangle_home}/bin/mysqldump${exe} -f -u '${url:user}' -p'${url:passwd}' '${url:dbname}'</command>
+		<command>${kangle_home}/bin/mysqldump${exe} --defaults-extra-file='${url:defaults}' -f -u '${url:user}' '${url:dbname}'</command>
 		<command>${kangle_home}/bin/7z${exe} a '${url:file}' -si'${url:dbname}'.sql </command>
 	</commands>
 </extend>
@@ -66,16 +66,17 @@
 	</commands>
 </extend>
 
-<!-- 站点下载：首跳公网校验不能覆盖后续 30x，禁止跳转到内网服务。 -->
+<!-- 站点下载与节点迁移：curl 的 resolve 选项钉住面板已校验的 IP，同时仍用
+     URL 原主机名做 TLS SNI/证书校验；noproxy 阻止环境代理接管目标；不跟随 30x。 -->
 <extend type='shell' name='wget' async='1'>
 	<commands  runas='user'>
-		<command>${kangle_home}/bin/wget${exe} --max-redirect=0 ${url:ext_arg} '${url:url}' -O '${vhfile:$file}'</command>
+		<command>${kangle_home}/bin/curl${exe} --fail --silent --show-error --proto '=http,https' --noproxy '*' --max-redirs 0 --resolve '${url:resolve}' ${url:ext_arg} --output '${vhfile:$file}' '${url:url}'</command>
 	</commands>
 </extend>
 
 <extend type='shell' name='system_wget' async='1'>
 	<commands  runas='system'>
-		<command>${kangle_home}/bin/wget${exe} ${url:ext_arg} '${url:url}' -O '${url:file}'</command>
+		<command>${kangle_home}/bin/curl${exe} --fail --silent --show-error --proto '=http,https' --noproxy '*' --max-redirs 0 --resolve '${url:resolve}' ${url:ext_arg} --output '${url:file}' '${url:url}'</command>
 	</commands>
 </extend>
 

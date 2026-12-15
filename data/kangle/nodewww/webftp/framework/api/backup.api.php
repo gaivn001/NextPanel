@@ -89,9 +89,7 @@ class BackupAPI extends API
 		/* mysqlEnv() 把数据库口令写进进程环境变量（避免出现在 exec/ps 的 argv）。
 		 * PHP-FPM 工作进程的 environ 会在请求之间复用，不清理就会让口令残留在
 		 * 后续请求里；请求结束（对象析构）时立即清除。 */
-		if ($this->os != 'win') {
-			@putenv('MYSQL_PWD');
-		}
+		@putenv('MYSQL_PWD');
 
 		/* 释放并发备份互斥锁：正常退出时由进程回收，但显式解锁可避免
 		 * 长生命周期（常驻）环境下锁句柄悬挂。 */
@@ -1413,10 +1411,8 @@ class BackupAPI extends API
 
 	private function mysqlEnv()
 	{
-		// Linux 下通过环境变量传口令，避免出现在 exec 的 argv / ps 中。
-		if ($this->os != 'win') {
-			@putenv('MYSQL_PWD=' . $this->db_passwd);
-		}
+		// mysql/mysqldump 在 Linux 与 Windows 均支持 MYSQL_PWD，口令不进入 argv。
+		@putenv('MYSQL_PWD=' . $this->db_passwd);
 	}
 
 	private function getMysqldumpChCmd()
@@ -1430,10 +1426,6 @@ class BackupAPI extends API
 
 		$this->mysqlEnv();
 		$cmd .= ' -f -h ' . escapeshellarg($this->db_host) . ' -u ' . escapeshellarg($this->db_user);
-		if ($this->os == 'win') {
-			// Windows 分支没有 MYSQL_PWD，口令直接进 argv；至少做 shell 转义。
-			$cmd .= ' -p' . escapeshellarg($this->db_passwd);
-		}
 
 		return $cmd;
 	}
@@ -1449,10 +1441,6 @@ class BackupAPI extends API
 
 		$this->mysqlEnv();
 		$cmd .= '" -f -h ' . escapeshellarg($this->db_host) . ' -u ' . escapeshellarg($this->db_user);
-		if ($this->os == 'win') {
-			// Windows 分支没有 MYSQL_PWD，口令直接进 argv；至少做 shell 转义。
-			$cmd .= ' -p' . escapeshellarg($this->db_passwd);
-		}
 
 		return $cmd;
 	}

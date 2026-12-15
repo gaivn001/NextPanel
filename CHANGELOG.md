@@ -26,6 +26,37 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 应用商店安装包不再进入原生 `webapp.so` 的二次 DNS 下载链路。节点新增
+  `safe_webapp.php`，在实际执行时重新解析并校验公网 HTTPS 地址，以 curl
+  `--resolve` 固定本次 IP、`--noproxy '*'` 禁止环境代理接管、禁用重定向和协议
+  降级；原始 URL 经严格 Base64 单参数传递，不再拼入 WHM shell 模板。下载后先验
+  MD5，再用 7z `-slt` 清单拒绝穿越、绝对路径、控制字符与软链，解压到随机暂存
+  目录后才激活为原生 `appinstall` 约定的 `<appid>.dir`。下载 session 绑定当前
+  站点会话与节点，进度改查对应 shell session，不再查询原生全局下载 map。
+  永久探针覆盖 argv、钉址、摘要、危险归档、会话绑定和路由；另用真实 7-Zip
+  23.01 验证正常 ZIP 完整解包与 `../outside.php` ZIP 在解压前被拒绝（28 项通过）。
+  旧实现反向 RED 为 `PASS=0 FAIL=6`，证明探针不是只在修复代码上自证。
+- 所有已识别的站点下载、节点迁移、cron 与应用商店元数据 URL 请求统一消除
+  DNS 重绑定 TOCTOU：解析阶段同时收集并校验 A/AAAA，拒绝内网、回环、CGNAT、
+  保留段及可映射到私网的 IPv6 过渡地址；传输阶段固定同一解析结果，保留 URL
+  原主机名用于 TLS SNI/证书校验。cron 每次触发时重新解析，不把建站时的 IP
+  永久固化。新增通用安全客户端同时供元数据与 DNS 同步使用，POST 正文经 stdin
+  传递而非进入 argv。旧应用元数据/DNS 接线反向 RED 为 `PASS=17 FAIL=5`，修复后
+  `safe_cron_test` 为 `PASS=22 FAIL=0`。
+- DNS 官方线路/IP 配置同步由明文 HTTP 改为 HTTPS 钉址客户端。该响应会更新
+  `named.conf` 线路数据并原子替换 `ip.conf`，明文传输会让中间人成为配置上游；
+  现在版本检查与配置下载均强制 HTTPS、证书校验、禁代理/重定向，非法 JSON、
+  非 2xx 与当前官方错误页仍按失败关闭，不会写入 BIND 配置。
+- MySQL/Mysqldump 口令不再进入 shell 或客户端 argv。站点与迁移 WHM 命令统一
+  把 `--defaults-extra-file` 作为第一个客户端选项；专用目录要求真实绝对路径、
+  0711、非软链且非 group/other 可写，凭据经独占临时文件、完整写入和原子 rename
+  生成 0600 文件，站点文件仅 chown 给对应 uid。父目录预校验保证经软链创建
+  不存在子目录时，目标位置连空目录也不会残留。备份/恢复（包括 Windows 分支）
+  改用客户端支持的 `MYSQL_PWD`，对象析构时全平台清除。真实 MySQL 8.0.46
+  socket-only 实例的 8 项验证通过：0600/属主、特殊字符口令认证、其它 uid 拒绝
+  读取、真实导入/导出、数据一致性和所有客户端 argv 不含口令。旧 Windows 分支
+  反向 RED 为 `PASS=49 FAIL=6`，修复后 `mysqlcnf_test` 为 `PASS=55 FAIL=0`；
+  单独撤掉父目录预校验可精确得到 `PASS=54 FAIL=1`。
 - 面板保留目录（`/logs/`、`/backup/`）禁止 HTTP 下载。上一轮只挡住了访问日志
   `/logs/`，同一类落点还有 `backup/`：`mysql_dump_out` 写
   `<站点>/backup/<站点>_<时间戳>.sql.7z`、`bakupweb` 写同名 `.web.7z`，

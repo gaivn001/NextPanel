@@ -459,9 +459,14 @@ if grep -q 'function get7zChCmd' "$ROOT/data/kangle/nodewww/webftp/framework/api
 else
   ok "删除 restore 中不可达的 get7zChCmd"
 fi
-grep -Fq "' -p' . escapeshellarg(\$this->db_passwd)" "$ROOT/data/kangle/nodewww/webftp/framework/api/restore.api.php" \
-  && grep -Fq "' -p' . escapeshellarg(\$this->db_passwd)" "$ROOT/data/kangle/nodewww/webftp/framework/api/backup.api.php" \
-  && ok "Windows MySQL 口令参数做 shell 转义" || bad "Windows 口令仍裸拼进命令"
+if grep -Fq "escapeshellarg(\$this->db_passwd)" "$ROOT/data/kangle/nodewww/webftp/framework/api/restore.api.php" \
+  || grep -Fq "escapeshellarg(\$this->db_passwd)" "$ROOT/data/kangle/nodewww/webftp/framework/api/backup.api.php" \
+  || grep -Fq "'-p' . \$this->db_passwd" "$ROOT/data/kangle/nodewww/webftp/framework/api/restore.api.php" \
+  || grep -Fq "'-p' . \$this->db_passwd" "$ROOT/data/kangle/nodewww/webftp/framework/api/backup.api.php"; then
+  bad "备份/恢复仍把 MySQL 口令拼入客户端 argv"
+else
+  ok "备份/恢复全平台通过 MYSQL_PWD 且不暴露口令 argv"
+fi
 # 恢复流程的 chmod 必须只作用于备份目录：旧写法 `chmod 700 <dir> -R *` 会改当前目录全部文件
 if grep -Fq "chmod 700 ' . \$this->backup_dir . ' -R \*'" "$ROOT/data/kangle/nodewww/webftp/framework/api/restore.api.php"; then
   bad "restore 的 chmod 仍作用于当前目录"
@@ -3034,25 +3039,13 @@ class EpSpyWrapper
 {
     public static $url = '';
     public static $body = '';
-    private $data = '';
-    private $pos = 0;
-    public function stream_open($path, $mode, $options, &$opened)
-    {
-        self::$url = $path;
-        $this->data = self::$body;
-        $this->pos = 0;
-        return true;
-    }
-    public function stream_read($n)
-    {
-        $r = substr($this->data, $this->pos, $n);
-        $this->pos += strlen($r);
-        return $r;
-    }
-    public function stream_eof() { return $this->pos >= strlen($this->data); }
-    public function stream_stat() { return array(); }
-    public function stream_close() {}
-    public function url_stat($path, $flags) { return array(); }
+    public static $httpsOnly = false;
+}
+function ep_safe_http_request($url, $https_only = false)
+{
+    EpSpyWrapper::$url = $url;
+    EpSpyWrapper::$httpsOnly = $https_only;
+    return array('code' => 0, 'body' => EpSpyWrapper::$body, 'error' => '');
 }
 $GLOBALS['ep_store_setting'] = '';
 function daocall($name, $method, $args)
@@ -3088,15 +3081,12 @@ if ($body === '') {
     $bad[] = 'getinfo_missing';
 }
 else {
-    @stream_wrapper_unregister('http');
-    @stream_wrapper_unregister('https');
-    stream_wrapper_register('http', 'EpSpyWrapper');
-    stream_wrapper_register('https', 'EpSpyWrapper');
     eval('class EPWebappProbe { ' . $body . ' }');
     $probe = new EPWebappProbe();
     EpSpyWrapper::$url = '';
     $r = $probe->getInfo('demo');
     if (strpos(EpSpyWrapper::$url, 'https://webapp.kanglesoft.com/') !== 0) $bad[] = 'store_not_https';
+    if (EpSpyWrapper::$httpsOnly !== true) $bad[] = 'metadata_not_https_only';
     if (strpos(EpSpyWrapper::$url, 'appid=demo') === false) $bad[] = 'appid_not_encoded';
     if (!is_array($r)) $bad[] = 'parse_failed';
     // 自定义镜像：只允许 host[:port]，仍必须走 HTTPS
@@ -3109,10 +3099,10 @@ else {
     EpSpyWrapper::$url = '';
     $r3 = $probe->getInfo('demo');
     if ($r3 !== false || EpSpyWrapper::$url !== '') $bad[] = 'plain_store_fetched';
-    stream_wrapper_restore('http');
-    stream_wrapper_restore('https');
 }
 if (strpos($apiSrc, "'http://webapp.kanglesoft.com") !== false) $bad[] = 'api_plain_store';
+if (strpos($apiSrc, 'file_get_contents($url') !== false) $bad[] = 'metadata_unpinned_stream';
+if (strpos($apiSrc, 'ep_safe_http_request($url, true)') === false) $bad[] = 'metadata_not_pinned';
 if (preg_match("/'verify_peer'\s*=>\s*false/", $apiSrc)) $bad[] = 'api_verify_off';
 if (strpos($ctlSrc, 'ep_is_public_https_url') === false) $bad[] = 'download_not_https_only';
 if (strpos($ctlSrc, "'http://' . \$webapp_url") !== false || strpos($ctlSrc, "'http://' . \$store") !== false) {
@@ -4331,14 +4321,24 @@ if grep -Fq 'http_response_code(500)' "$PMA_CONFIG" \
 else
   bad "phpMyAdmin 密钥生成/持久化失败仍回退公开弱密钥"
 fi
-grep -Fq 'ep_is_public_http_url($arr' "$ROOT/data/kangle/nodewww/webftp/vhost/control/shell.ctl.php" \
+grep -Fq "ep_http_target(\$arr['url'], true)" "$ROOT/data/kangle/nodewww/webftp/vhost/control/shell.ctl.php" \
   && grep -Fq "ep_is_public_https_url(isset(\$appinfo['url'])" "$ROOT/data/kangle/nodewww/webftp/vhost/control/webapp.ctl.php" \
   && ok "站点下载校验地址，应用安装强制 HTTPS" || bad "仍有下载入口未校验地址"
+# 应用包若仍交给 webapp.so，它会在校验后自行做第二次 DNS 解析。
+grep -Fq "name='safe_download'" "$ROOT/data/kangle/webadmin/webapp.whm" \
+  && grep -Fq 'safe_webapp.php' "$ROOT/data/kangle/webadmin/webapp.whm" \
+  && ! grep -Fq "<call name='download' extend='webapp'>" "$ROOT/data/kangle/webadmin/webapp.whm" \
+  && grep -Fq "base64_encode(\$appinfo['url'])" "$ROOT/data/kangle/nodewww/webftp/vhost/control/webapp.ctl.php" \
+  && ok "应用包由节点钉址下载器获取，不再进入原生二次 DNS" \
+  || bad "应用包仍进入 webapp.so，存在 DNS 重绑定窗口"
+grep -Fq "new WhmCall('shell.whm', 'query')" "$ROOT/data/kangle/nodewww/webftp/vhost/control/webapp.ctl.php" \
+  && grep -Fq "\$_SESSION['webapp_download']" "$ROOT/data/kangle/nodewww/webftp/vhost/control/webapp.ctl.php" \
+  && ok "应用下载进度绑定当前站点 WHM 会话" || bad "应用下载进度仍查询原生全局 map"
 # 公网 A + 私网 AAAA 混合解析必须整体拒绝：AAAA 查询不能被「A 为空」挡住，
 # 且所有解析结果统一走 ep_url_ips_are_public() 判定。
 grep -Fq 'function ep_url_ips_are_public' "$ROOT/data/kangle/nodewww/webftp/framework/lib/urlguard.php" \
   && grep -Fq "dns_get_record(\$host, DNS_AAAA)" "$ROOT/data/kangle/nodewww/webftp/framework/lib/urlguard.php" \
-  && grep -Fq 'return ep_url_ips_are_public($ips);' "$ROOT/data/kangle/nodewww/webftp/framework/lib/urlguard.php" \
+  && grep -Fq '$public_only && !ep_url_ips_are_public($ips)' "$ROOT/data/kangle/nodewww/webftp/framework/lib/urlguard.php" \
   && ok "urlguard 同时校验 A/AAAA 解析结果" || bad "urlguard 仍可能漏检私网 IPv6"
 if grep -Fq "empty(\$ips) && function_exists('dns_get_record')" "$ROOT/data/kangle/nodewww/webftp/framework/lib/urlguard.php"; then
   bad "AAAA 查询仍被「A 为空」条件挡住"
@@ -4355,13 +4355,13 @@ grep -Fq 'function ep_ipv6_embedded_ipv4' "$ROOT/data/kangle/nodewww/webftp/fram
   || bad "IPv6 过渡前缀内嵌私网 IPv4 仍可绕过"
 
 # ── 站点远程下载不得经重定向进入内网 ─────────────────────
-# urlguard 只校验首个 URL；真实节点命令是 shell.whm 里的 wget，默认会跟随 30x。
+# 真实节点命令是 shell.whm 里的 curl：resolve 钉住已校验 IP，且不跟随 30x。
 # 探针直接提取该 XML 命令并替换占位符执行：本地源站扮演「已经通过首跳公网
-# 校验的下载地址」，再 302 到另一个本地端口上的内部秘密。旧命令会跟随并落盘，
-# 修复后必须在跳转前终止；同一命令请求无跳转的普通文件仍须成功。
+# 校验的下载地址」，再 302 到另一个本地端口上的内部秘密。修复后必须在跳转前
+# 终止；同一命令请求无跳转的普通文件仍须成功。
 _wget_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_wget_tmp" ] && command -v python3 >/dev/null 2>&1 \
-   && [ -x "$ROOT/data/kangle/bin/wget" ]; then
+   && [ -x "$ROOT/data/kangle/bin/curl" ]; then
   cat > "$_wget_tmp/probe.py" <<'PYEOF'
 import os
 import shlex
@@ -4438,6 +4438,7 @@ def run_template(url, output):
         '${kangle_home}': kangle_home,
         '${exe}': '',
         '${url:ext_arg}': '',
+        '${url:resolve}': '127.0.0.1:%d:127.0.0.1' % source.server_port,
         '${url:url}': url,
         '${vhfile:$file}': str(output),
     }
@@ -4474,13 +4475,13 @@ PYEOF
   _wget_rc=$?
   rm -rf -- "$_wget_tmp"
   if [ "$_wget_rc" -eq 0 ]; then
-    ok "站点 wget 拒绝重定向进入内网，普通直连下载不受影响"
+    ok "站点下载钉住已校验 IP 并拒绝重定向进入内网，普通下载不受影响"
   else
-    bad "站点 wget 可跟随公网地址的重定向读取内网服务"
+    bad "站点下载可跟随重定向或二次解析进入内网服务"
     printf '       site_wget_redirect_probe_rc=%s %s\n' "$_wget_rc" "$_wget_out"
   fi
 else
-  printf '\033[1;33m[SKIP]\033[0m 无 python3 或节点 wget，跳过重定向 SSRF 行为验证\n'
+  printf '\033[1;33m[SKIP]\033[0m 无 python3 或节点 curl，跳过钉址/重定向 SSRF 行为验证\n'
 fi
 
 # ── 站点远程下载 URL 不得成为节点 shell 命令片段 ─────────────
@@ -4551,9 +4552,9 @@ webftp = os.environ['NP_PROBE_WEBFTP']
 tmp = Path(tmpdir)
 fake_home = tmp / 'fake-kangle'
 (fake_home / 'bin').mkdir(parents=True)
-fake_wget = fake_home / 'bin' / 'wget'
-fake_wget.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$NP_PROBE_ARGS"\n')
-fake_wget.chmod(0o700)
+fake_curl = fake_home / 'bin' / 'curl'
+fake_curl.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$NP_PROBE_ARGS"\n')
+fake_curl.chmod(0o700)
 
 xml_root = ET.parse(whm_file).getroot()
 command = None
@@ -4593,14 +4594,16 @@ for label, url, filename in cases:
     if forwarded:
         # 确认捕获的是结构化参数，而不是探针意外写出的其它内容。
         attr = json.loads(capture.read_text())
-        if attr.get('url') != url or attr.get('file') != '/downloads/' + filename:
-            print('site_wget_shell PROBE_ERROR: captured arguments mismatch')
+        if (attr.get('url') != url or attr.get('file') != '/downloads/' + filename
+                or attr.get('resolve') != '8.8.8.8:80:8.8.8.8'):
+            print('site_wget_shell PROBE_ERROR: captured arguments or pinned target mismatch')
             sys.exit(2)
         rendered = command
         replacements = {
             '${kangle_home}': str(fake_home),
             '${exe}': '',
             '${url:ext_arg}': '',
+            '${url:resolve}': attr['resolve'],
             '${url:url}': url,
             '${vhfile:$file}': '/downloads/' + filename,
         }
@@ -4628,7 +4631,8 @@ if not ben_forwarded or ben_rc != 0:
     bad.append('normal_download_rejected')
 else:
     argv = ben_args.read_text().splitlines() if ben_args.exists() else []
-    if benign not in argv or '--max-redirect=0' not in argv:
+    if (benign not in argv or '--max-redirs' not in argv
+            or '8.8.8.8:80:8.8.8.8' not in argv):
         bad.append('normal_download_argv_changed')
 print('site_wget_shell %s separator_forwarded=%s url_injected=%s quote_forwarded=%s filename_forwarded=%s file_injected=%s benign_rc=%s' % (
     'BAD:' + ','.join(bad) if bad else 'all_ok',
@@ -4643,9 +4647,9 @@ PYEOF
   _wget_shell_rc=$?
   rm -rf -- "$_wget_shell_tmp"
   if [ "$_wget_shell_rc" -eq 0 ]; then
-    ok "站点 wget 拒绝 URL shell 注入，正常下载参数保持完整"
+    ok "站点下载拒绝 URL shell 注入，正常参数与钉址结果保持完整"
   else
-    bad "站点 wget 的 URL 可注入节点 shell 命令"
+    bad "站点下载的 URL 可注入节点 shell 命令"
     printf '       site_wget_shell_probe_rc=%s %s\n' "$_wget_shell_rc" "$_wget_shell_out"
   fi
 else
@@ -4883,6 +4887,7 @@ function apicall($name, $method, $args)
     return null;
 }
 function is_win() { return false; }
+function ep_php_cli_binary() { return '/usr/bin/php'; }
 function change_to_user($u, $g) {}
 function change_to_super() {}
 function setLastError($m) {}
@@ -4922,6 +4927,8 @@ if (cron_xml_has('file:///etc/shadow')) $bad[] = 'sync_renders_legacy_bad_cmd';
 $legit = 'https://93.184.216.34/cron.php';
 $ret = cron_try_add($legit);
 if (!$ret || !cron_xml_has($legit)) $bad[] = 'legit_public_url_blocked';
+if (!cron_xml_has('safe_cron.php')) $bad[] = 'runtime_pinning_fetcher_missing';
+if (cron_xml_has('/bin/wget')) $bad[] = 'unpinned_wget_still_rendered';
 
 printf("cron_cmd_url %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
 exit($bad ? 1 : 0);
@@ -10910,8 +10917,8 @@ if [ -f "$_shq_file" ]; then
     "a '\${url:file}' -r -snl" \
     "a '\${url:file}' -si'\${url:dbname}'" \
     "-u '\${url:user}'" \
-    "mysql\${exe} -f -u '\${url:user}'" \
-    "'\${url:url}' -O '\${url:file}'"; do
+    "mysql\${exe} --defaults-extra-file='\${url:defaults}' -f -u '\${url:user}'" \
+    "--output '\${url:file}' '\${url:url}'"; do
     grep -Fq -- "$_pat" "$_shq_file" || _shq_ok=0
   done
   if [ "$_shq_ok" -eq 1 ]; then

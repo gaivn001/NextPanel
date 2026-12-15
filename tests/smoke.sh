@@ -59,12 +59,12 @@ static_check() {
     bad "tools/php8-audit.sh 缺失或不可执行"
   fi
 
-  # 首跳公网校验不能约束后续 30x；节点命令必须禁止跳转。URL/落盘路径还须
+  # 节点命令必须钉住已校验 IP，禁止环境代理接管和 30x 跳转；URL/落盘路径
   # 置于单引号内，避免远程下载参数被 shell 当成命令片段。
-  if grep -Fq -- "\${kangle_home}/bin/wget\${exe} --max-redirect=0 \${url:ext_arg} '\${url:url}' -O '\${vhfile:\$file}'" data/kangle/webadmin/shell.whm; then
-    ok "站点 wget 禁止跟随重定向并隔离 shell 参数"
+  if grep -Fq -- "\${kangle_home}/bin/curl\${exe} --fail --silent --show-error --proto '=http,https' --noproxy '*' --max-redirs 0 --resolve '\${url:resolve}' \${url:ext_arg} --output '\${vhfile:\$file}' '\${url:url}'" data/kangle/webadmin/shell.whm; then
+    ok "站点 curl 钉址、禁止代理/重定向并隔离 shell 参数"
   else
-    bad "站点 wget 的重定向或 shell 参数隔离缺失"
+    bad "站点 curl 的钉址、代理/重定向或 shell 参数隔离缺失"
   fi
 
   info "4/4 compose 编排解析"

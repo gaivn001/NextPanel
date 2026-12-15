@@ -3,7 +3,7 @@ class DnssyncAPI extends API
 {
 	private $bind_dir = '/vhs/bind/';
 	private $ip_file = '/vhs/bind/etc/ip.conf';
-	private $sync_host = 'http://www.kanglesoft.com/dns';
+	private $sync_host = 'https://www.kanglesoft.com/dns';
 
 	public function syncViewAndIp()
 	{
@@ -16,15 +16,13 @@ class DnssyncAPI extends API
 
 		$post_arr['number'] = $dns_sync_number;
 		$post_arr['ep_version'] = NEXPANEL_VERSION;
-		$opts = array(
-			'http' => array(
-				'method' => 'POST',
-				'timeout' => 8,
-				'header' => "Content-Type: application/x-www-form-urlencoded\r\n",
-				'content' => http_build_query($post_arr),
-			)
-			);
-		$result = @file_get_contents($url, false, stream_context_create($opts));
+		$response = ep_safe_http_request($url, true, null, null, array(
+			'method' => 'POST',
+			'timeout' => 8,
+			'headers' => array('Content-Type: application/x-www-form-urlencoded'),
+			'body' => http_build_query($post_arr),
+		));
+		$result = is_array($response) && $response['code'] === 0 ? $response['body'] : false;
 
 		if ($result === false) {
 			trigger_error('网络错误 ' . $url);
@@ -45,8 +43,8 @@ class DnssyncAPI extends API
 
 		if (intval(isset($json['status']) ? $json['status'] : 0) == 200) {
 			if (!empty($json['view'])) {
-				/* 外部同步数据来自明文 HTTP，且 name/key 会进入 named.conf 与
-				 * zone 路径。必须在删除旧线路之前整体校验：原实现先 viewsDel()
+				/* 外部同步数据的 name/key 会进入 named.conf 与 zone 路径。
+				 * 必须在删除旧线路之前整体校验：原实现先 viewsDel()
 				 * 再逐条 viewsAdd()，一条非法数据或一次写库失败就会把本机全部
 				 * DNS 线路清空，且非法 name/key 落库后让 bindInit 永久失败。 */
 				$views = $this->filterSyncViews($json['view']);
@@ -191,8 +189,8 @@ class DnssyncAPI extends API
 	public function getVersion()
 	{
 		$url = $this->sync_host . '/get_version.php';
-		$opts = array('http' => array('timeout' => 8));
-		$result = @file_get_contents($url, false, stream_context_create($opts));
+		$response = ep_safe_http_request($url, true, null, null, array('timeout' => 8));
+		$result = is_array($response) && $response['code'] === 0 ? $response['body'] : false;
 
 		if ($result === false) {
 			$json['code'] = 500;

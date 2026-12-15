@@ -127,11 +127,16 @@ class WebappControl extends Control
 				exit('不能得到程序信息，请联系管理员。');
 			}
 
-			// 下载 URL 来自远程应用商店：被篡改时可能指向内网或 file://，
-			// 必须在转发给节点前收敛为公网 https——明文地址连 md5 一起可被
-			// 中间人替换，节点侧的摘要校验因此不成立。
-			if (!ep_is_public_https_url(isset($appinfo['url']) ? $appinfo['url'] : '')) {
-				exit('程序下载地址不合法（必须是 HTTPS），请联系管理员。');
+			// appid 同时是节点 webapp/ 下的路径段，必须排除分隔符与穿越。
+			if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9_-]{0,80}$/D', $appid)) {
+				exit('程序编号不合法');
+			}
+
+			// 面板先拒绝明显的非 HTTPS 地址；节点守门程序会在实际执行时重新
+			// 解析、校验并钉址，避免校验与连接之间发生 DNS 重绑定。
+			if (!ep_is_public_https_url(isset($appinfo['url']) ? $appinfo['url'] : '')
+				|| !preg_match('/^[a-f0-9]{32}$/iD', $appinfo['md5'])) {
+				exit('程序下载地址或摘要不合法，请联系管理员。');
 			}
 
 			$whm = apicall('nodes', 'makeWhm', array($node_name));
@@ -141,14 +146,25 @@ class WebappControl extends Control
 			}
 
 			$whmcall = new WhmCall('webapp.whm', 'download');
+			$whmcall->addParam('php', ep_php_cli_binary());
 			$whmcall->addParam('appid', $appid);
-			$whmcall->addParam('url', $appinfo['url']);
+			$whmcall->addParam('url64', base64_encode($appinfo['url']));
 			$whmcall->addParam('md5', $appinfo['md5']);
 			$result = $whm->call($whmcall, 10);
-			if (!$result || $result->getCode() != 200) {
+			$code = $result ? intval($result->getCode()) : 500;
+			$session = $result ? $result->get('session') : false;
+
+			if (($code != 200 && $code != 201) || !is_scalar($session) || strval($session) === '') {
 				exit('不能下载程序，请联系管理员。');
 			}
 
+			if (!isset($_SESSION['webapp_download']) || !is_array($_SESSION['webapp_download'])) {
+				$_SESSION['webapp_download'] = array();
+			}
+
+			$_SESSION['webapp_download'][getRole('vhost') . ':' . $appid] = array(
+				'session' => strval($session), 'node' => strval($node_name),
+			);
 			return $this->_tpl->fetch('webapp/downinstall.html');
 		}
 	}
@@ -202,6 +218,10 @@ class WebappControl extends Control
 		$domain = ep_request_str('domain');
 		$dir = ep_request_str('dir');
 
+		if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9_-]{0,80}$/D', $appid)) {
+			$this->exitJson(array('code' => 400, 'msg' => '程序编号不合法'));
+		}
+
 		// 与 install() 的 step=1 保持同一约束：仅当某一路径段精确等于 '..'
 		// 才拒绝；strstr 子串匹配会误伤 .../..x/a..b 等合法目录名，而真正
 		// 的穿越（../）靠段匹配同样能拦住，getPhyDir() 不会越出站点根。
@@ -219,6 +239,10 @@ class WebappControl extends Control
 
 		if (!$appinfo) {
 			$this->exitJson(array('code' => 500, 'msg' => '不能得到程序信息，请联系管理员'));
+		}
+
+		if (path_has_traversal($appinfo['appdir'])) {
+			$this->exitJson(array('code' => 400, 'msg' => '程序数据目录不合法'));
 		}
 
 		$node_name = apicall('vhost', 'getNode', array(getRole('vhost')));
@@ -339,18 +363,29 @@ class WebappControl extends Control
 			$this->exitJson(array('code' => 500, 'appid' => $appid));
 		}
 
-		$whmcall = new WhmCall('webapp.whm', 'query_download');
-		$whmcall->addParam('appid', $appid);
-		$result = $whm->call($whmcall, 10);
+		$key = getRole('vhost') . ':' . $appid;
+		$download = isset($_SESSION['webapp_download'][$key]) && is_array($_SESSION['webapp_download'][$key])
+			? $_SESSION['webapp_download'][$key] : null;
 
-		/* call() 失败返回 false，这里必须与成功分支分开取值：否则会执行
-		 * false->getCode()，PHP 8 致命中断，前端拿不到任何响应。 */
+		if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9_-]{0,80}$/D', $appid)
+			|| !$download || !isset($download['session'], $download['node'])
+			|| !hash_equals(strval($node_name), strval($download['node']))) {
+			$this->exitJson(array('code' => 500, 'appid' => $appid));
+		}
+
+		$whmcall = new WhmCall('shell.whm', 'query');
+		$whmcall->addParam('session', $download['session']);
+		$result = $whm->call($whmcall, 10);
 		$code = $result ? intval($result->getCode()) : 500;
 		$ret = array('code' => $code, 'appid' => $appid);
 
 		if ($code === 201) {
-			$ret['total'] = $result->get('total');
-			$ret['finished'] = $result->get('finished');
+			// shell 会话没有原生 total/finished 字段，前端据此显示进行中状态。
+			$ret['total'] = 0;
+			$ret['finished'] = 0;
+		}
+		elseif ($code === 200) {
+			unset($_SESSION['webapp_download'][$key]);
 		}
 
 		$this->exitJson($ret);

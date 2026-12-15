@@ -5,6 +5,9 @@ require_once __DIR__ . '/lib/pathguard.php';
 // 远程 URL 安全校验：零依赖纯函数，统一收敛 SSRF 判定，
 // 供 PHP 单元测试直接覆盖（见 tests/php/url_test.php）。
 require_once __DIR__ . '/lib/urlguard.php';
+// MySQL 口令经 0600 option file 传递，避免进入 sh/客户端 argv。
+require_once __DIR__ . '/lib/mysqlcnf.php';
+require_once __DIR__ . '/lib/httpclient.php';
 
 /**
  * 语言注册表：代码 => 元数据。

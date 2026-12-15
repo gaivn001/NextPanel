@@ -1,7 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <whm version="1.0">
 <extend name='webapp' dso='${kangle_home}/bin/webapp'/>
-<call name='download' extend='webapp'>
+<!-- 下载不再进入原生 webapp.so：节点侧的 PHP 守门程序在每次执行时重新
+     解析公网 HTTPS 地址，以 curl 钉址、禁代理/重定向，验 MD5 和归档后再解压。 -->
+<extend type='shell' name='safe_download' async='1'>
+	<commands runas='system'>
+		<command>'${url:php}' '${kangle_home}/nodewww/webftp/framework/safe_webapp.php' '${url:appid}' '${url:url64}' '${url:md5}'</command>
+	</commands>
+</extend>
+<call name='download' extend='safe_download'>
 </call>
 <call name='query_download' extend='webapp'>
 </call>

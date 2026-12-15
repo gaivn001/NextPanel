@@ -113,7 +113,7 @@ RUN sed -i \
 # wget：data/kangle/bin/wget 是指向 /usr/bin/wget 的软链（面板 cron 调用），
 # centos:7 基础镜像不预装 wget，与下面 mysqldump 同属“bin/ 软链悬空”缺陷。
 RUN yum install -y --setopt=tsflags=nodocs \
-        openssl sqlite memcached cronie tar which tzdata lftp wget \
+        openssl sqlite memcached cronie tar which tzdata lftp wget curl \
     && yum clean all
 
 # ── MySQL 客户端工具（mysqldump / mysql / mysqlbinlog）── 缺陷修复：备份空壳根因 ──

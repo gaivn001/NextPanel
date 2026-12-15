@@ -19,11 +19,15 @@ class ShellControl extends Control
 		$this->require_post();
 		$arr['url'] = filterParam(ep_request_str('url', '', null, false), 'url');
 
-		/* 节点模板用单引号包住 URL；单引号本身会跳出该边界，必须在面板侧拒绝。
-		 * 其它 shell 分隔符留在单引号内只是 URL 字面量，不影响正常查询参数。 */
-		if ($arr['url'] === '' || !ep_is_public_http_url($arr['url']) || strpos($arr['url'], "'") !== false) {
+		/* 公网校验与节点连接共用同一次 DNS 结果；--resolve 钉住已校验 IP，
+		 * 防止 TTL=0 域名在校验后重绑定到回环/云元数据地址。 */
+		$target = ep_http_target($arr['url'], true);
+
+		if ($target === false || strpos($arr['url'], "'") !== false) {
 			exit('请输入合法的 http/https 下载地址');
 		}
+
+		$arr['resolve'] = $target['resolve'];
 
 		/* filename 会拼成站点内的落盘路径：必须限制为单段文件名，
 		 * 否则 ../ 可让站点用户把下载内容写到站点目录之外。 */
@@ -47,7 +51,8 @@ class ShellControl extends Control
 		$arr['file'] = $dir . '/' . $filename;
 
 		if (isset($_REQUEST['-c']) && $_REQUEST['-c']) {
-			$arr['ext_arg'] = '-c';
+			// curl 的断点续传参数；不再沿用 wget 的 -c。
+			$arr['ext_arg'] = '-C -';
 		}
 
 		return $this->whmshell('wget', $arr);
@@ -60,9 +65,15 @@ class ShellControl extends Control
 	public function mysqldumpout()
 	{
 		$this->require_post();
-		$attr['passwd'] = $this->shellSafePassword(ep_request_str('passwd', '', null, false));
+		$passwd = $this->shellSafePassword(ep_request_str('passwd', '', null, false));
 
-		if ($attr['passwd'] == '') {
+		if ($passwd == '') {
+			return false;
+		}
+
+		$attr['defaults'] = $this->mysqlDefaults($passwd, 'local');
+
+		if ($attr['defaults'] === '') {
 			return false;
 		}
 
@@ -79,9 +90,9 @@ class ShellControl extends Control
 		$this->require_post();
 		$arr['rehost'] = filterParam(ep_request_str('rehost'));
 		$arr['reuser'] = filterParam(ep_request_str('reuser'));
-		$arr['repasswd'] = $this->shellSafePassword(ep_request_str('repasswd', '', null, false));
+		$repasswd = $this->shellSafePassword(ep_request_str('repasswd', '', null, false));
 		$arr['redate'] = filterParam(ep_request_str('redate'));
-		$arr['passwd'] = $this->shellSafePassword(ep_request_str('passwd', '', null, false));
+		$passwd = $this->shellSafePassword(ep_request_str('passwd', '', null, false));
 
 		/* 这些字段会被 WHM 的 ${url:...} 直接替换进 shell 命令。filterParam
 		 * 默认只去控制字符，`;`、`$()`、反引号等仍可注入；主机/账号/库名
@@ -91,7 +102,14 @@ class ShellControl extends Control
 			|| !preg_match('/^[A-Za-z0-9_$.\-]+$/', $arr['redate'])) {
 			return false;
 		}
-		if ($arr['rehost'] == '' || $arr['reuser'] == '' || $arr['repasswd'] == '' || $arr['redate'] == '' || $arr['passwd'] == '') {
+		if ($arr['rehost'] == '' || $arr['reuser'] == '' || $repasswd == '' || $arr['redate'] == '' || $passwd == '') {
+			return false;
+		}
+
+		$arr['redefaults'] = $this->mysqlDefaults($repasswd, 'remote');
+		$arr['defaults'] = $this->mysqlDefaults($passwd, 'local');
+
+		if ($arr['redefaults'] === '' || $arr['defaults'] === '') {
 			return false;
 		}
 
@@ -106,11 +124,17 @@ class ShellControl extends Control
 	public function mysqldumpin()
 	{
 		$this->require_post();
-		$attr['passwd'] = $this->shellSafePassword(isset($_REQUEST['passwd']) ? $_REQUEST['passwd'] : '');
+		$passwd = $this->shellSafePassword(isset($_REQUEST['passwd']) ? $_REQUEST['passwd'] : '');
 		// file 用于定位服务器上的备份包，按路径类型收敛（拒绝 '..'），
 		// 避免站点用户借用 .. 读取/导入站点目录之外的压缩包。
 		$attr['file'] = filterParam(isset($_REQUEST['file']) ? $_REQUEST['file'] : '', 'path');
-		if ($attr['passwd'] == '' || $attr['file'] == '') {
+		if ($passwd == '' || $attr['file'] == '') {
+			return false;
+		}
+
+		$attr['defaults'] = $this->mysqlDefaults($passwd, 'local');
+
+		if ($attr['defaults'] === '') {
 			return false;
 		}
 
@@ -248,6 +272,26 @@ class ShellControl extends Control
 		}
 
 		return $value;
+	}
+
+	/**
+	 * 把数据库口令写到 root 持有的专用目录，再以 0600/chown 授权给当前站点。
+	 * WHM 命令只收到文件路径，口令不再进入 sh/mysql/mysqldump 的 argv。
+	 */
+	private function mysqlDefaults($password, $kind)
+	{
+		$vh = getRole('vhost');
+		$user = ep_vhost_user($vh);
+		$uid = isset($user['uid']) ? intval($user['uid']) : 0;
+		$safe_dir = isset($GLOBALS['safe_dir']) ? rtrim($GLOBALS['safe_dir'], '/') : '';
+
+		if ($uid <= 0 || $safe_dir === '' || !in_array($kind, array('local', 'remote'), true)) {
+			return '';
+		}
+
+		$name = hash('sha256', $vh) . '-' . $kind . '.cnf';
+		$file = ep_mysql_write_client_cnf($safe_dir . '/dbcnf', $name, $password, $uid);
+		return $file === false ? '' : $file;
 	}
 
 	/**

@@ -182,11 +182,13 @@ class CronAPI extends API
 		}
 
 		$str = "<config>\r\n";
-		$wget = dirname($GLOBALS['safe_dir']) . '/bin/wget';
-
-		if (is_win()) {
-			$wget .= '.exe -O -';
-		}
+		/* cron 是延迟执行：不能把建站/保存时的 IP 永久写死，也不能让 wget 每次
+		 * 自行重解析。safe_cron.php 在每次触发时重新做公网校验，并用同一次解析
+		 * 结果驱动 curl --resolve，兼顾正常 DNS 变更与重绑定防护。 */
+		$kangle_home = dirname($GLOBALS['safe_dir']);
+		$safe_fetch = $kangle_home . '/nodewww/webftp/framework/safe_cron.php';
+		$php = ep_php_cli_binary();
+		$fetch_cmd = escapeshellarg($php) . ' ' . escapeshellarg($safe_fetch);
 
 		// 属性值统一做 XML 转义：$vhost / doc_root 来自数据库，历史脏数据
 		// 仍可能带引号；转义后即便被篡改也只会成为字面量，无法闭合属性。
@@ -224,7 +226,7 @@ class CronAPI extends API
 				$str .= '\' stdout=\'+';
 				$str .= $stdout;
 				$str .= '\' runas=\'' . $runas . "'>\r\n";
-				$str .= '		<command stderr_as_out=\'1\'>' . $wget . ' ' . apicall('utils', 'xmlencode', array($cron['cmd'])) . "</command>\r\n";
+				$str .= '		<command stderr_as_out=\'1\'>' . apicall('utils', 'xmlencode', array($fetch_cmd . ' ' . escapeshellarg($cron['cmd']))) . "</command>\r\n";
 				$str .= "\t</cron>\r\n";
 			default:
 			}
