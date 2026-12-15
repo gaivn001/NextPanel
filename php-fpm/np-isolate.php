@@ -20,7 +20,7 @@
  * 从 DOCUMENT_ROOT 推导站点根。
  * 默认托管目录为 <doc_root>/wwwroot（见 cert.ctl 的 doc_root + subdir 约定），
  * 这里向上还原一级站点根，与内置 php74 的 doc_root:/tmp 口径一致；
- * 异常输入一律返回空串（不启用，宁可保持原状也不设错路径导致整站 500）。
+ * 异常输入一律返回空串；请求入口必须据此失败关闭，不能在无隔离状态继续执行。
  */
 function np_isolate_site_root($docRoot)
 {
@@ -87,8 +87,11 @@ if (PHP_SAPI === 'fpm-fcgi' || PHP_SAPI === 'cgi-fcgi') {
 	if (!$np_disabled && (string) ini_get('open_basedir') === '') {
 		$site = np_isolate_site_root(isset($_SERVER['DOCUMENT_ROOT']) ? $_SERVER['DOCUMENT_ROOT'] : '');
 
-		if ($site !== '') {
-			@ini_set('open_basedir', $site . ':/tmp');
+		/* 站点根无法安全推导或收紧失败时，继续执行主脚本就是 fail-open。
+		 * 含冒号的合法子目录也会触发此分支，必须在执行任何站点代码前拒绝。 */
+		if ($site === '' || @ini_set('open_basedir', $site . ':/tmp') === false) {
+			http_response_code(403);
+			exit('Forbidden');
 		}
 	}
 }

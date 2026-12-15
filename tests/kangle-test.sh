@@ -2436,6 +2436,65 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 .user.ini 隔离校验\n'
 fi
 
+# ── 异常 DOCUMENT_ROOT 必须失败关闭，不能跳过 open_basedir ───────────
+# 普通租户可把域名绑定到含冒号的真实子目录（path_is_safe_subpath 允许该字符），
+# 而 np_isolate_site_root() 为避免 ini 多值分隔会把它判为空。旧顶层逻辑仅在
+# site 非空时设置 open_basedir，导致该请求完全不隔离。这里执行生产 prepend
+# 和真实 php-cgi：站外 path_test.php 在普通路径下被 open_basedir 拦截，
+# 旧实现加 poc: 后却完整运行；修复后异常路径必须在主脚本执行前返回 403。
+if command -v php-cgi >/dev/null 2>&1; then
+  _np_iso_run() {
+    NP_PHP_BASEDIR_ISOLATE="${2:-1}" REQUEST_METHOD=GET DOCUMENT_ROOT="$1" \
+      SCRIPT_FILENAME="$ROOT/tests/php/path_test.php" SCRIPT_NAME=/path_test.php \
+      REQUEST_URI=/path_test.php REDIRECT_STATUS=1 \
+      php-cgi -d auto_prepend_file="$ROOT/php-fpm/np-isolate.php" 2>&1
+  }
+  _np_iso_normal="$(_np_iso_run /home/ftp/a/attacker/wwwroot)"
+  _np_iso_normal_rc=$?
+  _np_iso_colon="$(_np_iso_run '/home/ftp/a/attacker/wwwroot/poc:')"
+  _np_iso_colon_rc=$?
+  _np_iso_traversal="$(_np_iso_run "$ROOT/../outside")"
+  _np_iso_missing="$(_np_iso_run '')"
+  _np_iso_valid="$(_np_iso_run "$ROOT")"
+  _np_iso_valid_rc=$?
+  _np_iso_disabled="$(_np_iso_run '/home/ftp/a/attacker/wwwroot/poc:' 0)"
+  _np_iso_disabled_rc=$?
+  _np_iso_bad=''
+
+  if [ "$_np_iso_normal_rc" -eq 0 ] || ! grep -Fq 'open_basedir' <<<"$_np_iso_normal"; then
+    _np_iso_bad="${_np_iso_bad},normal_outside_read_not_blocked"
+  fi
+  if [ "$_np_iso_colon_rc" -ne 0 ] || ! grep -Fq 'Status: 403 Forbidden' <<<"$_np_iso_colon" \
+      || grep -Fq 'PHP path_test:' <<<"$_np_iso_colon"; then
+    _np_iso_bad="${_np_iso_bad},colon_document_root_fail_open"
+  fi
+  if ! grep -Fq 'Status: 403 Forbidden' <<<"$_np_iso_traversal" \
+      || grep -Fq 'PHP path_test:' <<<"$_np_iso_traversal"; then
+    _np_iso_bad="${_np_iso_bad},traversal_document_root_fail_open"
+  fi
+  if ! grep -Fq 'Status: 403 Forbidden' <<<"$_np_iso_missing" \
+      || grep -Fq 'PHP path_test:' <<<"$_np_iso_missing"; then
+    _np_iso_bad="${_np_iso_bad},missing_document_root_fail_open"
+  fi
+  if [ "$_np_iso_valid_rc" -ne 0 ] || ! grep -Eq 'PHP path_test: PASS=[0-9]+ FAIL=0' <<<"$_np_iso_valid"; then
+    _np_iso_bad="${_np_iso_bad},valid_request_rejected"
+  fi
+  if [ "$_np_iso_disabled_rc" -ne 0 ] || ! grep -Eq 'PHP path_test: PASS=[0-9]+ FAIL=0' <<<"$_np_iso_disabled"; then
+    _np_iso_bad="${_np_iso_bad},explicit_opt_out_changed"
+  fi
+
+  if [ -z "$_np_iso_bad" ]; then
+    ok "PHP-FPM 异常 DOCUMENT_ROOT 失败关闭且正常站点/显式关闭行为不变"
+  else
+    bad "PHP-FPM 可借异常 DOCUMENT_ROOT 绕过站点隔离：${_np_iso_bad#,}"
+    printf '       normal_rc=%s colon_rc=%s valid_rc=%s disabled_rc=%s\n' \
+      "$_np_iso_normal_rc" "$_np_iso_colon_rc" "$_np_iso_valid_rc" "$_np_iso_disabled_rc"
+    printf '       colon=%s\n' "$(tail -3 <<<"$_np_iso_colon" | tr '\n' ' ')"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php-cgi，跳过 DOCUMENT_ROOT 失败关闭校验\n'
+fi
+
 # ── 站点清理缓存必须限定在本站域名内，不能按任意 URL 全网清 ────────
 _cclean_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_cclean_tmp" ] && command -v php >/dev/null 2>&1; then

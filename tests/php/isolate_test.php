@@ -37,7 +37,7 @@ iso_check('深层路径不越界', np_isolate_site_root('/home/ftp/e/example.com
 iso_check('自定义前缀去 wwwroot', np_isolate_site_root('/data/www/example.com/wwwroot'), '/data/www/example.com');
 iso_check('自定义前缀无 wwwroot 原样返回', np_isolate_site_root('/data/www/example.com'), '/data/www/example.com');
 
-/* 异常输入：宁可不启用，也不能设错 basedir 导致整站 500 或放宽到全局 */
+/* 纯函数对异常输入返回空串；请求级 403 失败关闭由 kangle-test 的真实 php-cgi 探针覆盖。 */
 iso_check('空串不限制', np_isolate_site_root(''), '');
 iso_check('相对路径不限制', np_isolate_site_root('home/ftp/e/example.com'), '');
 iso_check('FTP 根不限制', np_isolate_site_root('/home/ftp'), '');

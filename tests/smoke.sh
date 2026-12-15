@@ -584,6 +584,107 @@ PHPEOF
         cat /tmp/np-php-default.err /tmp/np-php-default.out 2>/dev/null || true
       fi
 
+      # 真实 FPM SAPI + FastCGI 请求，覆盖 DOCUMENT_ROOT 派生失败的 fail-open。
+      # 官方 php:fpm 镜像不带 php-cgi，不能用 CLI 的 PHP_SAPI 假装请求级边界。
+      local php_cid="np-php-fpm-isolate-$$"
+      docker rm -f "$php_cid" >/dev/null 2>&1 || true
+      if docker run -d --name "$php_cid" "$php_img" >/dev/null 2>&1; then
+        local fpm_iso_out
+        if fpm_iso_out="$(docker exec -i "$php_cid" php <<'PHPEOF' 2>&1
+<?php
+function np_fcgi_record($type, $content)
+{
+    $length = strlen($content);
+    $padding = (8 - ($length % 8)) % 8;
+    return pack('CCnnCC', 1, $type, 1, $length, $padding, 0)
+        . $content . str_repeat("\0", $padding);
+}
+function np_fcgi_pair($name, $value)
+{
+    // 本探针所有名称和值均短于 128 字节，使用 FastCGI 的单字节长度编码。
+    return chr(strlen($name)) . chr(strlen($value)) . $name . $value;
+}
+function np_fcgi_request($docRoot)
+{
+    $params = array(
+        'GATEWAY_INTERFACE' => 'FastCGI/1.0', 'REQUEST_METHOD' => 'GET',
+        'SCRIPT_FILENAME' => '/srv/np-isolate-smoke/main.php',
+        'SCRIPT_NAME' => '/main.php', 'REQUEST_URI' => '/main.php',
+        'DOCUMENT_URI' => '/main.php', 'DOCUMENT_ROOT' => $docRoot,
+        'QUERY_STRING' => '', 'CONTENT_TYPE' => '', 'CONTENT_LENGTH' => '0',
+        'SERVER_PROTOCOL' => 'HTTP/1.1', 'SERVER_SOFTWARE' => 'np-smoke',
+        'SERVER_ADDR' => '127.0.0.1', 'SERVER_PORT' => '80',
+        'REMOTE_ADDR' => '127.0.0.1', 'REMOTE_PORT' => '12345',
+    );
+    $encoded = '';
+    foreach ($params as $name => $value) $encoded .= np_fcgi_pair($name, $value);
+    $begin = pack('nC6', 1, 0, 0, 0, 0, 0, 0); // FCGI_RESPONDER，处理完关闭连接
+    $payload = np_fcgi_record(1, $begin) . np_fcgi_record(4, $encoded)
+        . np_fcgi_record(4, '') . np_fcgi_record(5, '');
+    $fp = false;
+    for ($i = 0; $i < 40 && $fp === false; ++$i) {
+        $fp = @stream_socket_client('tcp://127.0.0.1:9000', $errno, $error, 0.5);
+        if ($fp === false) usleep(250000);
+    }
+    if ($fp === false) throw new RuntimeException('FPM connection failed: ' . $error);
+    stream_set_timeout($fp, 10);
+    fwrite($fp, $payload);
+    $raw = stream_get_contents($fp);
+    fclose($fp);
+    $out = '';
+    while (strlen($raw) >= 8) {
+        $header = unpack('Cversion/Ctype/nrequest/nlength/Cpadding/Creserved', substr($raw, 0, 8));
+        $packetLength = 8 + $header['length'] + $header['padding'];
+        if (strlen($raw) < $packetLength) throw new RuntimeException('truncated FastCGI record');
+        $content = substr($raw, 8, $header['length']);
+        if ($header['type'] === 6 || $header['type'] === 7) $out .= $content;
+        $raw = substr($raw, $packetLength);
+    }
+    return $out;
+}
+$dir = '/srv/np-isolate-smoke';
+$main = $dir . '/main.php';
+try {
+    if (!mkdir($dir, 0755, true)) throw new RuntimeException('cannot create fixture');
+    file_put_contents($main, '<?php echo "MAIN_RAN";');
+    $normal = np_fcgi_request('/home/ftp/a/attacker/wwwroot');
+    $colon = np_fcgi_request('/home/ftp/a/attacker/wwwroot/poc:');
+    $traversal = np_fcgi_request('/srv/np-isolate-smoke/../outside');
+    $missing = np_fcgi_request('');
+    $valid = np_fcgi_request($dir);
+    $bad = array();
+    if (strpos($normal, 'MAIN_RAN') !== false) $bad[] = 'normal_outside_read_not_blocked';
+    foreach (array('colon' => $colon, 'traversal' => $traversal, 'missing' => $missing) as $name => $response) {
+        if (strpos($response, 'Status: 403 Forbidden') === false || strpos($response, 'MAIN_RAN') !== false) {
+            $bad[] = $name . '_fail_open';
+        }
+    }
+    if (strpos($valid, 'MAIN_RAN') === false) $bad[] = 'valid_request_rejected';
+    if ($bad) {
+        echo 'BAD:' . implode(',', $bad) . "\n";
+        echo json_encode(array('normal' => $normal, 'colon' => $colon, 'traversal' => $traversal, 'missing' => $missing, 'valid' => $valid), JSON_UNESCAPED_SLASHES);
+        exit(1);
+    }
+    echo 'fpm_isolate all_ok';
+} catch (Throwable $e) {
+    echo 'EXCEPTION:' . $e->getMessage();
+    exit(1);
+} finally {
+    @unlink($main);
+    @rmdir($dir);
+}
+PHPEOF
+        )" && [[ "$fpm_iso_out" == 'fpm_isolate all_ok' ]]; then
+          ok "真实 PHP-FPM 拒绝异常 DOCUMENT_ROOT 且合法请求正常"
+        else
+          bad "真实 PHP-FPM 异常 DOCUMENT_ROOT 仍可绕过站点隔离"
+          printf '%s\n' "$fpm_iso_out" | sed 's/^/    /' || true
+        fi
+      else
+        bad "PHP-FPM 隔离测试容器启动失败"
+      fi
+      docker rm -f "$php_cid" >/dev/null 2>&1 || true
+
       if docker run --rm -e NP_PHP_DISABLE_EXEC=1 -e NP_PHP_URL_FOPEN=0 "$php_img" php -r '
         if (function_exists("exec")) { fwrite(STDERR, "exec still enabled\n"); exit(4); }
         if (ini_get("allow_url_fopen")) { fwrite(STDERR, "allow_url_fopen on\n"); exit(5); }

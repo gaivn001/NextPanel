@@ -26,6 +26,19 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 额外 PHP-FPM 的站点隔离遇到异常 `DOCUMENT_ROOT` 时改为失败关闭，封堵跨租户读取。
+  普通租户在允许子目录绑定的产品中可提交 `wwwroot/poc:`：冒号是 Linux 合法目录名，
+  `path_is_safe_subpath()` 会接受；但 `np_isolate_site_root()` 为避免 open_basedir 的多值
+  分隔符而返回空串，旧顶层逻辑因此完全跳过 `ini_set()`，共享 FPM worker 继续以
+  `www-data` 执行站点 PHP，可读取同容器内其他租户的源码、配置和凭据文件。现默认隔离
+  开启且尚未设置 open_basedir 时，只要站点根无法安全推导或运行时收紧失败，就在主脚本
+  执行前返回 403；合法站点路径保持不变，显式设置 `NP_PHP_BASEDIR_ISOLATE=0` 的既有
+  退出开关也保持不变。真实 `php-cgi` 对照中，普通路径读取站外主脚本以 open_basedir
+  错误退出 255，旧实现加上 `poc:` 后却以 0 退出并完整执行 `path_test.php`
+  （`PASS=66 FAIL=0`）。永久探针在旧实现 RED 为 `PASS=1336 FAIL=1`，修复后 GREEN 为
+  `PASS=1337 FAIL=0`；仅撤回生产修复、保留探针后重新得到相同 RED，恢复后再次 GREEN。
+  真实容器冒烟同时新增 PHP 8.4-FPM + FastCGI 请求，覆盖正常隔离、冒号/穿越/缺失根目录
+  的 403 与合法请求执行，避免只用 CLI 或静态断言冒充请求级验证。
 - FTP 外部认证不再把客户端提交的账号直接拼入 SQLite 查询，封堵 UNION 身份伪造。
   随仓旧 `pureftp_auth` ELF 将 pure-authd 提供的 `AUTHD_ACCOUNT` 原样插入
   `name='%s'`；真实旧二进制在隔离数据库上执行 UNION 载荷后返回 `auth_ok:1`，
