@@ -26,6 +26,24 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 站点缓存规则的「文件后缀」不能再闭合 Kangle 节点、注入代理链。普通租户在
+  `CacheControl::cacheAdd()` 提交的 `cache_value` 原先只经 `ep_request_str()`，
+  随后由 `Access::addChain()` 原样进入 `acl_file_ext`；随仓真实 kangle
+  3.5.21.16 隔离实例证实，`acl_url` / `acl_header` 走 CDATA，但 `acl_file_ext`
+  的 `v` 以元素文本裸写（`<acl_file_ext split='|'>V</acl_file_ext>`），既不转义
+  `< >` 也不校验 `|` 分隔的片段。提交
+  `x</acl_file_ext></chain><chain action='proxy'><mark_multi_server proto='http'
+  nodes='127.0.0.1:39092:0:1'></mark_multi_server></chain><chain ...` 后，站点根下
+  由 root 加载的 `access.xml` 实际出现独立的 `action='proxy'` 与指向回环的
+  `mark_multi_server`，整站流量可被转发到节点回环或内网 HTTP 服务；文件管理器
+  本身禁止租户改写这份 root 配置，缓存规则却成了绕过通道。现入口只接受
+  「字母数字与 `. _ + ~ -`、多后缀以 `|` 分隔」的白名单，非法值在任何 WHM 写链前
+  拒绝；`css|js|woff2` 等正常后缀、Content-Type 与 URL 规则行为不变。
+  行为探针执行真实 `cacheAdd()`、`Access` 与 `WhmCall`：旧实现 RED
+  `file_ext_text_injection_forwarded`（`PASS=1337 FAIL=1`），修复后危险值零调用、
+  正常后缀与 CDATA 规则原样下发（GREEN：`cache_file_ext_xml all_ok`，
+  `PASS=1338 FAIL=0`）。修复版真实控制器再对全新 Kangle 实例发起同一载荷：
+  攻击前后 `access.xml` 字节不变，而 `css|js|woff2` 成功写入并保持原样。
 - 额外 PHP-FPM 的站点隔离遇到异常 `DOCUMENT_ROOT` 时改为失败关闭，封堵跨租户读取。
   普通租户在允许子目录绑定的产品中可提交 `wwwroot/poc:`：冒号是 Linux 合法目录名，
   `path_is_safe_subpath()` 会接受；但 `np_isolate_site_root()` 为避免 open_basedir 的多值

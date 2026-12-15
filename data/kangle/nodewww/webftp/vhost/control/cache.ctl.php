@@ -105,6 +105,13 @@ class CacheControl extends Control
 			exit('值不能为空');
 		}
 
+		/* 这些值会经 Access/WhmCall 写进站点根下由 kangle（root）加载的 access.xml。
+		 * 真实 kangle 3.5.21.16 把 acl_file_ext 的 v 以「元素文本」原样落盘
+		 * （<acl_file_ext split='|'>V</acl_file_ext>），不转义 < > &；
+		 * v 里带 </acl_file_ext></chain><chain action='proxy'> 即可闭合当前节点、
+		 * 注入代理链，把节点回源指向 127.0.0.1 或内网服务。acl_url / acl_header
+		 * 走 CDATA（由 Access 的 ]]> 终止符检查兜底），只有文件后缀是裸文本，
+		 * 因此在这里按「后缀字符 + | 分隔符」白名单收口。 */
 		switch ($mode) {
 		case 'content-type':
 			$mode = 'header';
@@ -118,6 +125,12 @@ class CacheControl extends Control
 
 		case 'file_ext':
 			$mode = 'file_ext';
+			$cache_value = $this->filterCacheValue($cache_value);
+
+			if ($cache_value === '') {
+				exit('文件后缀不合法：只能包含字母、数字与 . _ + ~ -，多个后缀用 | 分隔');
+			}
+
 			$acl_mode = array('v' => $cache_value);
 			break;
 
@@ -136,6 +149,22 @@ class CacheControl extends Control
 		}
 
 		exit('失败');
+	}
+
+	/**
+	 * 收敛文件后缀规则值。
+	 *
+	 * 后缀会作为 acl_file_ext 的元素文本原样写入 kangle 配置，只接受后缀字符
+	 * （字母数字与 . _ + ~ -）及 | 分隔符；空串表示不合法，调用方必须拒绝。
+	 *
+	 * @param mixed $value
+	 * @return string
+	 */
+	private function filterCacheValue($value)
+	{
+		$value = trim(strval($value));
+
+		return preg_match('/^[A-Za-z0-9._+~-]{1,32}(?:\|[A-Za-z0-9._+~-]{1,32})*$/', $value) ? $value : '';
 	}
 
 	public function cacheCheckOn()

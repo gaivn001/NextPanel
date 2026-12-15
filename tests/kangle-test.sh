@@ -2134,6 +2134,120 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过文件权限 XML 属性注入校验\n'
 fi
 
+# ── 缓存规则的「文件后缀」不得闭合 Kangle 节点、注入代理链 ───────────────
+# 真实 kangle 3.5.21.16 实测：acl_file_ext 的 v 以元素文本原样写盘
+# （<acl_file_ext split='|'>V</acl_file_ext>），< > & 不转义。cacheAdd() 原先把
+# cache_value 原样交给 Access，普通租户提交 </acl_file_ext></chain><chain
+# action='proxy'> 即可在 root 加载的 access.xml 里新增代理链，把节点回源指向
+# 127.0.0.1 或内网服务。探针执行真实 cacheAdd() + Access + WhmCall，仅替换网络端点。
+_cache_ext_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_cache_ext_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_cache_ext_tmp/probe.php" <<'PHPEOF'
+<?php
+function ep_probe_extract($src, $needle)
+{
+    $start = strpos($src, $needle);
+    if ($start === false) return '';
+    $open = strpos($src, '{', $start);
+    $depth = 0;
+    for ($i = $open, $len = strlen($src); $i < $len; ++$i) {
+        if ($src[$i] === '{') ++$depth;
+        elseif ($src[$i] === '}' && --$depth === 0) return substr($src, $start, $i - $start + 1);
+    }
+    return '';
+}
+class EpProbeExit extends Exception {}
+function ep_probe_exit($msg = '') { throw new EpProbeExit(strval($msg)); }
+function ep_request_str($key, $default = '')
+{
+    return isset($_REQUEST[$key]) && is_scalar($_REQUEST[$key]) ? trim(strval($_REQUEST[$key])) : $default;
+}
+function getRole($role) { return 'tenant-a'; }
+class EpRecordingWhm
+{
+    public $calls = array();
+    public function call($call)
+    {
+        $this->calls[] = $call->getCallName() . ' ' . $call->buildPostData();
+        return new EpWhm200();
+    }
+}
+class EpWhm200 { public function getCode() { return 200; } }
+function apicall($name, $method, $args = array())
+{
+    if ($name === 'nodes' && $method === 'makeWhm') return $GLOBALS['whm'];
+    if ($name === 'vhost' && $method === 'updateVhostSyncseq') return true;
+    throw new Exception('unexpected apicall');
+}
+require $argv[2];
+require $argv[3];
+$src = file_get_contents($argv[1]);
+$add = ep_probe_extract($src, 'public function cacheAdd(');
+$flt = ep_probe_extract($src, 'private function filterCacheValue(');
+if ($add === '') {
+    fwrite(STDERR, "cache_file_ext_xml probe_error:method_missing\n");
+    exit(2);
+}
+$add = str_replace('exit(', 'ep_probe_exit(', $add);
+define('CACHE_TABLE', '!cache_control');
+/* 修复前的实现没有 filterCacheValue()：探针必须能在旧代码上运行，才能证明
+ * 「载荷真的被转发」而不是靠缺少辅助方法报错冒充 RED。 */
+eval('class EpCacheProbe { private $access; public function __construct($access) { $this->access = $access; } public function require_post() {} ' . $flt . ' ' . $add . ' }');
+function run_cache($mode, $value)
+{
+    $GLOBALS['whm'] = new EpRecordingWhm();
+    $_REQUEST = array('mode' => $mode, 'cache_value' => $value, 'max_age' => '3600', 'static' => '0');
+    $message = '';
+    try {
+        $probe = new EpCacheProbe(new Access('tenant-a'));
+        $probe->cacheAdd();
+    } catch (EpProbeExit $e) {
+        $message = $e->getMessage();
+    }
+    return array($message, $GLOBALS['whm']->calls);
+}
+$bad = array();
+$payload = "x</acl_file_ext></chain><chain action='proxy' name='ep-injected'><mark_multi_server proto='http' nodes='127.0.0.1:39092:0:1'></mark_multi_server></chain><chain action='continue'><acl_file_ext split='z'>y";
+$attack = run_cache('file_ext', $payload);
+if (strpos($attack[0], '不合法') === false || count($attack[1]) !== 0) {
+    $bad[] = 'file_ext_text_injection_forwarded';
+}
+// 正常后缀列表（含 | 分隔）必须继续原样下发。
+$normal = run_cache('file_ext', 'css|js|woff2');
+if ($normal[0] !== '成功' || count($normal[1]) !== 1 || strpos($normal[1][0], 'add_chain ') !== 0) {
+    $bad[] = 'normal_file_ext_rejected';
+} else {
+    parse_str(substr($normal[1][0], 10), $params);
+    if (!isset($params['vh'], $params['v'], $params['table_name'])
+        || $params['vh'] !== 'tenant-a' || $params['v'] !== 'css|js|woff2'
+        || $params['table_name'] !== '!cache_control') {
+        $bad[] = 'normal_file_ext_changed';
+    }
+}
+// Content-Type 与 URL 规则走 CDATA，既有输入不得被误伤。
+foreach (array('content-type' => 'text/html', 'url' => '/static/') as $mode => $value) {
+    $row = run_cache($mode, $value);
+    if ($row[0] !== '成功' || count($row[1]) !== 1) $bad[] = 'normal_' . $mode . '_rejected';
+}
+printf("cache_file_ext_xml %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _cache_ext_out="$(php "$_cache_ext_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/vhost/control/cache.ctl.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/lib/whm.lib.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/lib/access.lib.php" 2>&1)"
+  _cache_ext_rc=$?
+  rm -rf -- "$_cache_ext_tmp"
+  if [ "$_cache_ext_rc" -eq 0 ]; then
+    ok "缓存文件后缀拒绝 Kangle 节点/代理链注入并保留正常后缀、Content-Type 与 URL 规则"
+  else
+    bad "缓存文件后缀可闭合 Kangle 节点并注入代理链，或正常规则被误伤"
+    printf '       cache_file_ext_probe_rc=%s %s\n' "$_cache_ext_rc" "$_cache_ext_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过缓存文件后缀 XML 注入校验\n'
+fi
+
 # ── 站点改密/改库密必须验证当前登录密码（敏感操作再认证） ──────────────
 # 管理员改密早已强制 oldpasswd；站点用户只要持有会话（XSS、共享电脑、会话
 # 被盗）就能直接改面板/FTP 密码与数据库密码，无需任何再认证。必须补齐。
