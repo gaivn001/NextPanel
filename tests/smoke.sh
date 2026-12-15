@@ -679,6 +679,9 @@ PHPEOF
         else
           bad "真实 PHP-FPM 异常 DOCUMENT_ROOT 仍可绕过站点隔离"
           printf '%s\n' "$fpm_iso_out" | sed 's/^/    /' || true
+          docker inspect --format 'FPM state={{.State.Status}} exit={{.State.ExitCode}} error={{.State.Error}}' \
+            "$php_cid" 2>&1 | sed 's/^/    /' || true
+          docker logs --tail 80 "$php_cid" 2>&1 | sed 's/^/    /' || true
         fi
       else
         bad "PHP-FPM 隔离测试容器启动失败"
