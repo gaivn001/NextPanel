@@ -10697,6 +10697,91 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过证书分发载荷软链校验\n'
 fi
 
+# ── CDN 主节点打包载荷不得把站点软链读成 root 文件 ──────────
+# cdnPrimary::read_file_b64() 以 root 身份读取 doc_root 下 certificate /
+# certificate_key / access / server:// 引用的 .crt/.key，再 base64 进载荷发往
+# 各节点。旧实现 is_file()/file_get_contents() 会跟随站点用户建的软链，把
+# /etc/shadow 之类打进 CDN 载荷。探针构造软链调用真实 read_file_b64()：
+# 软链必须返回 null，真实文件与 ..x 命名的合法文件必须照常返回 base64。
+_cdnread_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_cdnread_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_cdnread_tmp/probe.php" <<'PHPEOF'
+<?php
+function ep_extract_method($src, $name)
+{
+    $p = strpos($src, 'function ' . $name . '(');
+    if ($p === false) { return ''; }
+    $b = strpos($src, '{', $p);
+    $depth = 0;
+    for ($i = $b; $i < strlen($src); $i++) {
+        if ($src[$i] === '{') { $depth++; }
+        elseif ($src[$i] === '}') {
+            $depth--;
+            if ($depth === 0) { return substr($src, $p, $i - $p + 1); }
+        }
+    }
+    return '';
+}
+$src = file_get_contents($argv[1]);
+$m = ep_extract_method($src, 'read_file_b64');
+if ($m === '') { fwrite(STDERR, "cdn_read_b64 probe_error:method_missing\n"); exit(2); }
+eval('class EpCdnReadProbe { const MAX_FILE_BYTES = 8388608; ' . $m . ' }');
+
+$work = $argv[2];
+$doc = $work . '/doc';
+@mkdir($doc, 0777, true);
+$outside = $work . '/outside';
+@mkdir($outside, 0777, true);
+file_put_contents($outside . '/secret.txt', 'ROOT-ONLY-SECRET');
+file_put_contents($doc . '/real.crt', 'REAL-CERT');
+file_put_contents($doc . '/a..b.xml', 'DOTS-OK');
+
+$bad = array();
+$o = new EpCdnReadProbe();
+
+/* 1) 最后一段是软链。 */
+@symlink($outside . '/secret.txt', $doc . '/ssl.crt');
+if ($o->read_file_b64($doc, 'ssl.crt') !== null) {
+    $bad[] = 'symlink_read';
+}
+
+/* 2) 中间目录是软链。 */
+@symlink($outside, $doc . '/conf');
+if ($o->read_file_b64($doc, 'conf/secret.txt') !== null) {
+    $bad[] = 'parent_symlink_read';
+}
+
+/* 3) 对照组：真实文件与含 .. 的合法文件名必须照常读取。 */
+if ($o->read_file_b64($doc, 'real.crt') !== base64_encode('REAL-CERT')) {
+    $bad[] = 'real_file_dropped';
+}
+if ($o->read_file_b64($doc, 'a..b.xml') !== base64_encode('DOTS-OK')) {
+    $bad[] = 'dotdot_name_rejected';
+}
+
+/* 4) 站点根不存在时只返回 null，不告警。 */
+if ($o->read_file_b64($work . '/nope', 'real.crt') !== null) {
+    $bad[] = 'missing_root_not_null';
+}
+
+printf("cdn_read_b64 %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _cdnread_out="$(php "$_cdnread_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/api/cdnPrimary.api.php" \
+    "$_cdnread_tmp/work" 2>&1)"
+  _cdnread_rc=$?
+  rm -rf -- "$_cdnread_tmp"
+  if [ "$_cdnread_rc" -eq 0 ]; then
+    ok "CDN 载荷读取拒绝站点软链，真实文件与 ..x 文件名照常读取"
+  else
+    bad "CDN 载荷读取跟随站点软链读取站点外文件（root 任意文件读取）"
+    printf '       cdn_read_b64_probe_rc=%s %s\n' "$_cdnread_rc" "$_cdnread_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 CDN 载荷读取软链校验\n'
+fi
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

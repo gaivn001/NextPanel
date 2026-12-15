@@ -26,6 +26,20 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- CDN 主节点打包载荷不再以 root 身份跟随站点软链读取站点外文件。
+  `cdnPrimary.api.php::read_file_b64()` 负责把站点目录下的 `certificate` /
+  `certificate_key` / `access` 与 `server://` 绑定的 `<域名>.crt/.key` 读成 base64
+  发往各节点：它只用 `basename()` 拦穿越，却没有拦软链，`is_file()` 与
+  `file_get_contents()` 会跟随站点用户在自己 doc_root 内建的软链（例如把上传后的
+  `ssl.crt` 换成指向 `/etc/shadow`、`/root/.ssh/id_rsa` 的链接），以 root 身份把
+  目标内容打进 CDN 载荷 —— 与上一轮 certtask 同源的任意文件读取。现在先要求
+  `realpath(doc_root)` 存在，拒绝最后一段软链，并要求 `realpath(目标)` 仍落在该
+  目录内；真实证书、访问配置文件与 `..x` 这类含双点的合法文件名不受影响。探针
+  提取真实 `read_file_b64()`，构造 `ssl.crt -> outside/secret.txt` 后调用：旧实现
+  RED `cdn_read_b64 BAD:symlink_read`（`PASS=1347 FAIL=1`），修复后 GREEN
+  `cdn_read_b64 all_ok`（`PASS=1348 FAIL=0`）；仅撤回生产修复、保留探针后重得
+  相同 RED，恢复后再次 GREEN。对照组同时要求真实文件与 `a..b.xml` 仍返回 base64、
+  站点根缺失时只返回 null。
 - 证书分发载荷不再以 root 身份跟随站点软链读取站点外文件。`certtask.api.php` 的
   `certFileMtime()` 与 `buildSyncPayload()` 直接拼 `doc_root . '/' . <DB 字段>` 后调用
   `filemtime()`/`file_get_contents()`：站点用户可在自己的 doc_root 内（站点 PHP/FTP）

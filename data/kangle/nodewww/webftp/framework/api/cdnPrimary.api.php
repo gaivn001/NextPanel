@@ -969,7 +969,30 @@ class CdnPrimaryAPI extends API
 			return null;
 		}
 
-		$path = rtrim($doc_root, '/') . '/' . $filename;
+		/* doc_root 位于站点用户可写的 home 下：证书 / access / 单域名 .crt 都可被
+		 * 站点用户换成指向 /etc/shadow、/root/.ssh/id_rsa 的软链（或把中间目录
+		 * 换成软链），is_file()/file_get_contents() 会跟随，把这些内容以 root 身份
+		 * 读进 CDN 载荷发往各节点。先拒绝最后一段软链，并要求 realpath 仍落在
+		 * realpath(doc_root) 内，中间目录软链因此同样被挡。 */
+		$base = realpath(rtrim(strval($doc_root), '/'));
+
+		if ($base === false) {
+			return null;
+		}
+
+		$path = $base . '/' . $filename;
+
+		if (is_link($path)) {
+			return null;
+		}
+
+		$real = realpath($path);
+
+		if ($real === false || strpos($real, $base . '/') !== 0) {
+			return null;
+		}
+
+		$path = $real;
 
 		if (!is_file($path) || !is_readable($path)) {
 			return null;
