@@ -26,6 +26,24 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 站点 URL 黑名单不再接受非法请求方法与超长 URL。`banip.addBanurl()` 与
+  `whitelist.addBanurl()` 是同一套规则的两个副本，但前者漏掉了
+  `validateUrl()` / `validateMeth()`：任意方法名被原样交给 `acl_meth`。随仓真实
+  kangle 3.5.21.16 隔离实例证实，非法 token 会被内核清成
+  `<acl_meth ></acl_meth>`，对 `/private` 的 GET 与 POST 实测均返回 404 而非
+  403——用户看到「添加成功」，实际黑名单规则静默失效；URL 也没有 2048 字节上限，
+  超大规则会把节点上所有站点共用的 `access.xml` 撑大，拖慢每次配置重载。现入口
+  与白名单控制器共用同一份校验：URL 非空且 ≤2048 字节，方法仅接受
+  `GET/POST/PUT/DELETE/HEAD/OPTIONS/PATCH` 及其 `!` 取反形式，非法值在写链前
+  拒绝。行为探针执行真实 `addBanurl()`、`Access` 与 `WhmCall`：旧实现 RED
+  `banurl_input BAD:invalid_method_forwarded,oversized_url_forwarded`
+  （`PASS=1339 FAIL=1`），修复后非法方法与 4 KB URL 零写链，`POST`、
+  `!GET`（`revers=1`）与空方法（不下发 `acl_meth`）均保持不变
+  （GREEN：`banurl_input all_ok`，`PASS=1340 FAIL=0`）；仅撤回生产修复、保留
+  探针后重新得到相同 RED，恢复后再次 GREEN。修复版真实控制器对全新 Kangle 实例
+  复测：注入方法返回「请求方法错误」，`access.xml` 的 SHA-256 保持
+  `fa4710ae…a0701a` 不变；正常 `POST` 仍落盘为
+  `<acl_meth >POST</acl_meth>` 与 `<acl_url nc='1'><![CDATA[/private]]></acl_url>`。
 - CC 防护的白名单文件后缀存在与缓存规则同类的 Kangle 配置注入，且被拒绝的保存会
   静默清掉既有防护。普通租户在 `AnticcControl::anticcAdd()` 提交的 `whiteext`
   原先只经 `ep_request_str()` 就直接作为 `acl_file_ext` 的元素文本下发；随仓真实

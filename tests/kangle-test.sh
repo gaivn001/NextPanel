@@ -2391,6 +2391,155 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 CC 白名单后缀 XML 注入校验\n'
 fi
 
+# ── 站点 URL 黑名单的方法与 URL 必须校验 ──────────────────────────────
+# banip.addBanurl() 与 whitelist.addBanurl() 是同一份逻辑的两个副本，但前者
+# 丢掉了 validateUrl()/validateMeth()：任意方法名会被原样交给 Access，真实
+# kangle 3.5.21.16 把非法 token 清成 <acl_meth ></acl_meth>（实测 GET/POST
+# 都不命中，规则静默失效）；URL 也没有 2048 上限，超大规则会把整份
+# access.xml 撑大，拖慢节点上所有站点共用的配置重载。
+_banurl_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_banurl_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_banurl_tmp/probe.php" <<'PHPEOF'
+<?php
+function ep_probe_extract($src, $needle)
+{
+    $start = strpos($src, $needle);
+    if ($start === false) return '';
+    $open = strpos($src, '{', $start);
+    $depth = 0;
+    for ($i = $open, $len = strlen($src); $i < $len; ++$i) {
+        if ($src[$i] === '{') ++$depth;
+        elseif ($src[$i] === '}' && --$depth === 0) return substr($src, $start, $i - $start + 1);
+    }
+    return '';
+}
+class EpProbeExit extends Exception {}
+function ep_probe_exit($msg = '') { throw new EpProbeExit(strval($msg)); }
+function ep_request_str($key, $default = '', $x = null, $trim = true)
+{
+    if (!isset($_REQUEST[$key]) || !is_scalar($_REQUEST[$key])) return $default;
+    return $trim ? trim(strval($_REQUEST[$key])) : strval($_REQUEST[$key]);
+}
+function getRole($role) { return 'tenant-a'; }
+class EpRecordingWhm
+{
+    public $calls = array();
+    public function call($call)
+    {
+        $this->calls[] = $call->getCallName() . ' ' . $call->buildPostData();
+        return new EpWhm200();
+    }
+}
+class EpWhm200
+{
+    public function getCode() { return 200; }
+    public function get($name, $index = 0) { return false; }
+    public function getAll($name) { return array(); }
+}
+function apicall($name, $method, $args = array())
+{
+    if ($name === 'nodes' && $method === 'makeWhm') return $GLOBALS['whm'];
+    if ($name === 'vhost' && $method === 'updateVhostSyncseq') return true;
+    if ($name === 'whitelist' && $method === 'validateMeth') {
+        require_once dirname(dirname($GLOBALS['whitelist_api'])) . '/api.php';
+        require_once $GLOBALS['whitelist_api'];
+        return (new WhitelistAPI())->validateMeth($args[0]);
+    }
+    if ($name === 'whitelist' && $method === 'validateUrl') {
+        require_once dirname(dirname($GLOBALS['whitelist_api'])) . '/api.php';
+        require_once $GLOBALS['whitelist_api'];
+        return (new WhitelistAPI())->validateUrl($args[0]);
+    }
+    throw new Exception('unexpected apicall');
+}
+require $argv[2];
+require $argv[3];
+$GLOBALS['whitelist_api'] = $argv[4];
+$src = file_get_contents($argv[1]);
+$add = ep_probe_extract($src, 'public function addBanurl(');
+if ($add === '') {
+    fwrite(STDERR, "banurl_input probe_error:method_missing\n");
+    exit(2);
+}
+$add = str_replace('exit(', 'ep_probe_exit(', $add);
+define('BEGIN', 'BEGIN');
+define('DENY_BANIP_TABLE', '!deny_vhost_ip');
+define('DENY_BANURL_TABLE', '!deny_url');
+define('ACTION', 'table:!deny_vhost_ip');
+define('ACTION2', 'table:!deny_url');
+eval('class EpBanurlProbe { private $access; public function __construct($access) { $this->access = $access; } public function require_post() {} ' . $add . ' }');
+function run_banurl($url, $meth)
+{
+    $GLOBALS['whm'] = new EpRecordingWhm();
+    $_REQUEST = array('url' => $url, 'meth' => $meth);
+    $message = '';
+    try {
+        (new EpBanurlProbe(new Access('tenant-a')))->addBanurl();
+    } catch (EpProbeExit $e) {
+        $message = $e->getMessage();
+    }
+    return array($message, $GLOBALS['whm']->calls);
+}
+$bad = array();
+$payload = "POST</acl_meth></chain><chain action='proxy' name='ep-injected'><mark_multi_server proto='http' nodes='127.0.0.1:39096:0:1'></mark_multi_server></chain><chain action='continue'><acl_meth>X";
+$attack = run_banurl('/private', $payload);
+if (count($attack[1]) !== 0 || $attack[0] === '成功') {
+    $bad[] = 'invalid_method_forwarded';
+}
+$long = run_banurl('/' . str_repeat('a', 4096), '');
+if (count($long[1]) !== 0 || $long[0] === '成功') {
+    $bad[] = 'oversized_url_forwarded';
+}
+$normal = run_banurl('/private', 'POST');
+if ($normal[0] !== '成功' || count($normal[1]) !== 1) {
+    $bad[] = 'normal_banurl_rejected';
+} else {
+    parse_str(substr($normal[1][0], 10), $params);
+    if (!isset($params['meth']) || $params['meth'] !== 'POST'
+        || !isset($params['url']) || $params['url'] !== '/private'
+        || !isset($params['table_name']) || $params['table_name'] !== '!deny_url'
+        || !isset($params['action']) || $params['action'] !== 'deny') {
+        $bad[] = 'normal_banurl_changed';
+    }
+}
+$neg = run_banurl('/private', '!GET');
+if ($neg[0] !== '成功' || count($neg[1]) !== 1) {
+    $bad[] = 'negated_method_rejected';
+} else {
+    parse_str(substr($neg[1][0], 10), $p2);
+    if (!isset($p2['meth']) || $p2['meth'] !== 'GET' || !isset($p2['revers']) || $p2['revers'] !== '1') {
+        $bad[] = 'negated_method_changed';
+    }
+}
+$none = run_banurl('/private', '');
+if ($none[0] !== '成功' || count($none[1]) !== 1) {
+    $bad[] = 'methodless_banurl_rejected';
+} else {
+    parse_str(substr($none[1][0], 10), $p3);
+    if (isset($p3['meth'])) {
+        $bad[] = 'methodless_banurl_changed';
+    }
+}
+printf("banurl_input %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _banurl_out="$(php "$_banurl_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/vhost/control/banip.ctl.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/lib/whm.lib.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/lib/access.lib.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/api/whitelist.api.php" 2>&1)"
+  _banurl_rc=$?
+  rm -rf -- "$_banurl_tmp"
+  if [ "$_banurl_rc" -eq 0 ]; then
+    ok "URL 黑名单拒绝非法方法与超长 URL，并保留正常/取反/空方法规则"
+  else
+    bad "URL 黑名单接受非法方法或超长 URL，或正常规则被误伤"
+    printf '       banurl_probe_rc=%s %s\n' "$_banurl_rc" "$_banurl_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 URL 黑名单输入校验\n'
+fi
+
 # ── 站点改密/改库密必须验证当前登录密码（敏感操作再认证） ──────────────
 # 管理员改密早已强制 oldpasswd；站点用户只要持有会话（XSS、共享电脑、会话
 # 被盗）就能直接改面板/FTP 密码与数据库密码，无需任何再认证。必须补齐。

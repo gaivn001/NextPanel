@@ -315,7 +315,19 @@ class BanipControl extends Control
 		if (!$url) {
 			exit('URL不能为空');
 		}
-		
+
+		/* 与 whitelist.addBanurl() 同源的规则入口，旧副本丢了这两道校验：
+		 * 任意方法名会被原样交给 acl_meth，真实 kangle 3.5.21.16 把非法
+		 * token 清成 <acl_meth ></acl_meth>，实测 GET/POST 都不再命中，用户
+		 * 以为已封禁实际规则静默失效；URL 也没有 2048 上限，超大规则会把
+		 * 节点上所有站点共用的 access.xml 撑大并拖慢重载。 */
+		if (!apicall('whitelist', 'validateUrl', array($url))) {
+			exit('URL过长或无效');
+		}
+
+		if ($meth !== '' && !apicall('whitelist', 'validateMeth', array($meth))) {
+			exit('请求方法错误');
+		}
 		if(!empty($meth)){
 			if(substr($meth,0,1)=='!'){
 				$meth = substr($meth,1);
