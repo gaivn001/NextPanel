@@ -26,6 +26,17 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 迁移归档不再写进面板自己的 web 根。`api/control/migrate.ctl.php` 的
+  `migrate_hello_vh_web()` / `migrate_hello_vh_sql()` 以 root 打包整站与数据库后，
+  把归档落在 `safe_dir . '../nodewww/webftp/'`——那正是面板的文档根：`<账号>.web.7z`
+  （站点源码、配置、站点上传的私钥）与 `<账号>.sql.7z`（库导出）随即变成可被直接
+  下载的静态文件，且下载端 `whm.ctl::migrate_down()` 只从 `../../tmp/` 取文件，
+  落点与读取位置本来就不一致。现在两端统一用 `TMP_FILE_DIR`（`safe_dir/../tmp/`，
+  不存在则按 0700 创建），归档不再经过任何 web 可访问目录。探针行为验证
+  `migrateSaveDir()` 返回 tmp 路径且目录权限 0700，并静态断言源码里不再出现
+  `safe_dir . '../nodewww/webftp/'`；旧实现 RED
+  `migrate_save_dir_rc=2 webroot=2`（`PASS=1356 FAIL=1`），修复后 GREEN
+  `PASS=1357 FAIL=0`，仅撤回生产修复、保留探针后重得相同 RED。
 - 从节点不再允许「附加证书」占用站点命名空间。`cdnSlave::sync_vhost()` 把载荷里
   `certs` 的每个文件名 `basename()` 后直接写进**共享** access 目录，而
   `@<节点>_<站点>.xml/.crt/.key` 正是各站点接入配置与证书的命名空间：对端只要在

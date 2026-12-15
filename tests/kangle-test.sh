@@ -11140,6 +11140,56 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过附加证书命名空间校验\n'
 fi
 
+# ── 迁移归档不得落在面板 web 根 ──────────────────────────────────────
+# api/control/migrate.ctl.php 的 migrate_hello_vh_web/sql 以 root 打包整站或
+# 数据库，save_dir 原先是 nodewww/webftp/ —— 面板自己的文档根。归档（源码、
+# 配置、站点私钥、库导出）因此成为可直接下载的静态文件，且下载端
+# migrate_down() 只从 tmp 取文件，路径本就不一致。
+_mig_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_mig_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_mig_tmp/probe.php" <<'PHPEOF'
+<?php
+$src = file_get_contents($argv[1]);
+$save = $argv[2] . '/tmp/';
+define('TMP_FILE_DIR', $save);
+$start = strpos($src, 'private function migrateSaveDir(');
+if ($start === false) exit(2);
+$open = strpos($src, '{', $start);
+if ($open === false) exit(2);
+$depth = 0;
+$len = strlen($src);
+$end = -1;
+for ($i = $open; $i < $len; ++$i) {
+    if ($src[$i] === '{') ++$depth;
+    elseif ($src[$i] === '}' && --$depth === 0) { $end = $i; break; }
+}
+if ($end < 0) exit(2);
+$m = str_replace('private function', 'public function', substr($src, $start, $end - $start + 1));
+eval('class MigDirProbe { ' . $m . ' }');
+$p = new MigDirProbe();
+$dir = $p->migrateSaveDir();
+$mode = is_dir($dir) ? substr(sprintf('%o', fileperms($dir)), -4) : 'none';
+printf("dir=%s mode=%s\n", var_export($dir, true), $mode);
+exit($dir === $save && is_dir($dir) && $mode === '0700' ? 0 : 1);
+PHPEOF
+  _mig_out="$(php "$_mig_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/api/control/migrate.ctl.php" \
+    "$_mig_tmp" 2>&1)"
+  _mig_rc=$?
+  # 静态断言：不得再把 save_dir 指回面板 web 根
+  _mig_webroot="$(grep -c "safe_dir'] . '../nodewww/webftp/'" \
+    "$ROOT/data/kangle/nodewww/webftp/api/control/migrate.ctl.php")"
+  rm -rf -- "$_mig_tmp"
+  if [ "$_mig_rc" -eq 0 ] && [ "$_mig_webroot" -eq 0 ]; then
+    ok "迁移归档落在 tmp 目录（0700），不再写入面板 web 根"
+  else
+    bad "迁移归档仍在面板 web 根，整站备份/数据库导出可被直接下载"
+    printf '       migrate_save_dir_rc=%s webroot=%s %s\n' "$_mig_rc" "$_mig_webroot" "$_mig_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过迁移归档落点校验\n'
+fi
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1
