@@ -26,6 +26,20 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- CC 防护页不再跟随站点用户可写的 `access.xml` 软链，也不再无限量读取。
+  `anticc.ctl.php::anticcFrom()` 由面板进程（通常是 root）读取
+  `<docroot>/access.xml`，旧实现既没有 `is_link()`/`is_file()` 检查，也没有大小
+  上限：站点用户可把该文件换成指向 `/dev/zero` 的软链，让面板每次打开页面都把
+  无限流读进内存（FPM worker OOM，影响同一面板上的所有站点）；也可指向其它站点
+  的 `access.xml`，把对方的 CC 模式解析进本页表单；指向 9 MB 文件时同样整份读入。
+  现只接受「站点目录下、非软链的普通文件、大小 ≤ 8 MB」，并用有界
+  `file_get_contents()` 读取；正常 `access.xml` 的 `<html id='anticc_*'>` 模式
+  解析与页面渲染保持不变。行为探针执行真实 `anticcFrom()`、`anticcAddTable()` 与
+  `anticc_mode()`，覆盖软链、超大文件与正常文件：旧实现 RED
+  `anticc_access_xml BAD:symlink_access_xml_followed,oversize_access_xml_read`
+  （`PASS=1342 FAIL=1`），修复后 GREEN `anticc_access_xml all_ok`
+  （`PASS=1343 FAIL=0`）；仅撤回生产修复、保留探针后重新得到相同 RED，恢复后
+  再次 GREEN。
 - 单域名 SSL 表单不再以 root 读取站点用户可控的证书文件，并拒绝越界文件名。
   `ssl.ctl.php::domainSslForm()` 读取 `<docroot>/<域名>.crt|.key` 时既没有像
   `sslForm()` / `domainSsl()` 那样先 `change_to_user()` 降权，也没有对

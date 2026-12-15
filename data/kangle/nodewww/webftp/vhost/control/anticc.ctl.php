@@ -30,11 +30,24 @@ class AnticcControl extends Control
 		$result = $this->access->listChain(TABLENAME);
 
 		/* access.xml 与链路结构无关：提到循环外只读一次，避免每条 chain
-		 * 都重复读盘（大站点 access.xml 可能较大）。 */
+		 * 都重复读盘（大站点 access.xml 可能较大）。
+		 *
+		 * 该文件位于站点用户可写目录，而本读取由面板进程（通常是 root）执行：
+		 *   - 站点用户可把它换成指向 /dev/zero 或其它 root 文件的软链，让面板
+		 *     每次打开页面都把任意文件读进内存，造成面板 worker OOM/跨租户 DoS；
+		 *   - 指向其它站点 access.xml 时，还能把对方的 CC 模式解析进本页表单。
+		 * 只接受「站点目录下、非软链的普通文件」，并限制读取上限。 */
 		$access_xml = '';
+		$access_file = $doc_root . '/access.xml';
+
 		if ($doc_root !== '') {
-			$raw = @file_get_contents($doc_root . '/access.xml');
-			$access_xml = $raw === false ? '' : $raw;
+			$access_size = @filesize($access_file);
+
+			if ($access_size !== false && $access_size <= 8388608
+				&& !is_link($access_file) && is_file($access_file)) {
+				$raw = @file_get_contents($access_file, false, null, 0, 8388608);
+				$access_xml = $raw === false ? '' : $raw;
+			}
 		}
 
 		$white_urls = [];

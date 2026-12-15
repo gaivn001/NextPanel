@@ -8627,7 +8627,7 @@ grep -Fq '$sql = array();' "$WEBROOT/vhost/control/antisql.ctl.php" \
   && ok "防注入列表已初始化" \
   || bad "antisql 无规则时 sql 未初始化"
 grep -Fq "if (\$doc_root !== '') {" "$WEBROOT/vhost/control/anticc.ctl.php" \
-  && grep -Fq "\$raw = @file_get_contents(\$doc_root . '/access.xml');" "$WEBROOT/vhost/control/anticc.ctl.php" \
+  && grep -Fq "\$access_size = @filesize(\$access_file);" "$WEBROOT/vhost/control/anticc.ctl.php" \
   && ok "CC 防护 doc_root 判空" \
   || bad "anticc 仍用空 doc_root 拼根路径"
 grep -Fq "\$filename_attr = isset(\$ch['filename'])" "$WEBROOT/vhost/control/antiupload.ctl.php" \
@@ -9475,7 +9475,7 @@ has data/kangle/nodewww/webftp/framework/dao/vhostinfo.dao.php 'function getDoma
   || bad "仍有逐站点域名查询"
 
 has data/kangle/nodewww/webftp/vhost/control/anticc.ctl.php '$access_xml' \
-  && [[ "$(grep -Fc "file_get_contents(\$doc_root . '/access.xml')" "$WEBROOT/vhost/control/anticc.ctl.php")" -eq 1 ]] \
+  && [[ "$(grep -Fc 'file_get_contents($access_file' "$WEBROOT/vhost/control/anticc.ctl.php")" -eq 1 ]] \
   && ok "access.xml 只读一次，不再随链路重复读盘" \
   || bad "access.xml 仍在循环内重复读取"
 
@@ -10196,6 +10196,124 @@ PHPEOF
   fi
 else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过单域名 SSL 证书读取校验\n'
+fi
+
+# ── CC 防护页不得跟随站点可写 access.xml 的软链 ─────────────────
+# anticc.ctl.php::anticcFrom() 由面板进程（root）读取 <docroot>/access.xml。
+# 该文件在站点用户可写目录里，旧实现既不做软链检查也没有大小上限：
+#   - 软链到 /dev/zero 会让面板每次打开页面都把无限流读进内存（worker OOM）；
+#   - 软链到其它站点 access.xml，会把对方 CC 模式解析进本页；
+#   - 软链到 9MB 文件也会整份读入。
+# 探针执行真实 anticcFrom()，覆盖软链、超大文件与正常文件三种情况。
+_anticc_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_anticc_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_anticc_tmp/probe.php" <<'PHPEOF'
+<?php
+define('BEGIN', 'BEGIN');
+define('TABLENAME', '!anticc');
+define('ACTION', 'table:!anticc');
+function getRole($role) { return 'tenant-a'; }
+function daocall($m, $f, $args = array()) { return array('doc_root' => $GLOBALS['ep_docroot']); }
+function ep_extract_method($src, $name)
+{
+    $p = strpos($src, 'function ' . $name . '(');
+    if ($p === false) { return ''; }
+    $b = strpos($src, '{', $p);
+    $depth = 0;
+    for ($i = $b; $i < strlen($src); $i++) {
+        if ($src[$i] === '{') { $depth++; }
+        elseif ($src[$i] === '}') {
+            $depth--;
+            if ($depth === 0) { return substr($src, $p, $i - $p + 1); }
+        }
+    }
+    return '';
+}
+class EpProbeTpl
+{
+    public $vars = array();
+    public function assign($k, $v) { $this->vars[$k] = $v; }
+    public function fetch($t) { return ''; }
+}
+class EpProbeAccess
+{
+    public function listTable() { return array(new SimpleXMLElement('<table>!anticc</table>')); }
+    public function addTable($t) { return true; }
+    public function findChain($t, $n) { return false; }
+    public function listChain($t)
+    {
+        return new SimpleXMLElement('<table_info><chain action="continue" name="!anticc">'
+            . '<mark_anti_cc request="1" second="2" wl="3" flush="4" fix_url="5" skip_cache="0"/>'
+            . '</chain></table_info>');
+    }
+}
+$src = file_get_contents($argv[1]);
+$parts = '';
+foreach (array('anticcFrom', 'anticcAddTable', 'anticc_mode') as $fn) {
+    $m = ep_extract_method($src, $fn);
+    if ($m === '') { fwrite(STDERR, "anticc_access_xml probe_error:method_missing:$fn\n"); exit(2); }
+    $m = str_replace('exit(', 'ep_probe_exit(', $m);
+    $parts .= $m . "\n";
+}
+eval('class EpAnticcProbe { public $access; public $_tpl; ' . $parts . ' }');
+function ep_probe_exit($m = '') {}
+function probe_run($docroot)
+{
+    $GLOBALS['ep_docroot'] = $docroot;
+    $o = new EpAnticcProbe();
+    $o->access = new EpProbeAccess();
+    $o->_tpl = new EpProbeTpl();
+    $o->anticcFrom();
+    return $o->_tpl->vars;
+}
+$bad = array();
+$work = $argv[2];
+@mkdir($work, 0777, true);
+
+// 1) 软链到站点外文件：不得跟随
+$victim = $work . '/victim.xml';
+file_put_contents($victim, "<html id='anticc_victim'>\n");
+@mkdir($work . '/link', 0777, true);
+@unlink($work . '/link/access.xml');
+@symlink($victim, $work . '/link/access.xml');
+$vars = probe_run($work . '/link');
+if (isset($vars['cc']['mode']) && $vars['cc']['mode'] !== '') {
+    $bad[] = 'symlink_access_xml_followed';
+}
+
+// 2) 超大普通文件：不得超过读取上限
+@mkdir($work . '/big', 0777, true);
+file_put_contents($work . '/big/access.xml',
+    "<html id='anticc_big'>\n" . str_repeat('A', 9 * 1024 * 1024));
+$vars = probe_run($work . '/big');
+if (isset($vars['cc']['mode']) && $vars['cc']['mode'] !== '') {
+    $bad[] = 'oversize_access_xml_read';
+}
+
+// 3) 正常文件：模式必须仍能解析
+@mkdir($work . '/normal', 0777, true);
+file_put_contents($work . '/normal/access.xml', "<html id='anticc_click'>\n");
+$vars = probe_run($work . '/normal');
+if (!isset($vars['cc']['mode']) || $vars['cc']['mode'] !== 'click') {
+    $bad[] = 'normal_access_xml_broken';
+}
+
+printf("anticc_access_xml %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _anticc_out="$(php "$_anticc_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/vhost/control/anticc.ctl.php" \
+    "$_anticc_tmp/work" 2>&1)"
+  _anticc_rc=$?
+  rm -rf -- "$_anticc_tmp"
+  if [ "$_anticc_rc" -eq 0 ]; then
+    ok "CC 防护页拒绝跟随站点可写 access.xml 软链并限制读取大小"
+  else
+    bad "CC 防护页跟随站点可写 access.xml 软链或读取超限，或正常模式解析异常"
+    printf '       anticc_probe_rc=%s %s\n' "$_anticc_rc" "$_anticc_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 CC 防护页 access.xml 读取校验\n'
 fi
 
 printf '\n----------------------------------------------\n'
