@@ -2183,11 +2183,12 @@ function ep_js_source($value)
  * 7z 解压本身不限制条目路径，因此必须在 exec 之前先用 `7z l -slt` 读出清单，
  * 拒绝非法条目；无法解析或读取时按不安全处理。
  *
- * @param string $seven_zip 7z 可执行文件路径
- * @param string $archive   归档路径（支持 .001 分卷）
- * @return bool true=全部条目安全；false=非法条目/无法解析/文件不可读
+ * @param string      $seven_zip 7z 可执行文件路径
+ * @param string      $archive   归档路径（支持 .001 分卷）
+ * @param string|null $base_dir  解压目标目录；给出时还要求条目沿路任一段不是软链
+ * @return bool true=全部条目安全；false=非法条目/无法解析/文件不可读/目标被软链
  */
-function ep_archive_list_safe($seven_zip, $archive)
+function ep_archive_list_safe($seven_zip, $archive, $base_dir = null)
 {
 	if (!is_string($seven_zip) || $seven_zip === '' || !is_file($seven_zip)) {
 		return false;
@@ -2240,6 +2241,26 @@ function ep_archive_list_safe($seven_zip, $archive)
 		if ($path === '' || $path[0] === '/' || preg_match('#^[A-Za-z]:#', $path)
 			|| preg_match('#(^|/)\.\.(/|$)#', $path)) {
 			return false;
+		}
+
+		/* 条目本身合法不代表落盘安全：站点根由站点用户掌控（站点 PHP/FTP 可建
+		 * 软链、也可把 doc_root 换成软链），恢复时 7z 以 root 打开目标路径会
+		 * 跟随软链写到 /etc/cron.d 之类。给出目标目录时，从 / 起逐段 lstat，
+		 * 条目沿路任一段是软链就按不安全处理。 */
+		if (is_string($base_dir) && $base_dir !== '') {
+			$walk = '';
+
+			foreach (explode('/', rtrim($base_dir, '/') . '/' . $path) as $seg) {
+				if ($seg === '' || $seg === '.') {
+					continue;
+				}
+
+				$walk .= '/' . $seg;
+
+				if (is_link($walk)) {
+					return false;
+				}
+			}
 		}
 
 		++$count;

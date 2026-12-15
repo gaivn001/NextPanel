@@ -941,10 +941,11 @@ class RestoreAPI extends API
 	 * 恢复以 root 把归档解到 kangle etc / 备份目录 / 站点根，7z 不会限制条目
 	 * 路径，一条 `../../` 或软链条目即可把文件写到目标目录之外。
 	 *
-	 * @param string $archive 归档路径（支持 .001 分卷）
+	 * @param string      $archive 归档路径（支持 .001 分卷）
+	 * @param string|null $dest    解压目标目录；站点根等可被站点用户改写时必传
 	 * @return bool true=可以解压
 	 */
-	private function assertArchiveSafe($archive)
+	private function assertArchiveSafe($archive, $dest = null)
 	{
 		$bin = $this->kangle_bin_dir . '7z';
 
@@ -952,11 +953,11 @@ class RestoreAPI extends API
 			$bin .= '.exe';
 		}
 
-		if (ep_archive_list_safe($bin, $archive)) {
+		if (ep_archive_list_safe($bin, $archive, $dest)) {
 			return true;
 		}
 
-		$this->showMsg('restore error: 归档包含非法路径或符号链接条目，已拒绝: ' . basename($archive) . "\n");
+		$this->showMsg('restore error: 归档包含非法路径、符号链接条目或目标路径含软链，已拒绝: ' . basename($archive) . "\n");
 
 		return false;
 	}
@@ -1115,8 +1116,10 @@ class RestoreAPI extends API
 				continue;
 			}
 
-			/* 站点归档解到 doc_root：先拒绝越界/软链条目，再由 whmshell 解包。 */
-			if (!$this->assertArchiveSafe($file)) {
+			/* 站点归档解到 doc_root：先拒绝越界/软链条目，再由 whmshell 解包。
+			 * doc_root 由站点用户掌控（可建软链、也可整目录换成软链），必须把
+			 * 目标目录一并交给守卫，否则 7z 会以 root 顺着软链写到站点外。 */
+			if (!$this->assertArchiveSafe($file, $vh['doc_root'])) {
 				++$failed;
 				continue;
 			}

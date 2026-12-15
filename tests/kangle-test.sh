@@ -559,6 +559,11 @@ PHPEOF
   ( cd "$_arc_tmp" \
       && ln -s /etc/passwd src/link 2>/dev/null \
       && "$RT7Z" a -snl -t7z link.7z src/link >/dev/null 2>&1 ) || true
+  # 目标目录被站点用户换成软链：条目本身合法，但落盘会以 root 写到站点外
+  ( cd "$_arc_tmp" \
+      && mkdir -p p2/inside \
+      && echo x > p2/inside/ok.txt \
+      && "$RT7Z" a -t7z tgt.7z p2/inside/ok.txt >/dev/null 2>&1 ) || true
   cat > "$_arc_tmp/probe.php" <<'PHPEOF'
 <?php
 $src = file_get_contents($argv[1]);
@@ -581,10 +586,23 @@ $safe = ep_archive_list_safe($bin, $dir . '/safe.7z');
 $trav = ep_archive_list_safe($bin, $dir . '/trav.zip');
 $link = ep_archive_list_safe($bin, $dir . '/link.7z');
 $junk = ep_archive_list_safe($bin, $dir . '/missing.7z');
-printf("safe=%s trav=%s link=%s junk=%s\n",
+
+/* 解压目标里 p2 是软链：条目 p2/inside/ok.txt 会以 root 写到链接目标。 */
+@mkdir($dir . '/tgtlink', 0777, true);
+@mkdir($dir . '/tgtout', 0777, true);
+@symlink($dir . '/tgtout', $dir . '/tgtlink/p2');
+$tgt_link = ep_archive_list_safe($bin, $dir . '/tgt.7z', $dir . '/tgtlink');
+
+/* 对照组：同样的归档解到干净目录必须放行。 */
+@mkdir($dir . '/tgtok/p2/inside', 0777, true);
+$tgt_ok = ep_archive_list_safe($bin, $dir . '/tgt.7z', $dir . '/tgtok');
+
+printf("safe=%s trav=%s link=%s junk=%s tgt_link=%s tgt_ok=%s\n",
     var_export($safe, true), var_export($trav, true),
-    var_export($link, true), var_export($junk, true));
-exit($safe === true && $trav === false && $link === false && $junk === false ? 0 : 1);
+    var_export($link, true), var_export($junk, true),
+    var_export($tgt_link, true), var_export($tgt_ok, true));
+exit($safe === true && $trav === false && $link === false && $junk === false
+    && $tgt_link === false && $tgt_ok === true ? 0 : 1);
 PHPEOF
   _arc_out="$(php "$_arc_tmp/probe.php" "$ARC_RT" "$RT7Z" "$_arc_tmp" 2>&1)"
   _arc_rc=$?

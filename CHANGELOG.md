@@ -26,6 +26,21 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 站点归档恢复不再顺着站点目录里的软链以 root 写到站点外。`restore.api.php::restoreWeb()`
+  把备份解到 `doc_root`，只校验了**归档条目**（`ep_archive_list_safe()` 拦绝对路径 /
+  `..` / 软链条目），没有校验**落盘路径**：站点用户可先在自己的 doc_root 内建
+  `uploads -> /etc/cron.d`（或把 doc_root 整段换成软链），归档里再放一条
+  `uploads/ep` 的正常条目。条目合法、目标却是软链，7z 以 root 打开目标路径时会
+  跟随软链写入，等于把站点自己文件的内容（可含 PHP/cron 载荷）落到 `/etc/cron.d`
+  之类位置 —— 由普通租户准备、管理员点「恢复」即触发的 root 写文件。
+  现在 `ep_archive_list_safe()` 增加可选目标目录参数：给出时从 `/` 起逐段 `lstat`，
+  条目沿路任一段是软链即按不安全处理（同时覆盖 doc_root 本身被换软链的情况）；
+  `assertArchiveSafe()` 透传目标目录，`restoreWeb()` 传入 `$vh['doc_root']`。
+  etc.7z / 备份目录等面板自有路径不传该参数，行为不变。探针在同一归档包上分别
+  解到「`p2` 是软链」与「干净目录」两种目标：旧实现 RED
+  `safe=true trav=false link=false junk=false tgt_link=true tgt_ok=true`
+  （`PASS=1347 FAIL=1`，目标含软链仍放行），修复后 GREEN `tgt_link=false tgt_ok=true`
+  （`PASS=1348 FAIL=0`）；仅撤回生产修复、保留探针后重得相同 RED，恢复后再次 GREEN。
 - CDN 主节点打包载荷不再以 root 身份跟随站点软链读取站点外文件。
   `cdnPrimary.api.php::read_file_b64()` 负责把站点目录下的 `certificate` /
   `certificate_key` / `access` 与 `server://` 绑定的 `<域名>.crt/.key` 读成 base64
