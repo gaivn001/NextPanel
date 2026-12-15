@@ -11270,6 +11270,92 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过迁移包下载防护校验\n'
 fi
 
+# 站点权限库（doc_root/access.xml.db）由站点用户完全掌控，而面板以 root 打开它。
+# 站点用户删掉面板建好的库、换成一个指向其它租户库或 root 级库的软链后，面板
+# 仍会 CREATE TABLE / DELETE / INSERT —— 一条租户可控的软链就换到了 root 对任意
+# SQLite 库的写权限。这里直接对 FileAccess::safeDbFile() 做落点判定：软链、目录、
+# FIFO、越界 realpath 一律拒绝，正常普通文件必须原样放行（避免误伤功能）。
+_fadb_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_fadb_tmp" ] && command -v php >/dev/null 2>&1; then
+  mkdir -p "$_fadb_tmp/site/wwwroot" "$_fadb_tmp/other"
+  : > "$_fadb_tmp/site/wwwroot/access.xml.db"
+  : > "$_fadb_tmp/other/access.xml.db"
+  cat > "$_fadb_tmp/probe.php" <<'PHPEOF'
+<?php
+require $argv[1];
+$tmp = $argv[2];
+if (!method_exists('FileAccess', 'safeDbFile')) {
+    fwrite(STDERR, "safe_db_guard_missing\n");
+    exit(2);
+}
+$bad = array();
+$site = $tmp . '/site/wwwroot';
+$other = $tmp . '/other/access.xml.db';
+
+/* 1) 正常站点：普通文件的库必须被接受（放行口径 = 真实路径）。 */
+$ok = FileAccess::safeDbFile($site);
+$real = realpath($site . '/access.xml.db');
+if ($ok !== $real) {
+    $bad[] = 'normal_rejected:' . $ok;
+}
+
+/* 2) 站点把库换成软链（指向其它租户/root 库）——必须拒绝。 */
+@unlink($site . '/access.xml.db');
+@symlink($other, $site . '/access.xml.db');
+if (FileAccess::safeDbFile($site) !== '') {
+    $bad[] = 'symlink_accepted';
+}
+
+/* 3) 悬空软链（目标不存在）同样不能被当成「库不存在，新建」。 */
+@unlink($site . '/access.xml.db');
+@symlink($tmp . '/nope.db', $site . '/access.xml.db');
+if (FileAccess::safeDbFile($site) !== '') {
+    $bad[] = 'dangling_symlink_accepted';
+}
+
+/* 4) 同名字段被换成目录 / FIFO：不是普通文件，必须拒绝。 */
+@unlink($site . '/access.xml.db');
+@mkdir($site . '/access.xml.db');
+if (FileAccess::safeDbFile($site) !== '') {
+    $bad[] = 'directory_accepted';
+}
+@rmdir($site . '/access.xml.db');
+if (function_exists('posix_mkfifo') && @posix_mkfifo($site . '/access.xml.db', 0600)) {
+    if (FileAccess::safeDbFile($site) !== '') {
+        $bad[] = 'fifo_accepted';
+    }
+    @unlink($site . '/access.xml.db');
+}
+
+/* 5) 库不存在（首次使用）：仍要给出可写落点，功能不能被误伤。 */
+if (FileAccess::safeDbFile($site) !== $site . '/access.xml.db') {
+    $bad[] = 'missing_db_rejected';
+}
+
+/* 6) doc_root 本身异常：穿越段、相对路径、反斜杠一律拒绝。 */
+foreach (array($site . '/../wwwroot', 'relative/path', $tmp . '\\site', '') as $weird) {
+    if (FileAccess::safeDbFile($weird) !== '') {
+        $bad[] = 'bad_docroot_accepted:' . rawurlencode($weird);
+    }
+}
+
+printf("bad=%s\n", implode(',', $bad));
+exit(count($bad) === 0 ? 0 : 1);
+PHPEOF
+  _fadb_out="$(php "$_fadb_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/lib/webftp.lib.php" "$_fadb_tmp" 2>&1)"
+  _fadb_rc=$?
+  rm -rf -- "$_fadb_tmp"
+  if [ "$_fadb_rc" -eq 0 ]; then
+    ok "站点权限库落点拒绝租户可控软链/目录/FIFO，正常库不受影响"
+  else
+    bad "站点权限库可被站点用户换成软链，root 会打开并写入任意 SQLite 库"
+    printf '       fileaccess_db_probe_rc=%s %s\n' "$_fadb_rc" "$_fadb_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过站点权限库落点校验\n'
+fi
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

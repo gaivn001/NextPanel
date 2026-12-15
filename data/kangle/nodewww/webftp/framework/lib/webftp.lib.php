@@ -5,6 +5,63 @@ class FileAccess
 	private $doc_root;
 	private $pdo;
 
+	/**
+	 * 站点权限库（access.xml.db）的安全落点。
+	 *
+	 * 该文件位于站点 doc_root 内，而 doc_root 对该站点用户完全可写：站点用户
+	 * 可以删掉面板建好的库，再把同名路径换成一个指向任意 SQLite 文件的软链
+	 * （其它租户的 access.xml.db、root 级库……）。面板以 root 打开后紧接着执行
+	 * CREATE TABLE / DELETE / INSERT，等于靠一条租户可控的软链换到了 root 对
+	 * 任意 SQLite 库的写权限：既能把别人的文件权限表整表清空（跨租户破坏），
+	 * 也能往 root 库里写表。
+	 *
+	 * 因此落点必须满足：doc_root 为绝对路径、无反斜杠/NUL/`..`；库文件存在时
+	 * 必须是普通文件（不是软链、目录、FIFO、设备），且 realpath 之后仍在该
+	 * 站点目录内。任一条件不满足返回空串，调用方按「无权限库」降级，绝不打开。
+	 *
+	 * @param mixed $doc_root
+	 * @return string 可安全打开的库路径；不安全返回空串
+	 */
+	public static function safeDbFile($doc_root)
+	{
+		$base = is_scalar($doc_root) ? rtrim(strval($doc_root), '/') : '';
+
+		if ($base === '' || $base[0] !== '/' || strpos($base, "\0") !== false
+			|| strpos($base, '\\') !== false || preg_match('#(^|/)\.\.(/|$)#', $base)) {
+			return '';
+		}
+
+		$real = realpath($base);
+
+		if ($real === false || !is_dir($real)) {
+			return '';
+		}
+
+		$db = $base . '/access.xml.db';
+
+		/* 必须在 file_exists()/is_file() 之前判定：这两个函数都会跟随软链，
+		 * 软链指向的普通文件会被当成「合法的库」放行。 */
+		if (is_link($db)) {
+			return '';
+		}
+
+		if (file_exists($db)) {
+			if (!is_file($db)) {
+				return '';
+			}
+
+			$db_real = realpath($db);
+
+			if ($db_real === false || strpos($db_real, $real . '/') !== 0) {
+				return '';
+			}
+
+			$db = $db_real;
+		}
+
+		return $db;
+	}
+
 	public function __construct($is_write = true)
 	{
 		$user = $GLOBALS['user'];
@@ -16,7 +73,16 @@ class FileAccess
 
 		$this->vhost = isset($user['name']) ? $user['name'] : '';
 		load_lib('pub:access');
-		$db = $this->doc_root . '/access.xml.db';
+		$db = self::safeDbFile($this->doc_root);
+
+		/* 站点把 access.xml.db 换成软链（或目录/FIFO）时按「无权限库」降级：
+		 * 后续 add()/del()/sync() 因 $this->pdo 为空直接返回，文件管理器继续
+		 * 可用，只是不再读写站点权限表。 */
+		if ($db === '') {
+			$this->pdo = null;
+			return NULL;
+		}
+
 		$exsit = file_exists($db);
 		if (!$exsit && !$is_write) {
 			$this->pdo = null;

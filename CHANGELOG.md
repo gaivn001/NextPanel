@@ -26,6 +26,22 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 站点权限库（`doc_root/access.xml.db`）落点拒绝租户可控软链。文件管理器的
+  `FileAccess` 以 root 打开该库并执行 `CREATE TABLE` / `DELETE` / `INSERT`，
+  而它位于站点目录内、站点用户对该目录完全可写：删掉面板建好的库再放一个指向
+  其它租户库或 root 级 SQLite 库的同名软链，面板就会顺着软链把表建到、把行删到
+  别人的库里（跨租户破坏 + root 级写库原语）。与仓库既有的「拒绝软链」口径
+  （`setSystemFile`、`restore` 解包、迁移落点）同属一类，此前漏在权限库这一处。
+  新增 `FileAccess::safeDbFile()`：`doc_root` 必须是绝对路径、无反斜杠/NUL/`..`；
+  库文件存在时必须是**普通文件**（不是软链、目录、FIFO、设备），且 `realpath()`
+  之后仍在站点目录内；不满足时 `$this->pdo = null` 降级为「无权限库」，文件管理器
+  其余功能照常。软链判定必须排在 `file_exists()`/`is_file()` 之前——这两者都跟随
+  软链，会把软链指向的普通文件当成合法库放行。探针直接调用 `safeDbFile()`：
+  正常库与「库不存在（首次使用）」必须给出可写落点；指向其它租户库的软链、
+  悬空软链、同名目录、FIFO、含 `..` / 相对路径 / 反斜杠的 `doc_root` 必须拒绝。
+  去掉整段防护时 RED `PASS=1358 FAIL=2`；仅去掉 `is_link()` 一处（其它条件仍在）
+  时为 `PASS=1359 FAIL=1` 并输出 `bad=dangling_symlink_accepted`，说明探针能捕获
+  部分修复；修复后 GREEN `PASS=1360 FAIL=0`。
 - 迁移中转包禁止 HTTP 下载（整站源码 / 整库导出泄露）。接收端迁移把
   `<账号>.web.7z`、`<账号>.sql.7z` 下载进站点 `doc_root`，再由 `restore_web`
   就地解包；`.7z` 在静态资源白名单内，会被当作普通文件直接下发并按
