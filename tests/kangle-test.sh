@@ -11356,6 +11356,61 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过站点权限库落点校验\n'
 fi
 
+# 面板建站时把每个站点的访问日志写到 doc_root/logs/access.log（站点打包用
+# -xr0!logs 排除，也印证该目录就在站点根内）。log 在静态资源缓存白名单里，
+# 而 3312 的 sql|log|... deny 链只作用于面板端口：站点端口上 /logs/access.log
+# 会被当静态文件直接下发并公共缓存一年（访客 IP、含 token 的完整 URL、Referer）。
+# 规则必须落在全局请求表且不带 acl_listen_ports（带端口就把站点端口又放开了）。
+_logs_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_logs_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_logs_tmp/probe.php" <<'PHPEOF'
+<?php
+$x = @simplexml_load_file($argv[1]);
+if (!$x) { fwrite(STDERR, "config_not_well_formed\n"); exit(2); }
+$found = null;
+$limited = false;
+foreach ($x->xpath('//request/table/chain') as $chain) {
+    foreach ($chain->children() as $name => $node) {
+        if ($name !== 'acl_reg_path') continue;
+        $p = strval($node['path']);
+        /* 只认与 logs 目录相关的路径规则，避免误取私钥/迁移包等其他 deny 规则。 */
+        if ($p === '' || strpos($p, 'logs') === false) continue;
+        $found = $p;
+        foreach ($chain->children() as $sub => $unused) {
+            if ($sub === 'acl_listen_ports') { $limited = true; }
+        }
+        break 2;
+    }
+}
+if ($found === null) exit(2);
+/* kangle 的 path 值直接就是正则片段（不带定界符），用 # 定界并追加 i 复现 nc='1'。 */
+$full = '#' . $found . '#i';
+$must_deny = array('/logs/access.log', '/LOGS/ACCESS.LOG', '/logs/2026/access.log.1.gz', '/a/logs/b.txt');
+$must_pass = array('/index.php', '/blog/logs.html', '/logs', '/assets/app.js');
+$bad = array();
+foreach ($must_deny as $p) {
+    if (!preg_match($full, $p)) { $bad[] = 'allow:' . $p; }
+}
+foreach ($must_pass as $p) {
+    if (preg_match($full, $p)) { $bad[] = 'deny:' . $p; }
+}
+if ($limited) { $bad[] = 'port_limited'; }
+printf("re=%s bad=%s\n", $found, implode(',', $bad));
+exit(count($bad) === 0 ? 0 : 1);
+PHPEOF
+  _logs_out="$(php "$_logs_tmp/probe.php" "$ROOT/data/kangle/etc/config.xml" 2>&1)"
+  _logs_rc=$?
+  rm -rf -- "$_logs_tmp"
+  if [ "$_logs_rc" -eq 0 ]; then
+    ok "站点访问日志目录（/logs/）禁止 HTTP 下载且规则不限端口"
+  else
+    bad "站点访问日志可被任意访客下载（/logs/access.log 泄露访客 IP 与 URL）"
+    printf '       logs_deny_probe_rc=%s %s\n' "$_logs_rc" "$_logs_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过站点访问日志下载防护校验\n'
+fi
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

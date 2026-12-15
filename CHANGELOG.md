@@ -26,6 +26,23 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 站点访问日志目录禁止 HTTP 下载。面板建站时把每个站点的访问日志写成
+  `doc_root/logs/access.log`（`log_file='logs/access.log'`；站点打包命令
+  `-xr0!logs` 也印证该目录就落在站点根内）。`log` 在静态资源缓存白名单里，
+  而 3312 那条 `sql|xml|log|bak|old|orig|inc` 的 deny 链带了
+  `<acl_listen_ports>3312</acl_listen_ports>`，只作用于面板端口 —— 站点端口
+  （80/443）上没有任何拦截，任意访客 `GET https://站点/logs/access.log`
+  即可下载全站访问日志：访客 IP、含 token/邮箱/重置链接的完整 URL、Referer、
+  UA，而且会被当作静态文件按 `max_age=31536000` 公共缓存一年。全局请求表新增
+  deny 规则 `path='/logs/'`（`logs/` 是面板保留目录，站点正常内容不会放在这里；
+  规则**不能**带 `acl_listen_ports`，否则等于只挡面板端口、站点端口照旧泄露）。
+  探针解析 `config.xml` 取出该规则，断言 `/logs/access.log`、`/LOGS/ACCESS.LOG`、
+  `/logs/2026/access.log.1.gz`、`/a/logs/b.txt` 必须命中，`/index.php`、
+  `/blog/logs.html`、`/logs`、`/assets/app.js` 必须放行，且链内不得出现
+  `acl_listen_ports`。去掉整条规则 RED `PASS=1360 FAIL=1`
+  （`logs_deny_probe_rc=2`）；只给规则补上 `acl_listen_ports 3312`
+  （看似修好、实际只挡面板端口）RED 为 `PASS=1360 FAIL=1`
+  `re=/logs/ bad=port_limited`；修复后 GREEN `PASS=1361 FAIL=0`。
 - 站点权限库（`doc_root/access.xml.db`）落点拒绝租户可控软链。文件管理器的
   `FileAccess` 以 root 打开该库并执行 `CREATE TABLE` / `DELETE` / `INSERT`，
   而它位于站点目录内、站点用户对该目录完全可写：删掉面板建好的库再放一个指向
