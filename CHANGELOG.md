@@ -40,10 +40,13 @@
   「字母数字与 `. _ + ~ -`、多后缀以 `|` 分隔」的白名单，非法值在任何 WHM 写链前
   拒绝；`css|js|woff2` 等正常后缀、Content-Type 与 URL 规则行为不变。
   行为探针执行真实 `cacheAdd()`、`Access` 与 `WhmCall`：旧实现 RED
-  `file_ext_text_injection_forwarded`（`PASS=1337 FAIL=1`），修复后危险值零调用、
-  正常后缀与 CDATA 规则原样下发（GREEN：`cache_file_ext_xml all_ok`，
-  `PASS=1338 FAIL=0`）。修复版真实控制器再对全新 Kangle 实例发起同一载荷：
-  攻击前后 `access.xml` 字节不变，而 `css|js|woff2` 成功写入并保持原样。
+  `file_ext_text_injection_forwarded`（本地 `PASS=1337 FAIL=1`），修复后危险值
+  零调用、正常后缀与 CDATA 规则原样下发（本地 GREEN：`cache_file_ext_xml all_ok`，
+  `PASS=1338 FAIL=0`；CI runner 会跳过依赖宿主属主的 site-sync 夹具，同一实现为
+  `PASS=1337 FAIL=0`）。修复版真实控制器再对全新 Kangle 实例发起同一载荷：
+  攻击前后 `access.xml` 的 SHA-256 均为
+  `fa4710aee530bd0bf777af04d98410db9150e67006887bd53d2a642a00a0701a`，字节不变；
+  而 `css|js|woff2` 成功写入并保持原样。
 - 额外 PHP-FPM 的站点隔离遇到异常 `DOCUMENT_ROOT` 时改为失败关闭，封堵跨租户读取。
   普通租户在允许子目录绑定的产品中可提交 `wwwroot/poc:`：冒号是 Linux 合法目录名，
   `path_is_safe_subpath()` 会接受；但 `np_isolate_site_root()` 为避免 open_basedir 的多值
