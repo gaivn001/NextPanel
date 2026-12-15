@@ -26,6 +26,19 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 证书部署不再对软链形式的 `doc_root` 执行 root `mkdir`/`chown`/`chgrp`。
+  `acmessl.ctl.php::ensureDocRoot()` 在签/续证书时以面板进程（root）身份确保站点
+  目录存在并改属主，但 `doc_root` 通常位于站点用户可写的 vhost 主目录下：站点
+  用户可先把它换成软链，旧实现 `is_dir()` 跟随软链后直接 `chown()`/`chgrp()`，
+  等于把软链目标（例如 `/etc`）的属主改成站点 uid；这是一条由常规后台「部署
+  证书」动作触发的提权链。现入口拒绝 `is_link($docRoot)`，并在 `mkdir()` 之后
+  再次确认不是软链、确实是目录；普通目录的新建与复用行为保持不变。行为探针
+  执行真实 `ensureDocRoot()`：旧实现 RED
+  `acmessl_docroot BAD:symlink_docroot_accepted,symlink_chown_followed`
+  （`PASS=1343 FAIL=1`），修复后 GREEN `acmessl_docroot all_ok`
+  （`PASS=1344 FAIL=0`）；仅撤回生产修复、保留探针后重新得到相同 RED，恢复后
+  再次 GREEN。探针在非 root 的 CI runner 上仍会断言软链被拒绝，root 下额外断言
+  软链目标属主未被改写。
 - CC 防护页不再跟随站点用户可写的 `access.xml` 软链，也不再无限量读取。
   `anticc.ctl.php::anticcFrom()` 由面板进程（通常是 root）读取
   `<docroot>/access.xml`，旧实现既没有 `is_link()`/`is_file()` 检查，也没有大小

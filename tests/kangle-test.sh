@@ -10316,6 +10316,82 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 CC 防护页 access.xml 读取校验\n'
 fi
 
+# ── 证书部署不得对软链 doc_root 执行 root chown ─────────────────
+# acmessl.ctl.php::ensureDocRoot() 以面板 root 身份 mkdir/chown/chgrp。
+# doc_root 通常位于站点用户可写的 vhost 主目录下，站点用户可先把它换成
+# 软链：旧实现 is_dir() 跟随软链后直接 chown，等于把软链目标（如 /etc）
+# 的属主改成站点 uid，签/续证书这种常规后台动作即可被利用来提权。
+# 探针执行真实 ensureDocRoot()：软链必须被拒绝；普通目录新建/复用不变。
+_acmessl_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_acmessl_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_acmessl_tmp/probe.php" <<'PHPEOF'
+<?php
+function ep_extract_method($src, $name)
+{
+    $p = strpos($src, 'function ' . $name . '(');
+    if ($p === false) { return ''; }
+    $b = strpos($src, '{', $p);
+    $depth = 0;
+    for ($i = $b; $i < strlen($src); $i++) {
+        if ($src[$i] === '{') { $depth++; }
+        elseif ($src[$i] === '}') {
+            $depth--;
+            if ($depth === 0) { return substr($src, $p, $i - $p + 1); }
+        }
+    }
+    return '';
+}
+$src = file_get_contents($argv[1]);
+$m = ep_extract_method($src, 'ensureDocRoot');
+if ($m === '') { fwrite(STDERR, "acmessl_docroot probe_error:method_missing\n"); exit(2); }
+eval('class EpAcmesslProbe { ' . $m . ' }');
+$work = $argv[2];
+@mkdir($work, 0777, true);
+$real = $work . '/real';
+@mkdir($real, 0777, true);
+$link = $work . '/link_existing';
+@unlink($link);
+@symlink($real, $link);
+
+$o = new EpAcmesslProbe();
+$bad = array();
+
+if ($o->ensureDocRoot($link, 1234, 1234)) {
+    $bad[] = 'symlink_docroot_accepted';
+}
+
+if (function_exists('posix_geteuid') && posix_geteuid() === 0
+    && @fileowner($real) === 1234) {
+    $bad[] = 'symlink_chown_followed';
+}
+
+if (!$o->ensureDocRoot($real, 0, 0)) {
+    $bad[] = 'normal_existing_rejected';
+}
+
+$new = $work . '/newdir';
+if (!$o->ensureDocRoot($new, 0, 0) || !is_dir($new)) {
+    $bad[] = 'normal_missing_broken';
+}
+
+printf("acmessl_docroot %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _acmessl_out="$(php "$_acmessl_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/admin/control/acmessl.ctl.php" \
+    "$_acmessl_tmp/work" 2>&1)"
+  _acmessl_rc=$?
+  rm -rf -- "$_acmessl_tmp"
+  if [ "$_acmessl_rc" -eq 0 ]; then
+    ok "证书部署拒绝软链 doc_root，普通目录新建/复用不变"
+  else
+    bad "证书部署对软链 doc_root 执行 root chown，或普通目录行为异常"
+    printf '       acmessl_probe_rc=%s %s\n' "$_acmessl_rc" "$_acmessl_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过证书部署 doc_root 软链校验\n'
+fi
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1
