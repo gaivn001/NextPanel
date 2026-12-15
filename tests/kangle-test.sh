@@ -2440,7 +2440,7 @@ fi
 # 普通租户可把域名绑定到含冒号的真实子目录（path_is_safe_subpath 允许该字符），
 # 而 np_isolate_site_root() 为避免 ini 多值分隔会把它判为空。旧顶层逻辑仅在
 # site 非空时设置 open_basedir，导致该请求完全不隔离。这里执行生产 prepend
-# 和真实 php-cgi：站外 path_test.php 在普通路径下被 open_basedir 拦截，
+# 和真实 php-cgi：站外 path_test.php 由 SCRIPT_FILENAME 站点边界拒绝，
 # 旧实现加 poc: 后却完整运行；修复后异常路径必须在主脚本执行前返回 403。
 if command -v php-cgi >/dev/null 2>&1; then
   _np_iso_run() {
@@ -2461,8 +2461,9 @@ if command -v php-cgi >/dev/null 2>&1; then
   _np_iso_disabled_rc=$?
   _np_iso_bad=''
 
-  if [ "$_np_iso_normal_rc" -eq 0 ] || ! grep -Fq 'open_basedir' <<<"$_np_iso_normal"; then
-    _np_iso_bad="${_np_iso_bad},normal_outside_read_not_blocked"
+  if [ "$_np_iso_normal_rc" -ne 0 ] || ! grep -Fq 'Status: 403 Forbidden' <<<"$_np_iso_normal" \
+      || grep -Fq 'PHP path_test:' <<<"$_np_iso_normal"; then
+    _np_iso_bad="${_np_iso_bad},normal_outside_script_not_blocked"
   fi
   if [ "$_np_iso_colon_rc" -ne 0 ] || ! grep -Fq 'Status: 403 Forbidden' <<<"$_np_iso_colon" \
       || grep -Fq 'PHP path_test:' <<<"$_np_iso_colon"; then

@@ -584,7 +584,7 @@ PHPEOF
         cat /tmp/np-php-default.err /tmp/np-php-default.out 2>/dev/null || true
       fi
 
-      # 真实 FPM SAPI + FastCGI 请求，覆盖 DOCUMENT_ROOT 派生失败的 fail-open。
+      # 真实 FPM SAPI + FastCGI 请求，覆盖 DOCUMENT_ROOT 派生失败及站外主脚本的 fail-open。
       # 官方 php:fpm 镜像不带 php-cgi，不能用 CLI 的 PHP_SAPI 假装请求级边界。
       local php_cid="np-php-fpm-isolate-$$"
       docker rm -f "$php_cid" >/dev/null 2>&1 || true
@@ -653,7 +653,9 @@ try {
     $missing = np_fcgi_request('');
     $valid = np_fcgi_request($dir);
     $bad = array();
-    if (strpos($normal, 'MAIN_RAN') !== false) $bad[] = 'normal_outside_read_not_blocked';
+    if (strpos($normal, 'Status: 403 Forbidden') === false || strpos($normal, 'MAIN_RAN') !== false) {
+        $bad[] = 'normal_outside_script_not_blocked';
+    }
     foreach (array('colon' => $colon, 'traversal' => $traversal, 'missing' => $missing) as $name => $response) {
         if (strpos($response, 'Status: 403 Forbidden') === false || strpos($response, 'MAIN_RAN') !== false) {
             $bad[] = $name . '_fail_open';

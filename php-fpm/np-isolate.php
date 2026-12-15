@@ -8,7 +8,9 @@
  * 也可读取同容器共享 /tmp 下其它站点的 session 文件（同为 www-data）。
  *
  * 机制：本文件经 auto_prepend_file 在每个请求最前面执行，用 FastCGI 传入的
- * DOCUMENT_ROOT 推导站点根，ini_set('open_basedir', "<站点根>:/tmp") 收紧。
+ * DOCUMENT_ROOT 推导站点根，核验 SCRIPT_FILENAME 确实位于该站点，再用
+ * ini_set('open_basedir', "<站点根>:/tmp") 收紧。主脚本边界必须显式校验：
+ * FPM 可在 prepend 前选定主脚本，单靠 open_basedir 不足以阻止站外主脚本执行。
  * PHP 允许运行时收紧 open_basedir，放宽会被拒绝（已实测）。
  *
  * 只有在容器环境变量 NP_PHP_BASEDIR_ISOLATE 显式为假（0/false/no/off）时才跳过；
@@ -86,10 +88,15 @@ $np_disabled = ($np_flag !== false && in_array(strtolower(trim($np_flag)), array
 if (PHP_SAPI === 'fpm-fcgi' || PHP_SAPI === 'cgi-fcgi') {
 	if (!$np_disabled && (string) ini_get('open_basedir') === '') {
 		$site = np_isolate_site_root(isset($_SERVER['DOCUMENT_ROOT']) ? $_SERVER['DOCUMENT_ROOT'] : '');
+		$site_real = $site === '' ? false : realpath($site);
+		$script = isset($_SERVER['SCRIPT_FILENAME']) ? $_SERVER['SCRIPT_FILENAME'] : '';
+		$script_real = is_scalar($script) ? realpath((string) $script) : false;
+		$script_ok = $site_real !== false && $script_real !== false
+			&& strpos($script_real, rtrim($site_real, '/') . '/') === 0;
 
-		/* 站点根无法安全推导或收紧失败时，继续执行主脚本就是 fail-open。
-		 * 含冒号的合法子目录也会触发此分支，必须在执行任何站点代码前拒绝。 */
-		if ($site === '' || @ini_set('open_basedir', $site . ':/tmp') === false) {
+		/* 站点根无法安全推导、主脚本越界或收紧失败时，继续执行就是 fail-open。
+		 * realpath 同时消除穿越与符号链接歧义；含冒号的合法子目录也在此拒绝。 */
+		if (!$script_ok || @ini_set('open_basedir', $site . ':/tmp') === false) {
 			http_response_code(403);
 			exit('Forbidden');
 		}
