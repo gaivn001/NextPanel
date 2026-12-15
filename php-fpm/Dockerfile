@@ -127,6 +127,8 @@ COPY 90-np-opt.sh /usr/local/bin/np-opt.sh
 COPY np-entrypoint.sh /usr/local/bin/np-entrypoint.sh
 RUN chmod +x /usr/local/bin/np-opt.sh /usr/local/bin/np-entrypoint.sh
 ENTRYPOINT ["/usr/local/bin/np-entrypoint.sh"]
+# 覆盖 ENTRYPOINT 会清空基础镜像的 CMD；显式恢复默认进程，避免裸容器启动后以 0 退出。
+CMD ["php-fpm"]
 
 # php-fpm 默认监听 0.0.0.0:9000(tcp)，仅容器网络内可达，不暴露宿主机端口
 EXPOSE 9000

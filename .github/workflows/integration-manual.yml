@@ -4,7 +4,10 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/integration-manual.yml']
+    paths:
+      - '.github/workflows/integration-manual.yml'
+      - 'php-fpm/**'
+      - 'tests/smoke.sh'
 
 permissions:
   contents: read

@@ -38,7 +38,8 @@
   （`PASS=66 FAIL=0`）。永久探针在旧实现 RED 为 `PASS=1336 FAIL=1`，修复后 GREEN 为
   `PASS=1337 FAIL=0`；仅撤回生产修复、保留探针后重新得到相同 RED，恢复后再次 GREEN。
   真实容器冒烟同时新增 PHP 8.4-FPM + FastCGI 请求，覆盖正常隔离、冒号/穿越/缺失根目录
-  的 403 与合法请求执行，避免只用 CLI 或静态断言冒充请求级验证。
+  的 403 与合法请求执行，避免只用 CLI 或静态断言冒充请求级验证。镜像自定义 ENTRYPOINT
+  现在也显式恢复 `CMD ["php-fpm"]`，避免基础镜像 CMD 被清空后容器无进程参数而以 0 退出。
 - FTP 外部认证不再把客户端提交的账号直接拼入 SQLite 查询，封堵 UNION 身份伪造。
   随仓旧 `pureftp_auth` ELF 将 pure-authd 提供的 `AUTHD_ACCOUNT` 原样插入
   `name='%s'`；真实旧二进制在隔离数据库上执行 UNION 载荷后返回 `auth_ok:1`，
