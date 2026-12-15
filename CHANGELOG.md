@@ -26,6 +26,18 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- DA 兼容 API 的登录与全部已识别写操作统一要求 `POST` 和显式请求头
+  `X-EP-DA-API: 1`，随后才校验 `skey` 或建立站点会话。Basic Auth 不受 Cookie
+  `SameSite` 约束，浏览器可能自动附带缓存凭据，因此仅限制 POST 仍无法阻止普通
+  跨站表单借用认证；自定义头无法由普通表单设置，跨域脚本设置则会触发 CORS
+  预检。覆盖经销商产品/账号、用户产品、建站、改密、改套餐和批量站点操作，
+  只读管理员列表仍允许 GET。动态探针直接加载真实控制器，在旧实现上 RED 为
+  `PASS=7 FAIL=11`，修复后 `da_api_test` 为 `PASS=18 FAIL=0`。
+- 管理端与站点端退出登录不再接受会销毁会话的 GET。两个控制器先执行真实
+  `require_post()`，四个侧栏/顶栏退出入口统一改用 `data-ep-post`，由既有脚本
+  提交带 CSRF 令牌的 POST；普通 GET 不再清会话，合法 POST 仍返回登录页。
+  独立子进程覆盖双端真实控制器和模板，旧实现 RED 为 `PASS=2 FAIL=6`，修复后
+  `session_logout_test` 为 `PASS=8 FAIL=0`。
 - 应用商店安装包不再进入原生 `webapp.so` 的二次 DNS 下载链路。节点新增
   `safe_webapp.php`，在实际执行时重新解析并校验公网 HTTPS 地址，以 curl
   `--resolve` 固定本次 IP、`--noproxy '*'` 禁止环境代理接管、禁用重定向和协议

@@ -248,7 +248,7 @@ document.addEventListener('DOMContentLoaded', function(){
       <div class="nav-section-title">{{$lang.nav_account|default:'Account'}}</div>
       <ul>
         <li><a href="?c=session&amp;a=changePasswordForm" class="{{if $smarty.get.c=='session' && $smarty.get.a=='changePasswordForm'}}active{{/if}}"><i data-lucide="key"></i>{{$lang.nav_account_edit|default:'Account Settings'}}</a></li>
-        <li><a href="?c=session&amp;a=logout"><i data-lucide="log-out"></i>{{$lang.nav_logout|default:'Sign Out'}}</a></li>
+        <li><a href="#" data-ep-post="?c=session&amp;a=logout"><i data-lucide="log-out"></i>{{$lang.nav_logout|default:'Sign Out'}}</a></li>
       </ul>
     </nav>
     <div class="ep-sidebar-footer">
@@ -291,7 +291,7 @@ document.addEventListener('DOMContentLoaded', function(){
           <span class="theme-label">{{$lang.theme_light|default:'Light'}}</span>
         </button>
         <a href="?c=session&amp;a=changePasswordForm" class="btn btn-sm btn-secondary">{{$lang.header_account|default:'Account'}}</a>
-        <a href="?c=session&amp;a=logout" class="btn btn-sm btn-danger">{{$lang.header_logout|default:'Sign Out'}}</a>
+        <a href="#" data-ep-post="?c=session&amp;a=logout" class="btn btn-sm btn-danger">{{$lang.header_logout|default:'Sign Out'}}</a>
       </div>
     </header>
     {{assign var='__ep_c' value=$smarty.get.c|default:'index'}}

@@ -184,6 +184,7 @@ class SessionControl extends Control
 
 	public function logout()
 	{
+		$this->require_post();
 		session_unset();
 		session_destroy();
 		return $this->loginForm();

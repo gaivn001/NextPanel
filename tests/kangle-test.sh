@@ -4086,12 +4086,22 @@ for pat in "ep_login_guard_check('vhost')" "ep_login_guard_fail('vhost')" "ep_lo
   has data/kangle/nodewww/webftp/api/control/da.ctl.php "$pat" \
     && ok "DA API 登录含: $pat" || bad "DA API 登录缺: $pat"
 done
-# DA API 除 CMD_LOGIN 外的写操作必须鉴权，防止未授权改站点/产品
+# DA API 除 CMD_LOGIN 外的写操作必须经显式 API 客户端守卫后鉴权。
+# 不能只认方法内的 checkAuth()：新链路同时要求 POST + 自定义头，防止浏览器
+# 自动附带缓存的 Basic 凭据时被普通跨站表单借用。
+_da_ctl="$ROOT/data/kangle/nodewww/webftp/api/control/da.ctl.php"
+_da_require_api="$(awk '/private function requireApiClient\(\)/,/private function checkWriteAuth\(\)/' "$_da_ctl")"
+_da_write_auth="$(awk '/private function checkWriteAuth\(\)/,/private function checkAuth\(\)/' "$_da_ctl")"
 for fn in CMD_API_MODIFY_USER CMD_API_MANAGE_RESELLER_PACKAGES CMD_ACCOUNT_RESELLER; do
-  if awk "/public function $fn\\(/,/^[[:space:]]*}/" "$ROOT/data/kangle/nodewww/webftp/api/control/da.ctl.php" | grep -q 'checkAuth()'; then
-    ok "$fn 已鉴权"
+  _da_fn="$(awk "/public function $fn\\(/,/^[[:space:]]*}/" "$_da_ctl")"
+  if body_has "$_da_fn" '$this->checkWriteAuth();' \
+     && body_has "$_da_write_auth" '$this->requireApiClient();' \
+     && body_has "$_da_write_auth" '$this->checkAuth();' \
+     && body_has "$_da_require_api" '$this->require_post();' \
+     && body_has "$_da_require_api" "HTTP_X_EP_DA_API"; then
+    ok "$fn 经显式 API 客户端守卫鉴权"
   else
-    bad "$fn 缺少 checkAuth"
+    bad "$fn 缺少完整的写请求鉴权链"
   fi
 done
 if grep -Fq "ep_request_str('username', '', \$_POST, false)" "$ROOT/data/kangle/nodewww/webftp/api/control/da.ctl.php" \
@@ -4103,20 +4113,19 @@ else
 fi
 # $_REQUEST 同时合并 URL 查询串与 POST 正文。只加 require_post 仍不够：
 # POST 请求缺少同名字段时会继续读 URL 中的密码，必须显式限定 $_POST。
-_da_ctl="$ROOT/data/kangle/nodewww/webftp/api/control/da.ctl.php"
 _da_login="$(awk '/public function CMD_LOGIN\(\)/,/public function CMD_API_MANAGE_USER_PACKAGES\(\)/' "$_da_ctl")"
 _da_account="$(awk '/public function CMD_API_ACCOUNT_USER\(\)/,/public function CMD_API_USER_PASSWD\(\)/' "$_da_ctl")"
 _da_passwd="$(awk '/public function CMD_API_USER_PASSWD\(\)/,/public function CMD_API_SELECT_USERS\(\)/' "$_da_ctl")"
-if body_has "$_da_login" '$this->require_post();' \
+if body_has "$_da_login" '$this->requireApiClient();' \
    && body_has "$_da_login" "ep_request_str('username', '', \$_POST, false)" \
    && body_has "$_da_login" "ep_request_str('password', '', \$_POST, false)" \
-   && body_has "$_da_account" '$this->require_post();' \
+   && body_has "$_da_account" '$this->checkWriteAuth();' \
    && body_has "$_da_account" '$arr = $_POST;' \
    && body_has "$_da_account" "ep_request_str('package', '', \$_POST)" \
    && body_has "$_da_account" "ep_request_str('quota', '', \$_POST)" \
    && body_has "$_da_account" "ep_request_str('username', '', \$_POST)" \
    && body_has "$_da_account" "ep_request_str('domain', '', \$_POST)" \
-   && body_has "$_da_passwd" '$this->require_post();' \
+   && body_has "$_da_passwd" '$this->checkWriteAuth();' \
    && body_has "$_da_passwd" "ep_request_str('username', '', \$_POST)" \
    && body_has "$_da_passwd" "ep_request_str('passwd', '', \$_POST, false)"; then
   ok "DA 登录、建站和改密凭据仅接受 POST 请求体"

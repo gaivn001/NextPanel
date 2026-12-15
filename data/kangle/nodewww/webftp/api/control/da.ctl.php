@@ -25,19 +25,19 @@ class DaControl extends Control
 
 	public function CMD_API_MANAGE_RESELLER_PACKAGES()
 	{
-		$this->checkAuth();
+		$this->checkWriteAuth();
 		exit('error=0 text=Saved');
 	}
 
 	public function CMD_ACCOUNT_RESELLER()
 	{
-		$this->checkAuth();
+		$this->checkWriteAuth();
 		exit('error=0 created successfully');
 	}
 
 	public function CMD_LOGIN()
 	{
-		$this->require_post();
+		$this->requireApiClient();
 		ep_session_start();
 
 		/* 与面板用户端共用 IP 节流计数：同一账号在任意入口失败都会累计，
@@ -69,7 +69,7 @@ class DaControl extends Control
 
 	public function CMD_API_MANAGE_USER_PACKAGES()
 	{
-		$this->checkAuth();
+		$this->checkWriteAuth();
 
 		$delete = ep_request_str('delete');
 
@@ -119,8 +119,7 @@ class DaControl extends Control
 
 	public function CMD_API_ACCOUNT_USER()
 	{
-		$this->require_post();
-		$this->checkAuth();
+		$this->checkWriteAuth();
 		// 建站参数包含初始 passwd，不能把 URL 查询串合并进业务数据。
 		$arr = $_POST;
 		$package = ep_request_str('package', '', $_POST);
@@ -143,8 +142,7 @@ class DaControl extends Control
 
 	public function CMD_API_USER_PASSWD()
 	{
-		$this->require_post();
-		$this->checkAuth();
+		$this->checkWriteAuth();
 
 		// 新密码只从 POST 正文读取，禁止经 URL 查询串进入访问日志。
 		if (apicall('vhost', 'changePassword', array('localhost', ep_request_str('username', '', $_POST), ep_request_str('passwd', '', $_POST, false)))) {
@@ -176,7 +174,7 @@ class DaControl extends Control
 
 	public function CMD_API_MODIFY_USER()
 	{
-		$this->checkAuth();
+		$this->checkWriteAuth();
 		/* package 是「产品名」而不是产品 ID：同文件的 CMD_API_ACCOUNT_USER 以及
 		 * CMD_API_MANAGE_USER_PACKAGES 都以 product_name 字符串落库。原实现在这里
 		 * 套了一层 intval()，非数字产品名（如默认的「默认产品」）会被转成 0，
@@ -199,6 +197,34 @@ class DaControl extends Control
 		}
 
 		exit(' change failed');
+	}
+
+	/**
+	 * 写操作只允许显式 API 客户端，不允许浏览器凭据被跨站借用。
+	 *
+	 * Basic Auth 不受 Cookie SameSite 约束；浏览器可能向同源跨站表单或子资源
+	 * 自动附带缓存的 Authorization。POST 本身不能构成 CSRF 防护，而普通表单
+	 * 无法设置 X-EP-DA-API；跨域脚本设置该自定义头又会先被 CORS 预检拦截。
+	 */
+	private function requireApiClient()
+	{
+		$this->require_post();
+		$marker = isset($_SERVER['HTTP_X_EP_DA_API']) && is_string($_SERVER['HTTP_X_EP_DA_API'])
+			? $_SERVER['HTTP_X_EP_DA_API'] : '';
+
+		if ($marker !== '1') {
+			if (!headers_sent()) {
+				http_response_code(403);
+				header('Content-Type: text/plain; charset=utf-8');
+			}
+			exit('error=1&text=' . rawurlencode('missing X-EP-DA-API: 1 request header'));
+		}
+	}
+
+	private function checkWriteAuth()
+	{
+		$this->requireApiClient();
+		$this->checkAuth();
 	}
 
 	private function checkAuth()
@@ -230,7 +256,7 @@ class DaControl extends Control
 
 	private function daSelectUser()
 	{
-		$this->checkAuth();
+		$this->checkWriteAuth();
 
 		$failed = array();
 
