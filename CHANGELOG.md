@@ -26,6 +26,29 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 真实 IP 还原的 Header 名不再接受会破坏 Kangle access 配置的字符。`realip.api.php`
+  的 `HEADER_PATTERN` 原先照搬 RFC 7230 token，放行单引号与 `&`，而该值最终写进
+  `<mark_replace_ip header='...'>` 的单引号 XML 属性，Kangle 不转义属性值。随仓
+  kangle 3.5.21.16 隔离实例实测：提交 `X'Probe` 时 `add_chain` 仍返回 200，但落盘
+  的 `access.xml` 只剩空 `<chain action='continue' name='!ep_realip'></chain>`——
+  整个 `mark_replace_ip` 模型被内核丢弃；提交 `X&Probe` 则把裸 `&` 写进属性，
+  面板随后 `list_chain` 返回的 XML 已无法被 PHP `SimpleXML` 解析
+  （`EntityRef: expecting ';'`），真实 IP 页面与保存接口直接失效，且该坏链会一直
+  留在站点配置里。旧逻辑只按「链名存在」判定开启，空链也会显示「已开启」，运维
+  看到的是真实 IP 已还原，实际 IP 封禁/白名单匹配到的仍是 CDN 节点地址。现 Header
+  名只接受「字母数字开头，字母数字与 `. _ -`，最长 64」，单引号、`&`、空格、冒号、
+  换行在写链前拒绝；`getStatus()` 必须真读到 `mark_replace_ip` 模型才算开启，
+  修复前残留的空链显示为关闭并可在下一次保存时被清理。`X-Forwarded-For`、
+  `X_Real_Ip`（下划线）、`CF-Connecting-IP` 与 `__custom__` 哨兵、空值/非法值
+  行为不变。行为探针直接执行真实 `RealipAPI` 类体（仅替换父类），用记录型
+  `Access` 观察写链：旧实现 RED
+  `realip_header BAD:quote_header_forwarded,amp_header_forwarded,broken_chain_reported_enabled`
+  （`PASS=1340 FAIL=1`），修复后 GREEN `realip_header all_ok`
+  （`PASS=1341 FAIL=0`）；仅撤回生产修复、保留探针后重新得到相同 RED，恢复后
+  再次 GREEN。修复版真实控制器对同一 Kangle 实例复测：`X'Probe` 与 `X&Probe` 均
+  返回「请输入有效的Header名称」，`access.xml` 不再出现坏属性；`X-Forwarded-For`
+  仍落盘为 `<mark_replace_ip header='X-Forwarded-For' ...>`，状态读取为
+  `enabled=1 header=X-Forwarded-For`。
 - 站点 URL 黑名单不再接受非法请求方法与超长 URL。`banip.addBanurl()` 与
   `whitelist.addBanurl()` 是同一套规则的两个副本，但前者漏掉了
   `validateUrl()` / `validateMeth()`：任意方法名被原样交给 `acl_meth`。随仓真实

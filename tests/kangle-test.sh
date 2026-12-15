@@ -9878,6 +9878,140 @@ else
   bad "口令生效探测仍从主机端口映射发起（管理口收紧后会误报）"
 fi
 
+# ── 真实 IP 还原的 Header 名不得破坏 kangle access 配置 ──────────────
+# realip.api 的 HEADER_PATTERN 原先照搬 RFC 7230 token，放行单引号与 &。
+# 该值最终写进 <mark_replace_ip header='...'> 这个单引号 XML 属性，而随仓
+# kangle 3.5.21.16 不转义属性值（实测：add_chain 回 200，但 header=X'Probe
+# 会让内核把整个 mark_replace_ip 模型丢掉，落盘只剩空 <chain>；header=X&Probe
+# 则把裸 & 写进属性，配置不再是良构 XML）。面板/API 过去只按「链存在」判定
+# 开启，于是界面显示已开启、IP 封禁/白名单却仍看到 CDN 节点 IP。
+# 这里直接 eval 真实 RealipAPI 类体（仅替换父类），用记录型 Access 观察写链：
+#   - 单引号/&/空格/冒号 header 必须零写链；
+#   - 常见 CDN header（含下划线）仍需落一条 mark_replace_ip；
+#   - 只有真实取到 mark_replace_ip 模型的链才算开启（兼容修复前残留的空链）。
+_realip_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_realip_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_realip_tmp/probe.php" <<'PHPEOF'
+<?php
+function getRole($role) { return 'tenant-a'; }
+function notice_cdn_changed() {}
+function load_lib($x) {}
+function load_api($x) {}
+class EpProbeApiBase {}
+class Access
+{
+    public static $tables = array();
+    public static $chains = '<table_info></table_info>';
+    public static $calls = array();
+    public function __construct($vh = null, $access = 'request') {}
+    public function listTable() { return self::$tables; }
+    public function listChain($table, $detail = 1) { return new SimpleXMLElement(self::$chains); }
+    public function addTable($table) { self::$calls[] = array('addTable', $table); return true; }
+    public function delChainByName($table, $name) { self::$calls[] = array('delChainByName', $table, $name); return true; }
+    public function addChain($table, $arr, $models = null)
+    {
+        self::$calls[] = array('addChain', $table, $arr, $models);
+        return true;
+    }
+}
+$src = file_get_contents($argv[1]);
+$start = strpos($src, 'class RealipAPI');
+if ($start === false) {
+    fwrite(STDERR, "realip_header probe_error:class_missing\n");
+    exit(2);
+}
+$body = substr($src, $start);
+$body = preg_replace('/\?>\s*$/', '', $body);
+$body = preg_replace('/^class RealipAPI extends API/', 'class EpRealipProbe extends EpProbeApiBase', $body, 1);
+eval($body);
+
+function probe_boot($withModel, $header = '')
+{
+    Access::$tables = array(new SimpleXMLElement('<table>BEGIN</table>'));
+
+    // null = BEGIN 存在但还没有本特性链（正常「首次开启」场景），
+    // 避免旧实现按链名误判 enabled 后先删后加，干扰写链计数。
+    if ($withModel === null) {
+        $chain = '';
+    } elseif ($withModel) {
+        $chain = '<chain action="continue" name="!ep_realip"><mark_replace_ip header="'
+            . htmlspecialchars($header, ENT_QUOTES, 'UTF-8') . '" val="x"/></chain>';
+    } else {
+        $chain = '<chain action="continue" name="!ep_realip"></chain>';
+    }
+
+    Access::$chains = '<table_info>' . $chain . '</table_info>';
+    Access::$calls = array();
+    return new EpRealipProbe();
+}
+function probe_save($enabled, $header)
+{
+    $api = probe_boot(null);
+    $ret = $api->save($enabled, $header);
+    return array($ret, Access::$calls);
+}
+$bad = array();
+
+$quote = probe_save(true, "X'Probe");
+if (!empty($quote[0]['success']) || count($quote[1]) !== 0) {
+    $bad[] = 'quote_header_forwarded';
+}
+
+$amp = probe_save(true, 'X&Probe');
+if (!empty($amp[0]['success']) || count($amp[1]) !== 0) {
+    $bad[] = 'amp_header_forwarded';
+}
+
+foreach (array('', 'Bad Name', 'X:Y', '__custom__', "X\r\nY") as $badHeader) {
+    $r = probe_save(true, $badHeader);
+    if (!empty($r[0]['success']) || count($r[1]) !== 0) {
+        $bad[] = 'invalid_header_forwarded:' . rawurlencode($badHeader);
+    }
+}
+
+$normal = probe_save(true, 'X-Forwarded-For');
+if (empty($normal[0]['success']) || count($normal[1]) !== 1
+    || $normal[1][0][0] !== 'addChain'
+    || !isset($normal[1][0][3]['mark_replace_ip']['header'])
+    || $normal[1][0][3]['mark_replace_ip']['header'] !== 'X-Forwarded-For') {
+    $bad[] = 'normal_header_rejected_or_changed';
+}
+
+$underscore = probe_save(true, 'X_Real_Ip');
+if (empty($underscore[0]['success']) || count($underscore[1]) !== 1) {
+    $bad[] = 'underscore_header_rejected';
+}
+
+// 修复前残留的空链（内核丢模型后只剩 <chain>）不能在界面上显示为已开启
+$api = probe_boot(false);
+$state = $api->getStatus();
+if (!empty($state['enabled'])) {
+    $bad[] = 'broken_chain_reported_enabled';
+}
+
+$api = probe_boot(true, 'CF-Connecting-IP');
+$state = $api->getStatus();
+if (empty($state['enabled']) || $state['header'] !== 'CF-Connecting-IP') {
+    $bad[] = 'valid_chain_state_changed';
+}
+
+printf("realip_header %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _realip_out="$(php "$_realip_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/api/realip.api.php" 2>&1)"
+  _realip_rc=$?
+  rm -rf -- "$_realip_tmp"
+  if [ "$_realip_rc" -eq 0 ]; then
+    ok "真实 IP 还原拒绝会破坏 XML 属性的 Header 名，并保留常见 CDN 头"
+  else
+    bad "真实 IP 还原接受会破坏 XML 属性的 Header 名，或正常头/状态被误伤"
+    printf '       realip_probe_rc=%s %s\n' "$_realip_rc" "$_realip_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过真实 IP 还原 Header 校验\n'
+fi
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

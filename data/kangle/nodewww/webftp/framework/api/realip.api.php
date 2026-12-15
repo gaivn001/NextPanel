@@ -47,8 +47,23 @@ class RealipAPI extends API
 	/** 首个 IP 捕获正则（照抄上游 realip.ctl.php:97；写入时去掉两端定界符） */
 	const IP_CAPTURE_REGEX = '/^\s*((?:[0-9]{1,3}\.){3}[0-9]{1,3}|[0-9A-Fa-f]*:[0-9A-Fa-f:.]+)\s*(?:,|$)/';
 
-	/** Header 名合法字符（RFC 7230 token，\x27 = 单引号）与长度上限 */
-	const HEADER_PATTERN = '/\A[!#$%&\x27*+.^_`|~0-9A-Za-z-]{1,64}\z/D';
+	/**
+	 * Header 名合法字符与长度上限。
+	 *
+	 * 不复用 RFC 7230 token：该值最终写进 kangle 的
+	 * `<mark_replace_ip header='...'>` 单引号 XML 属性，而内核不转义属性值。
+	 * 随仓 kangle 3.5.21.16 实测：
+	 *   - header 含单引号（如 `X'Probe`）时 add_chain 仍回 200，但内核把整个
+	 *     mark_replace_ip 模型丢掉，落盘只剩空 <chain>；面板按「链存在」判定
+	 *     仍显示已开启，真实 IP 却完全没还原（IP 封禁/白名单看到的是 CDN 节点 IP）。
+	 *   - header 含 `&`（如 `X&Probe`）时裸 `&` 被直接写进属性，配置文件不再是
+	 *     良构 XML；面板随后 list_chain 返回的 XML 已无法被 PHP SimpleXML 解析
+	 *     （EntityRef: expecting ';'），真实 IP 页面与保存接口直接失效，且坏链
+	 *     会一直留在站点配置里。
+	 * 头部名实际只需要字母、数字、点、下划线与短横线；收窄到该白名单即可覆盖
+	 * X-Forwarded-For / CF-Connecting-IP 等全部常见 CDN 头。
+	 */
+	const HEADER_PATTERN = '/\A[A-Za-z0-9][A-Za-z0-9._-]{0,63}\z/D';
 
 	/**
 	 * 常见 CDN 真实 IP Header 候选（下拉列表数据源，与上游
@@ -111,12 +126,15 @@ class RealipAPI extends API
 				continue;
 			}
 
-			$ret['enabled'] = true;
 			// SimpleXML 多子节点上 isset($children['mark_replace_ip']) 恒为
 			// false（远端 php7.4 实证），必须按 key=>节点 迭代取模型（上游
-			// realip.ctl.php:74 同款模式）
+			// realip.ctl.php:74 同款模式）。
+			// 只有真取到 mark_replace_ip 模型才算「已开启」：修复前写入的
+			// 非法 header（含单引号）会让内核丢掉整个模型、只剩空 <chain>，
+			// 旧逻辑按链名判定仍显示已开启，用户以为真实 IP 已还原。
 			foreach ($chain->children() as $model_name => $model) {
 				if ($model_name === self::MODEL || $model->getName() === self::MODEL) {
+					$ret['enabled'] = true;
 					$header = trim(strval($model['header']));
 
 					if ($header !== '') {
@@ -177,7 +195,7 @@ class RealipAPI extends API
 		// 表单哨兵值应由控制器先行解析为真实头名（realip.ctl.php save），
 		// 直接经 API 传入时拒绝，防 '__custom__' 被当成 Header 名写进内核
 		if ($header === '' || $header === '__custom__' || !preg_match(self::HEADER_PATTERN, $header)) {
-			return array('success' => false, 'msg' => '请输入有效的Header名称，不要包含冒号、空格或换行', 'changed' => false);
+			return array('success' => false, 'msg' => '请输入有效的Header名称（只允许字母、数字、点、下划线与短横线，不要包含冒号、空格、引号或换行）', 'changed' => false);
 		}
 
 		if (!$state['has_begin'] && !$access->addTable(self::BEGIN)) {
