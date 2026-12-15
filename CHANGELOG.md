@@ -26,6 +26,16 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- root 侧 WHM 命令模板的路径/库名参数改为加引号，杜绝分词与命令注入。`shell.whm` 里
+  `runas='system'` 的四条命令（`system_mysql_dumpin_compress_sql`、`mysql_dumpout_sql_system`、
+  `backup_web_system`、`system_wget`）把 `${url:file}` / `${url:url}` / `${url:dbname}` /
+  `${url:user}` / `${url:passwd}` 直接做**文本替换**交给 `/bin/sh`，不加引号就会被分词：
+  安装目录带空格（如 `/home/my panel/`）时一个路径拆成多个参数，归档/下载落点错位或
+  7z 直接失败；库名、站点名等历史数据含元字符时更会被当成额外命令，在 **root**
+  身份下执行。现统一给这些参数加单引号（与 `wget` 一行既有的 `'${url:url}'` 写法
+  一致），空值与普通值语义不变。探针按四条命令的关键片段做结构断言（旧模板 RED
+  `PASS=1351 FAIL=1`，修复后 GREEN `PASS=1352 FAIL=0`），仅撤回模板改动、保留探针后
+  重得相同 RED，恢复后再次 GREEN；`-snl` 断言与本轮引号断言互不影响，均保持通过。
 - 站点迁移/备份打包不再跟随站点软链读取站点外文件。`shell.whm` 的
   `backup_web_system`（`runas='system'`，root）与 `backup_web`（`runas='user'`）
   都直接对 `${vhfile:/}*` 打包，而 7z 默认**跟随**软链：站点用户只要在自己的

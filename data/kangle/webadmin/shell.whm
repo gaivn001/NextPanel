@@ -24,7 +24,7 @@
 <extend type='shell' name='system_mysql_dumpin_compress_sql' async='1'>
 	<commands  runas='system'>
 		<command>${kangle_home}/bin/7z${exe} x -so ${vhfile:$file}</command>
-		<command>${kangle_home}/bin/mysql${exe} -f -u ${url:user} -p${url:passwd} ${url:dbname}</command>
+		<command>${kangle_home}/bin/mysql${exe} -f -u '${url:user}' -p'${url:passwd}' '${url:dbname}'</command>
 	</commands>
 </extend>
 
@@ -40,8 +40,8 @@
 
 <extend type='shell' name='mysql_dumpout_sql_system' async='1'>
 	<commands  runas='system'>
-		<command>${kangle_home}/bin/mysqldump${exe} -f -u ${url:user} -p${url:passwd} ${url:dbname}</command>
-		<command>${kangle_home}/bin/7z${exe} a ${url:file} -si${url:dbname}.sql </command>
+		<command>${kangle_home}/bin/mysqldump${exe} -f -u '${url:user}' -p'${url:passwd}' '${url:dbname}'</command>
+		<command>${kangle_home}/bin/7z${exe} a '${url:file}' -si'${url:dbname}'.sql </command>
 	</commands>
 </extend>
 
@@ -56,7 +56,7 @@
 
 <extend type='shell' name='backup_web_system' async='1'>
 	<commands  runas='system'>
-		<command>${kangle_home}/bin/7z${exe} a ${url:file} -r -snl ${url:password}  ${url:xr} ${url:ext_arg} ${vhfile:/}*</command>
+		<command>${kangle_home}/bin/7z${exe} a '${url:file}' -r -snl ${url:password}  ${url:xr} ${url:ext_arg} ${vhfile:/}*</command>
 	</commands>
 </extend>
 
@@ -75,7 +75,7 @@
 
 <extend type='shell' name='system_wget' async='1'>
 	<commands  runas='system'>
-		<command>${kangle_home}/bin/wget${exe} ${url:ext_arg} ${url:url} -O ${url:file}</command>
+		<command>${kangle_home}/bin/wget${exe} ${url:ext_arg} '${url:url}' -O '${url:file}'</command>
 	</commands>
 </extend>
 

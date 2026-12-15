@@ -10897,6 +10897,33 @@ else
 fi
 [ -z "$_snl_tmp" ] || rm -rf -- "$_snl_tmp"
 
+# ── root 侧 WHM 命令模板：路径/库名参数必须加引号 ────────────────────
+# shell.whm 的 runas='system' 命令（system_wget / backup_web_system /
+# mysql_dumpout_sql_system）里 ${url:...} 是**文本替换**，不加引号就交给
+# /bin/sh 分词：安装目录带空格、库名/站点名含元字符时，一个参数会被拆成
+# 多个，甚至被当成额外命令执行——而且是以 root 身份。这些值来自面板设置
+# 与数据库（历史数据不可控），所以按「必须加引号」约束模板本身。
+_shq_file="$ROOT/data/kangle/webadmin/shell.whm"
+if [ -f "$_shq_file" ]; then
+  _shq_ok=1
+  for _pat in \
+    "a '\${url:file}' -r -snl" \
+    "a '\${url:file}' -si'\${url:dbname}'" \
+    "-u '\${url:user}'" \
+    "mysql\${exe} -f -u '\${url:user}'" \
+    "'\${url:url}' -O '\${url:file}'"; do
+    grep -Fq -- "$_pat" "$_shq_file" || _shq_ok=0
+  done
+  if [ "$_shq_ok" -eq 1 ]; then
+    ok "root 侧 shell.whm 命令对路径/库名参数加了引号"
+  else
+    bad "root 侧 shell.whm 命令存在未加引号的参数（空格/元字符会拆分或注入）"
+    grep -n 'runas=.system' -A 3 "$_shq_file" | head -12
+  fi
+else
+  bad "缺少 shell.whm，无法校验 root 侧命令参数引号"
+fi
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1
