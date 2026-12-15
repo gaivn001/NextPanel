@@ -341,7 +341,16 @@ class MigrateControl extends Control
 		$call = 'system_wget';
 		$arr['ext_arg'] = '-c';
 		$arr['url'] = $url;
-		$arr['file'] = $vh_info['doc_root'] . '/' . $vh . $file_ext;
+		$target = $vh_info['doc_root'] . '/' . $vh . $file_ext;
+		$arr['file'] = $target;
+
+		/* system_wget 以 root 运行，wget -O 会跟随目标软链：站点用户可把
+		 * doc_root 换成软链、或预先把 <账号>.web.7z 换成指向 /etc/passwd 的
+		 * 链接，root 下载到的归档就会覆盖站点外文件。落点目录与文件本身都
+		 * 必须是真实路径，否则拒绝迁移。 */
+		if (ep_dir_no_symlink($vh_info['doc_root']) === false || is_link($target)) {
+			$this->migrate_result(500, '站点目录或目标文件是软链，已拒绝迁移写入');
+		}
 
 		if ($result = apicall('shell', 'whmshell', array($call, $vh, $arr))) {
 			$this->migrate_result(200, (string) $result->get('session'));

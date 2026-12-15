@@ -2329,6 +2329,43 @@ function ep_doc_file($doc_root, $rel)
 }
 
 /**
+ * 目录本身与它的每一段父路径都不是软链（且真实存在）
+ *
+ * 迁移/恢复这类 root 写入会直接用字面路径落盘：站点用户把自己站点目录改名再
+ * 建一条同名软链后，root 的 `wget -O`、`7z -o` 就会顺着软链写到 `/etc` 之类
+ * 位置。这里从 `/` 起逐段 lstat，任一段是软链即返回 false；不满足 fail-closed。
+ *
+ * @param string $dir 绝对目录路径
+ * @return string|false 真实路径
+ */
+function ep_dir_no_symlink($dir)
+{
+	$dir = rtrim(strval($dir), '/\\');
+
+	if ($dir === '' || $dir[0] !== '/') {
+		return false;
+	}
+
+	$walk = '';
+
+	foreach (explode('/', $dir) as $seg) {
+		if ($seg === '' || $seg === '.') {
+			continue;
+		}
+
+		$walk .= '/' . $seg;
+
+		if (is_link($walk)) {
+			return false;
+		}
+	}
+
+	$real = realpath($dir);
+
+	return ($real !== false && is_dir($real)) ? $real : false;
+}
+
+/**
  * 从当前请求中提取客户端提交的 token
  *
  * 只接受 POST 字段与请求头，**不接受 GET 查询串**：

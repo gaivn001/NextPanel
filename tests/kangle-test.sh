@@ -11037,6 +11037,57 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 ep_doc_file 校验\n'
 fi
 
+# ── ep_dir_no_symlink：root 写入的落点目录不能是软链 ──────────────────
+# 站点迁移用 root 的 wget -O 把归档写到 doc_root/<账号>.web.7z。站点用户把
+# 自己目录改名再建同名软链后，root 会顺着软链覆盖 /etc 下的文件，因此落点
+# 目录从 / 起逐段都必须不是软链。
+_dirs_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_dirs_tmp" ] && command -v php >/dev/null 2>&1; then
+  mkdir -p "$_dirs_tmp/real/deep" "$_dirs_tmp/target"
+  ln -s "$_dirs_tmp/target" "$_dirs_tmp/linkdir" 2>/dev/null
+  mkdir -p "$_dirs_tmp/nested" && ln -s "$_dirs_tmp/real" "$_dirs_tmp/nested/sub" 2>/dev/null
+  cat > "$_dirs_tmp/probe.php" <<'PHPEOF'
+<?php
+$src = file_get_contents($argv[1]);
+$start = strpos($src, 'function ep_dir_no_symlink(');
+if ($start === false) exit(2);
+$open = strpos($src, '{', $start);
+if ($open === false) exit(2);
+$depth = 0;
+$end = -1;
+$len = strlen($src);
+for ($i = $open; $i < $len; ++$i) {
+    if ($src[$i] === '{') ++$depth;
+    elseif ($src[$i] === '}' && --$depth === 0) { $end = $i; break; }
+}
+if ($end < 0) exit(2);
+eval(substr($src, $start, $end - $start + 1));
+$w = $argv[2];
+$real = ep_dir_no_symlink($w . '/real/deep');
+$link = ep_dir_no_symlink($w . '/linkdir');
+$nest = ep_dir_no_symlink($w . '/nested/sub');
+$miss = ep_dir_no_symlink($w . '/nope');
+printf("real=%s link=%s nested=%s missing=%s\n",
+    var_export($real !== false, true), var_export($link, true),
+    var_export($nest, true), var_export($miss, true));
+exit($real !== false && $link === false && $nest === false && $miss === false ? 0 : 1);
+PHPEOF
+  _dirs_out="$(php "$_dirs_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/runtime.php" \
+    "$_dirs_tmp" 2>&1)"
+  _dirs_rc=$?
+  _dirs_use="$(grep -c 'ep_dir_no_symlink(' "$ROOT/data/kangle/nodewww/webftp/admin/control/migrate.ctl.php")"
+  rm -rf -- "$_dirs_tmp"
+  if [ "$_dirs_rc" -eq 0 ] && [ "$_dirs_use" -ge 1 ]; then
+    ok "迁移写入落点拒绝软链目录/文件，真实目录照常返回"
+  else
+    bad "迁移写入可顺着站点软链覆盖站点外文件"
+    printf '       ep_dir_no_symlink_probe_rc=%s use=%s %s\n' "$_dirs_rc" "$_dirs_use" "$_dirs_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 ep_dir_no_symlink 校验\n'
+fi
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

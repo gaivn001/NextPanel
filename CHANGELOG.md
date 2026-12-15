@@ -26,6 +26,15 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 站点迁移的 root 下载落点不再跟随站点软链覆盖站点外文件。`migrate.ctl::migrateWget()`
+  用 `system_wget`（`runas='system'`，root）把归档写到 `doc_root/<账号>.web.7z`，而
+  `wget -O` 会跟随软链：站点用户把自己站点目录改名再建同名软链、或预先把
+  `<账号>.web.7z` 换成指向 `/etc/passwd` 的链接，root 下载到的归档就会覆盖站点外
+  文件（迁移/备份场景下是真实破坏）。新增 `runtime.ep_dir_no_symlink()`：从 `/`
+  起逐段 lstat，任一段是软链或目录不存在即返回 false；迁移前同时校验落点目录与
+  目标文件本身。探针验证真实目录返回路径、目录软链 / 中间段软链 / 不存在目录
+  全部返回 false；旧实现 RED `ep_dir_no_symlink_probe_rc=0 use=0`（`PASS=1354 FAIL=1`），
+  修复后 GREEN `PASS=1355 FAIL=0`，仅撤回控制器改动、保留探针后重得相同 RED。
 - CDN 同步读取站点文件统一走 `ep_doc_file()`，不再以 root 跟随站点软链读取站点外
   文件。`cdn.api` 的 5 处 `doc_root . '/' . access` 直接拼接（`sync_vhost_all`、
   `sync_old_node`、`sync_vhost_cdn`、`getCdnStr`、`sync_vhost_access`）此前只靠
