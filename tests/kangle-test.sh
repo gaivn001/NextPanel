@@ -10980,6 +10980,63 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 setSystemFile 软链校验\n'
 fi
 
+# ── ep_doc_file：站点内文件解析必须留在站点根内 ──────────────────────
+# CDN 同步以 root 读取 doc_root/access、certificate 等站点文件。这些文件由
+# 站点用户掌控，可直接换成软链或把中间目录换成软链，把 /root/.ssh/id_rsa
+# 读进同步载荷。ep_doc_file() 必须拒绝软链、`..`、绝对路径与 realpath 越界。
+_docf_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_docf_tmp" ] && command -v php >/dev/null 2>&1; then
+  mkdir -p "$_docf_tmp/doc" "$_docf_tmp/outside"
+  printf 'ok' > "$_docf_tmp/doc/access.xml"
+  printf 'secret' > "$_docf_tmp/secret.txt"
+  printf 'x' > "$_docf_tmp/outside/x.xml"
+  ln -s "$_docf_tmp/secret.txt" "$_docf_tmp/doc/link.xml" 2>/dev/null
+  ln -s "$_docf_tmp/outside" "$_docf_tmp/doc/sub" 2>/dev/null
+  cat > "$_docf_tmp/probe.php" <<'PHPEOF'
+<?php
+$src = file_get_contents($argv[1]);
+$start = strpos($src, 'function ep_doc_file(');
+if ($start === false) exit(2);
+$open = strpos($src, '{', $start);
+if ($open === false) exit(2);
+$depth = 0;
+$end = -1;
+$len = strlen($src);
+for ($i = $open; $i < $len; ++$i) {
+    if ($src[$i] === '{') ++$depth;
+    elseif ($src[$i] === '}' && --$depth === 0) { $end = $i; break; }
+}
+if ($end < 0) exit(2);
+eval(substr($src, $start, $end - $start + 1));
+$doc = $argv[2] . '/doc';
+$real = ep_doc_file($doc, 'access.xml');
+$link = ep_doc_file($doc, 'link.xml');
+$sub = ep_doc_file($doc, 'sub/x.xml');
+$trav = ep_doc_file($doc, '../secret.txt');
+$abs = ep_doc_file($doc, '/etc/passwd');
+printf("real=%s link=%s sub=%s trav=%s abs=%s\n",
+    var_export($real !== false, true), var_export($link, true),
+    var_export($sub, true), var_export($trav, true), var_export($abs, true));
+exit($real !== false && $link === false && $sub === false
+    && $trav === false && $abs === false ? 0 : 1);
+PHPEOF
+  _docf_out="$(php "$_docf_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/runtime.php" \
+    "$_docf_tmp" 2>&1)"
+  _docf_rc=$?
+  # CDN 同步的 5 处 access 读取都必须走该入口
+  _docf_use="$(grep -c 'ep_doc_file(' "$ROOT/data/kangle/nodewww/webftp/framework/api/cdn.api.php")"
+  rm -rf -- "$_docf_tmp"
+  if [ "$_docf_rc" -eq 0 ] && [ "$_docf_use" -ge 5 ]; then
+    ok "站点内文件解析拒绝软链/穿越，CDN 同步读取全部走该入口"
+  else
+    bad "站点内文件解析可被软链/穿越带出站点根，或被 CDN 同步绕过"
+    printf '       ep_doc_file_probe_rc=%s use=%s %s\n' "$_docf_rc" "$_docf_use" "$_docf_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 ep_doc_file 校验\n'
+fi
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

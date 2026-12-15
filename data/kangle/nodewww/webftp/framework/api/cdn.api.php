@@ -79,9 +79,11 @@ class CdnAPI extends API
 			$poststr['domain'] = base64_encode(json_encode($domains));
 		}
 
-		$xmlfile = $vhostinfo['doc_root'] . '/' . $vhostinfo['access'];
+		/* 站点文件由站点用户掌控：解析路径统一走 ep_doc_file()，拒绝软链与
+		 * 越界路径，避免同步进程以 root 把站点外文件读进 CDN 载荷。 */
+		$xmlfile = ep_doc_file($vhostinfo['doc_root'], $vhostinfo['access']);
 
-		if (file_exists($xmlfile)) {
+		if ($xmlfile !== false && file_exists($xmlfile)) {
 			$poststr['access'] = base64_encode(file_get_contents($xmlfile));
 		}
 
@@ -118,9 +120,11 @@ class CdnAPI extends API
 			$poststr['domain'] = $domains;
 		}
 
-		$xmlfile = $vhostinfo['doc_root'] . '/' . $vhostinfo['access'];
+		/* 站点文件由站点用户掌控：解析路径统一走 ep_doc_file()，拒绝软链与
+		 * 越界路径，避免同步进程以 root 把站点外文件读进 CDN 载荷。 */
+		$xmlfile = ep_doc_file($vhostinfo['doc_root'], $vhostinfo['access']);
 
-		if (file_exists($xmlfile)) {
+		if ($xmlfile !== false && file_exists($xmlfile)) {
 			$poststr['access'] = base64_encode(file_get_contents($xmlfile));
 		}
 
@@ -185,9 +189,11 @@ class CdnAPI extends API
 			$poststr['domain'] = $domains;
 		}
 
-		$xmlfile = $vhostinfo['doc_root'] . '/' . $vhostinfo['access'];
+		/* 站点文件由站点用户掌控：解析路径统一走 ep_doc_file()，拒绝软链与
+		 * 越界路径，避免同步进程以 root 把站点外文件读进 CDN 载荷。 */
+		$xmlfile = ep_doc_file($vhostinfo['doc_root'], $vhostinfo['access']);
 
-		if (file_exists($xmlfile)) {
+		if ($xmlfile !== false && file_exists($xmlfile)) {
 			$poststr['access'] = base64_encode(file_get_contents($xmlfile));
 		}
 
@@ -683,11 +689,17 @@ class CdnAPI extends API
 		$info_all = is_array($info_all) ? $info_all : array();
 
 		foreach ($vhs as $vh) {
-			if (!is_array($vh) || !isset($vh['doc_root'], $vh['access']) || !file_exists($vh['doc_root'] . '/' . $vh['access'])) {
+			if (!is_array($vh) || !isset($vh['doc_root'], $vh['access'])) {
 				continue;
 			}
 
-			$access = base64_encode(file_get_contents($vh['doc_root'] . '/' . $vh['access']));
+			$access_path = ep_doc_file($vh['doc_root'], $vh['access']);
+
+			if ($access_path === false || !file_exists($access_path)) {
+				continue;
+			}
+
+			$access = base64_encode(file_get_contents($access_path));
 			$vh['access_str'] = $access;
 
 			foreach ($info_all as $info) {
@@ -982,9 +994,9 @@ class CdnAPI extends API
 			return false;
 		}
 
-		$access_file = $vhost_info['doc_root'] . '/' . $vhost_info['access'];
+		$access_file = ep_doc_file($vhost_info['doc_root'], $vhost_info['access']);
 
-		if (!file_exists($access_file)) {
+		if ($access_file === false || !file_exists($access_file)) {
 			return false;
 		}
 

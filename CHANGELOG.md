@@ -26,6 +26,19 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- CDN 同步读取站点文件统一走 `ep_doc_file()`，不再以 root 跟随站点软链读取站点外
+  文件。`cdn.api` 的 5 处 `doc_root . '/' . access` 直接拼接（`sync_vhost_all`、
+  `sync_old_node`、`sync_vhost_cdn`、`getCdnStr`、`sync_vhost_access`）此前只靠
+  `file_exists()` + `file_get_contents()`，站点用户把 `access` 换成软链、或把中间
+  目录换成软链后，root 就会把 `/root/.ssh/id_rsa`、`/etc/shadow` 之类读进 CDN
+  载荷（与已修的 `cdnPrimary::read_file_b64`、`certtask::docFile` 同源，只是这几条
+  旧接口漏改）。新增 `runtime.ep_doc_file($doc_root,$rel)`：拒绝绝对路径、`..` 段、
+  最后一段软链，并要求 `realpath()` 仍落在 `realpath(doc_root)` 内（覆盖中间目录
+  软链），五处读取全部改走该入口。探针用真实目录布局验证：真实 `access.xml`
+  正常返回；`link.xml -> secret.txt`、`sub -> outside` 下的 `sub/x.xml`、`../secret.txt`、
+  `/etc/passwd` 全部返回 false。旧实现 RED 分两段验证——helper 不存在时
+  `ep_doc_file_probe_rc=2`、仅回退 CDN 接线时 `use=0`（均 `PASS=1353 FAIL=1`），
+  修复后 GREEN `PASS=1354 FAIL=0`。
 - 证书权限收紧不再跟随站点软链改掉站点外文件权限。`vhost.api::setSystemFile()` 在
   SSL 部署完成后以 **root** 对 `doc_root/ssl.crt`、`doc_root/ssl.key` 执行 `chmod 0600`，
   而 `chmod()` 会跟随软链：站点用户只要在这两步之间把 `ssl.key` 换成指向

@@ -2270,6 +2270,65 @@ function ep_archive_list_safe($seven_zip, $archive, $base_dir = null)
 }
 
 /**
+ * 把站点内相对文件名解析成可安全读取的真实路径
+ *
+ * 站点根与其中的文件名（`access`、`certificate`、域名 `.crt/.key`）都来自
+ * 数据库，但文件本身由站点用户掌控：可把文件或中间目录换成软链，之后以 root
+ * 运行的同步/打包进程 `file_get_contents()` 就会把站点外文件（`/root/.ssh/id_rsa`、
+ * `/etc/shadow`）读进载荷。这里拒绝绝对路径与 `..` 段、拒绝最后一段软链，并要求
+ * `realpath()` 仍落在 `realpath(doc_root)` 内；任一不满足返回 false。
+ *
+ * @param string $doc_root 站点根
+ * @param string $rel      相对文件名（可含子目录）
+ * @return string|false 可安全读取的真实路径
+ */
+function ep_doc_file($doc_root, $rel)
+{
+	$doc_root = rtrim(strval($doc_root), '/\\');
+	$rel = str_replace('\\', '/', strval($rel));
+
+	if ($doc_root === '' || $rel === '' || $rel[0] === '/' || strpos($rel, "\0") !== false) {
+		return false;
+	}
+
+	foreach (explode('/', $rel) as $seg) {
+		if ($seg === '..') {
+			return false;
+		}
+	}
+
+	$base = realpath($doc_root);
+
+	if ($base === false || !is_dir($base)) {
+		return false;
+	}
+
+	$path = $base . '/' . ltrim($rel, '/');
+
+	/* 最后一段是软链时 realpath() 会解析到站点外，但悬空软链的 realpath()
+	 * 返回 false、file_exists() 也返回 false，而 file_get_contents() /
+	 * fopen() 仍会跟随，因此必须显式 lstat 判链。 */
+	if (is_link($path)) {
+		return false;
+	}
+
+	$real = realpath($path);
+
+	if ($real === false) {
+		return false;
+	}
+
+	$base_n = rtrim(str_replace('\\', '/', $base), '/');
+	$real_n = str_replace('\\', '/', $real);
+
+	if ($real_n !== $base_n && strpos($real_n, $base_n . '/') !== 0) {
+		return false;
+	}
+
+	return $real;
+}
+
+/**
  * 从当前请求中提取客户端提交的 token
  *
  * 只接受 POST 字段与请求头，**不接受 GET 查询串**：
