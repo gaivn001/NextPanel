@@ -245,6 +245,14 @@ class SslControl extends Control
 		}
 
 		$doc_root = isset($user['doc_root']) ? strval($user['doc_root']) : '';
+
+		/* $info['name'] 会拼成 docroot 下的证书路径，并以面板进程（通常是 root）
+		 * 读取/删除。这里过去没有像 ssl()/domainSsl() 那样做文件名校验：历史库
+		 * 或导入的脏数据若带 `/`、`..`，读取与 unlink 就会跑到站点目录之外。 */
+		if (!ep_cert_filename_valid($info['name'])) {
+			exit("<script language='javascript'>alert('域名信息异常，无法读取证书');history.go(-1);</script>");
+		}
+
 		if(strpos($info['value'], 'proto=tcp')){
 			exit("<script language='javascript'>alert('TCP回源协议的不支持设置SSL证书');history.go(-1);</script>");
 		}
@@ -254,6 +262,12 @@ class SslControl extends Control
 
 		if (strncasecmp($info['value'], 'server://', 9) == 0 && strpos($info['value'],';') && strpos($info['value'],'.crt') && strpos($info['value'],'.key')){
 			$ssl = 1;
+
+			/* 证书/私钥位于站点用户可写目录，读取却由面板进程（root）执行：
+			 * 站点用户可在 is_link() 与 fopen() 之间把文件换成指向 /etc 或其它
+			 * 租户私钥的软链，借一次表单访问完成 root 级任意文件读取。这里先降权
+			 * 到站点用户再读，与 ssl() 的读取路径保持同一权限边界。 */
+			change_to_user($user['uid'], $user['gid']);
 
 			$file = $doc_root . '/' . $info['name'] . '.crt';
 
@@ -288,6 +302,8 @@ class SslControl extends Control
 					$ssl = 0;
 				}
 			}
+
+			change_to_super();
 		}
 
 		$this->_tpl->assign('ssl', $ssl);

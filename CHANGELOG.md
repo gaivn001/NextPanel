@@ -26,6 +26,23 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 单域名 SSL 表单不再以 root 读取站点用户可控的证书文件，并拒绝越界文件名。
+  `ssl.ctl.php::domainSslForm()` 读取 `<docroot>/<域名>.crt|.key` 时既没有像
+  `sslForm()` / `domainSsl()` 那样先 `change_to_user()` 降权，也没有对
+  `$info['name']` 做 `ep_cert_filename_valid()` 校验（同文件另外两处读取都已校验）。
+  证书文件位于站点用户可写目录，站点用户可在 `is_link()` 与 `fopen()` 之间把
+  `<域名>.crt` 换成指向 `/vhs/kangle/etc/vhs.db`、`/etc/shadow` 或其它租户私钥的
+  软链，一次打开 SSL 表单即可让面板以 root 读取并在 textarea 中回显；历史库/导入
+  数据里的 `../` 域名还能直接读到站点目录之外。现入口先拒绝带 `/`、`..`、引号、
+  控制字符的文件名，读取证书/私钥前降到站点用户，读完立即 `change_to_super()`
+  再继续访问规则与模板渲染；软链仍会先被删除，合法证书/私钥读取与 `ssl` 状态
+  不变。行为探针执行真实 `domainSslForm()` 与真实 `ep_cert_filename_valid()`，
+  用自定义流包装器在 `fopen` 时观察降权是否已经发生（无需真实 root），并覆盖
+  `../` 越界与正常证书读取：旧实现 RED
+  `ssl_cert_read BAD:cert_read_before_privilege_drop,missing_privilege_switch,traversal_name_read,traversal_name_not_rejected`
+  （`PASS=1341 FAIL=1`），修复后 GREEN `ssl_cert_read all_ok`
+  （`PASS=1342 FAIL=0`）；仅撤回生产修复、保留探针后重新得到相同 RED，恢复后
+  再次 GREEN。
 - 真实 IP 还原的 Header 名不再接受会破坏 Kangle access 配置的字符。`realip.api.php`
   的 `HEADER_PATTERN` 原先照搬 RFC 7230 token，放行单引号与 `&`，而该值最终写进
   `<mark_replace_ip header='...'>` 的单引号 XML 属性，Kangle 不转义属性值。随仓

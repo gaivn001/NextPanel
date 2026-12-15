@@ -10012,6 +10012,192 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过真实 IP 还原 Header 校验\n'
 fi
 
+# ── 单域名 SSL 表单不得以 root 读取站点可控文件 ─────────────────
+# ssl.ctl.php::domainSslForm() 读取 <docroot>/<域名>.crt|.key 时既没有像
+# ssl()/domainSsl() 那样校验文件名，也没有先降到站点用户。站点用户可在
+# is_link() 与 fopen() 之间把文件换成指向 /etc/shadow、其它租户私钥的软链，
+# 借一次表单访问完成 root 级任意文件读取；脏库里的 `../` 域名还能直接越界。
+# 行为探针执行真实 domainSslForm()，用自定义流包装器在 fopen 时观察
+# change_to_user 是否已经发生（无需真实 root），并覆盖目录穿越与正常读取。
+_ssl_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_ssl_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_ssl_tmp/probe.php" <<'PHPEOF'
+<?php
+class EpProbeExit extends Exception {}
+function ep_probe_exit($msg = '') { throw new EpProbeExit(strval($msg)); }
+function getRole($role) { return 'tenant-a'; }
+function ep_extract_func($src, $name)
+{
+    $p = strpos($src, 'function ' . $name . '(');
+    if ($p === false) { return ''; }
+    $b = strpos($src, '{', $p);
+    $depth = 0;
+    for ($i = $b; $i < strlen($src); $i++) {
+        if ($src[$i] === '{') { $depth++; }
+        elseif ($src[$i] === '}') {
+            $depth--;
+            if ($depth === 0) { return substr($src, $p, $i - $p + 1); }
+        }
+    }
+    return '';
+}
+function ep_extract_method($src, $name)
+{
+    $p = strpos($src, 'function ' . $name . '(');
+    if ($p === false) { return ''; }
+    $b = strpos($src, '{', $p);
+    $depth = 0;
+    for ($i = $b; $i < strlen($src); $i++) {
+        if ($src[$i] === '{') { $depth++; }
+        elseif ($src[$i] === '}') {
+            $depth--;
+            if ($depth === 0) { return substr($src, $p, $i - $p + 1); }
+        }
+    }
+    return '';
+}
+class EpProbeStream
+{
+    public static $dropped = false;
+    public static $opens = 0;
+    public $context;
+    private $data = "-----BEGIN CERTIFICATE-----\nPROBE\n-----END CERTIFICATE-----\n";
+    private $pos = 0;
+    public function stream_open($path, $mode, $options, &$opened_path)
+    {
+        self::$opens++;
+        // 降权后模拟 EACCES：真实环境下站点用户读不到只属于 root 的文件
+        if (self::$dropped) { return false; }
+        $this->pos = 0;
+        return true;
+    }
+    public function stream_read($n)
+    {
+        $r = substr($this->data, $this->pos, $n);
+        $this->pos += strlen($r);
+        return $r;
+    }
+    public function stream_eof() { return $this->pos >= strlen($this->data); }
+    public function stream_stat() { return array('mode' => 0100644, 'size' => strlen($this->data)); }
+    public function url_stat($path, $flags) { return array('mode' => 0100644, 'size' => strlen($this->data)); }
+}
+stream_wrapper_register('epread', 'EpProbeStream');
+class EpProbeTpl
+{
+    public $vars = array();
+    public function assign($k, $v) { $this->vars[$k] = $v; }
+    public function fetch($t) { return ''; }
+}
+class EpProbeAccess
+{
+    public function findChain($table, $name) { return false; }
+    public function delChainByName($table, $name) { return true; }
+}
+function ep_vhost_user($vhost)
+{
+    return array('port' => '80s', 'cdn' => 1, 'doc_root' => $GLOBALS['ep_docroot'],
+        'uid' => 1000, 'gid' => 1000, 'http2' => 1);
+}
+function daocall($module, $method, $args = array())
+{
+    return array(array('name' => $GLOBALS['ep_info_name'], 'value' => $GLOBALS['ep_info_value']));
+}
+function change_to_user($user, $group)
+{
+    $GLOBALS['ep_seq'][] = 'user';
+    EpProbeStream::$dropped = true;
+}
+function change_to_super()
+{
+    $GLOBALS['ep_seq'][] = 'super';
+    EpProbeStream::$dropped = false;
+}
+$runtime = file_get_contents($argv[1]);
+$ssl = file_get_contents($argv[2]);
+$fn = ep_extract_func($runtime, 'ep_cert_filename_valid');
+if ($fn === '') { fwrite(STDERR, "ssl_cert_read probe_error:validator_missing\n"); exit(2); }
+eval($fn);
+$m = ep_extract_method($ssl, 'domainSslForm');
+if ($m === '') { fwrite(STDERR, "ssl_cert_read probe_error:method_missing\n"); exit(2); }
+$m = str_replace('exit(', 'ep_probe_exit(', $m);
+eval('class EpSslProbe { public $access; public $_tpl; ' . $m . ' }');
+
+function probe_run($docroot, $name, $value)
+{
+    $GLOBALS['ep_docroot'] = $docroot;
+    $GLOBALS['ep_info_name'] = $name;
+    $GLOBALS['ep_info_value'] = $value;
+    $GLOBALS['ep_seq'] = array();
+    EpProbeStream::$dropped = false;
+    EpProbeStream::$opens = 0;
+    $_GET['domain'] = 'demo.example.com';
+    $o = new EpSslProbe();
+    $o->access = new EpProbeAccess();
+    $o->_tpl = new EpProbeTpl();
+    try {
+        $o->domainSslForm();
+    }
+    catch (EpProbeExit $e) {
+        return array('exit' => $e->getMessage(), 'vars' => $o->_tpl->vars, 'seq' => $GLOBALS['ep_seq']);
+    }
+    return array('exit' => null, 'vars' => $o->_tpl->vars, 'seq' => $GLOBALS['ep_seq']);
+}
+$bad = array();
+
+// 1) 站点目录 = 流包装器：旧实现未降权，读到 CERTIFICATE；新实现先 change_to_user
+$r = probe_run('epread://root', 'demo', 'server://127.0.0.1:80;demo.crt|demo.key');
+if (isset($r['vars']['certificate']) && strpos($r['vars']['certificate'], 'BEGIN CERTIFICATE') !== false) {
+    $bad[] = 'cert_read_before_privilege_drop';
+}
+if (!in_array('user', $r['seq'], true) || !in_array('super', $r['seq'], true)) {
+    $bad[] = 'missing_privilege_switch';
+}
+if (in_array('user', $r['seq'], true) && isset($r['vars']['ssl']) && $r['vars']['ssl'] == 1) {
+    $bad[] = 'unreadable_cert_reported_enabled';
+}
+
+// 2) 脏数据的 ../ 域名必须被拒绝，不能读到站点目录之外
+@mkdir($argv[3] . '/a/b/site', 0777, true);
+file_put_contents($argv[3] . '/a/secret.crt', "TOP_SECRET_MARKER\n");
+$r = probe_run($argv[3] . '/a/b/site', '../../secret', 'server://127.0.0.1:80;x.crt|x.key');
+if (isset($r['vars']['certificate']) && strpos($r['vars']['certificate'], 'TOP_SECRET_MARKER') !== false) {
+    $bad[] = 'traversal_name_read';
+}
+if ($r['exit'] === null) {
+    $bad[] = 'traversal_name_not_rejected';
+}
+
+// 3) 正常证书/私钥仍能读取
+$dir = $argv[3] . '/normal';
+@mkdir($dir, 0777, true);
+file_put_contents($dir . '/demo.crt', 'CERT_OK');
+file_put_contents($dir . '/demo.key', 'KEY_OK');
+$r = probe_run($dir, 'demo', 'server://127.0.0.1:80;demo.crt|demo.key');
+if (!isset($r['vars']['certificate']) || $r['vars']['certificate'] !== 'CERT_OK'
+    || !isset($r['vars']['certificate_key']) || $r['vars']['certificate_key'] !== 'KEY_OK'
+    || !isset($r['vars']['ssl']) || $r['vars']['ssl'] != 1) {
+    $bad[] = 'normal_cert_read_broken';
+}
+
+printf("ssl_cert_read %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _ssl_out="$(php "$_ssl_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/runtime.php" \
+    "$ROOT/data/kangle/nodewww/webftp/vhost/control/ssl.ctl.php" \
+    "$_ssl_tmp/work" 2>&1)"
+  _ssl_rc=$?
+  rm -rf -- "$_ssl_tmp"
+  if [ "$_ssl_rc" -eq 0 ]; then
+    ok "单域名 SSL 表单降权读取证书并拒绝越界文件名"
+  else
+    bad "单域名 SSL 表单以 root 读取站点可控文件，或正常证书/越界校验异常"
+    printf '       ssl_probe_rc=%s %s\n' "$_ssl_rc" "$_ssl_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过单域名 SSL 证书读取校验\n'
+fi
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1
