@@ -26,6 +26,18 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 证书 API 的 acme.sh 证书目录解析不再接受穿越域名。`api/control/cert.ctl.php::getCertDir()`
+  与 admin 端 `acmessl::getCertDir()` 是同源实现，但只有后者加了域名白名单：域名被直接
+  拼成 `<acmeHome>/<domain>`（再补 `_ecc`），`domain=../evil` 时 `is_dir()` /
+  `file_exists($dir.'/fullchain.cer')` 会解析到 acmeHome 之外的目录，随后
+  `realDomainFromDir()` + `file_get_contents()` 会把那里同名 `.conf` / `.key` 当作
+  证书读出来并部署到站点（root 读、站点可读）。当前所有请求入口都先经
+  `parseDomains()` / `checkDomain()` 校验，因此本轮属纵深防御补齐：锁死内部实现，
+  避免将来新增内部调用点把未校验入参直接送进来。探针构造 `home/` 与 `home/../evil/`
+  两个都含 `fullchain.cer` 的目录：旧实现 RED
+  `trav='/…/home/../evil' bare='/…/home/example.com'`（`PASS=1348 FAIL=1`），
+  修复后 GREEN `trav=false bare=<证书目录>`（`PASS=1349 FAIL=0`）；仅撤回生产修复、
+  保留探针后重得相同 RED，恢复后再次 GREEN，合法域名解析行为不变。
 - 站点归档恢复不再顺着站点目录里的软链以 root 写到站点外。`restore.api.php::restoreWeb()`
   把备份解到 `doc_root`，只校验了**归档条目**（`ep_archive_list_safe()` 拦绝对路径 /
   `..` / 软链条目），没有校验**落盘路径**：站点用户可先在自己的 doc_root 内建

@@ -856,6 +856,16 @@ class CertControl extends Control
 	private function getCertDir($domain)
 	{
 		$domain = trim($domain);
+
+		/* 域名直接参与拼接证书目录：只接受普通域名或 *.domain 形式，杜绝
+		 * `../` 之类穿越到 acmeHome 之外读取/部署其他目录里的证书。当前所有
+		 * 请求入口都先经 parseDomains()/checkDomain() 校验，这里是纵深防御，
+		 * 防止将来新增内部调用点直接把未校验入参送到这里。 */
+		if (!preg_match('/^(\*\.)?[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$/', $domain)
+			|| strpos($domain, '..') !== false) {
+			return false;
+		}
+
 		$candidates = array(
 			$this->acmeHome . '/' . $domain,
 			$this->acmeHome . '/' . $domain . '_ecc',

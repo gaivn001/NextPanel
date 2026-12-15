@@ -10800,6 +10800,56 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 CDN 载荷读取软链校验\n'
 fi
 
+# ── 证书 API 的 acme.sh 目录解析：域名不得穿越出 acmeHome ─────────────
+# cert.ctl::getCertDir() 与 admin 端 acmessl::getCertDir() 是同源实现，但只有
+# 后者加了域名白名单。域名直接拼成 <acmeHome>/<domain>，`../evil` 会把站点外
+# 目录（含其中的 fullchain.cer / *.key）当成证书读出来部署到站点。当前请求
+# 入口都先经 parseDomains()/checkDomain() 校验，这里锁死内部实现本身。
+_cd_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_cd_tmp" ] && command -v php >/dev/null 2>&1; then
+  mkdir -p "$_cd_tmp/work/home/example.com" "$_cd_tmp/work/evil"
+  : > "$_cd_tmp/work/home/example.com/fullchain.cer"
+  : > "$_cd_tmp/work/evil/fullchain.cer"
+  cat > "$_cd_tmp/probe.php" <<'PHPEOF'
+<?php
+$src = file_get_contents($argv[1]);
+$start = strpos($src, 'private function getCertDir(');
+if ($start === false) exit(2);
+$open = strpos($src, '{', $start);
+if ($open === false) exit(2);
+$depth = 0;
+$end = -1;
+$len = strlen($src);
+for ($i = $open; $i < $len; ++$i) {
+    if ($src[$i] === '{') ++$depth;
+    elseif ($src[$i] === '}' && --$depth === 0) { $end = $i; break; }
+}
+if ($end < 0) exit(2);
+$m = substr($src, $start, $end - $start + 1);
+$m = str_replace('private function', 'public function', $m);
+eval('class CertDirProbe { public $acmeHome = ""; ' . $m . ' }');
+$p = new CertDirProbe();
+$p->acmeHome = $argv[2];
+$trav = $p->getCertDir('../evil');
+$bare = $p->getCertDir('example.com');
+printf("trav=%s bare=%s\n", var_export($trav, true), var_export($bare, true));
+exit($trav === false && is_string($bare) ? 0 : 1);
+PHPEOF
+  _cd_out="$(php "$_cd_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/api/control/cert.ctl.php" \
+    "$_cd_tmp/work/home" 2>&1)"
+  _cd_rc=$?
+  rm -rf -- "$_cd_tmp"
+  if [ "$_cd_rc" -eq 0 ]; then
+    ok "证书 API 目录解析拒绝穿越域名，普通域名照常命中"
+  else
+    bad "证书 API 允许 ../ 穿越出 acmeHome 解析证书目录"
+    printf '       cert_dir_probe_rc=%s %s\n' "$_cd_rc" "$_cd_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过证书目录穿越校验\n'
+fi
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1
