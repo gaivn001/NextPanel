@@ -778,7 +778,19 @@ class VhostAPI extends API
 			foreach ($files as $file) {
 				// chmod 失败时私钥仍保持 fopen 默认权限（通常 0644），同机其它站点
 				// 用户可直接读取；原实现忽略返回值，调用方仍以为已收紧到 0600。
-				if (!@chmod($doc_root . '/' . $file, 384)) {
+				$path = $doc_root . '/' . $file;
+
+				/* chmod 会跟随软链：站点用户可在两次调用之间把 ssl.key 换成指向
+				 * /etc/passwd 之类的链接，root 的 chmod 就改掉了站点外文件的权限
+				 * （0644 的 passwd 被改成 0600 后系统登录直接失败）。软链与
+				 * 非普通文件一律拒绝，避免以 root 改站点外文件属性。 */
+				clearstatcache(true, $path);
+
+				if (is_link($path) || !is_file($path)) {
+					return false;
+				}
+
+				if (!@chmod($path, 384)) {
 					return false;
 				}
 			}

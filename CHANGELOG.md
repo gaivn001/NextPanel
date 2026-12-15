@@ -26,6 +26,16 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 证书权限收紧不再跟随站点软链改掉站点外文件权限。`vhost.api::setSystemFile()` 在
+  SSL 部署完成后以 **root** 对 `doc_root/ssl.crt`、`doc_root/ssl.key` 执行 `chmod 0600`，
+  而 `chmod()` 会跟随软链：站点用户只要在这两步之间把 `ssl.key` 换成指向
+  `/etc/passwd` 的链接（站点 PHP/FTP 即可，配合轮询很容易命中窗口），root 的
+  chmod 就会把 0644 的系统账户文件改成 0600，本机登录/读取直接失败（越权改站点外
+  文件属性）。现在 chmod 前先 `clearstatcache()` 并拒绝软链与非普通文件，正常
+  `ssl.crt`/`ssl.key` 仍收紧到 0600。探针构造真实文件与 `link.key -> secret.txt`：
+  旧实现 RED `real=true mode=0600 link=true linkmode=0600`（软链目标被改成 0600，
+  `PASS=1352 FAIL=1`），修复后 GREEN `link=false linkmode=0644` 且正常文件仍为 0600
+  （`PASS=1353 FAIL=0`）；仅撤回生产修复、保留探针后重得相同 RED，恢复后再次 GREEN。
 - root 侧 WHM 命令模板的路径/库名参数改为加引号，杜绝分词与命令注入。`shell.whm` 里
   `runas='system'` 的四条命令（`system_mysql_dumpin_compress_sql`、`mysql_dumpout_sql_system`、
   `backup_web_system`、`system_wget`）把 `${url:file}` / `${url:url}` / `${url:dbname}` /

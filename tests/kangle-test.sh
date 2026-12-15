@@ -10924,6 +10924,62 @@ else
   bad "缺少 shell.whm，无法校验 root 侧命令参数引号"
 fi
 
+# ── setSystemFile 的 root chmod 不得跟随站点软链 ────────────────────
+# 站点 SSL 部署完成后由 admin/cert API 以 root 调 setSystemFile() 把
+# ssl.crt/ssl.key 收紧到 0600。chmod 会跟随软链：站点用户在这两步之间把
+# ssl.key 换成指向 /etc/passwd 的链接，root 的 chmod 就会把站点外文件改成
+# 0600（系统账户文件不可读，登录直接失败）。软链必须拒绝。
+_ssf_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_ssf_tmp" ] && command -v php >/dev/null 2>&1; then
+  mkdir -p "$_ssf_tmp/doc"
+  printf 'k' > "$_ssf_tmp/doc/ssl.key"
+  chmod 0644 "$_ssf_tmp/doc/ssl.key"
+  printf 'p' > "$_ssf_tmp/secret.txt"
+  chmod 0644 "$_ssf_tmp/secret.txt"
+  ln -s "$_ssf_tmp/secret.txt" "$_ssf_tmp/doc/link.key" 2>/dev/null
+  cat > "$_ssf_tmp/probe.php" <<'PHPEOF'
+<?php
+function is_win() { return false; }
+$src = file_get_contents($argv[1]);
+$start = strpos($src, 'public function setSystemFile(');
+if ($start === false) exit(2);
+$open = strpos($src, '{', $start);
+if ($open === false) exit(2);
+$depth = 0;
+$end = -1;
+$len = strlen($src);
+for ($i = $open; $i < $len; ++$i) {
+    if ($src[$i] === '{') ++$depth;
+    elseif ($src[$i] === '}' && --$depth === 0) { $end = $i; break; }
+}
+if ($end < 0) exit(2);
+eval('class SsfProbe { ' . substr($src, $start, $end - $start + 1) . ' }');
+$p = new SsfProbe();
+$dir = $argv[2];
+$okReal = $p->setSystemFile('vh', $dir . '/doc', array('ssl.key'));
+$realMode = substr(sprintf('%o', fileperms($dir . '/doc/ssl.key')), -4);
+$okLink = $p->setSystemFile('vh', $dir . '/doc', array('link.key'));
+$linkMode = substr(sprintf('%o', fileperms($dir . '/secret.txt')), -4);
+printf("real=%s mode=%s link=%s linkmode=%s\n",
+    var_export($okReal, true), $realMode, var_export($okLink, true), $linkMode);
+/* 正常文件必须收紧到 0600；软链必须被拒绝且目标权限保持不变。 */
+exit($okReal === true && $realMode === '0600' && $okLink === false && $linkMode === '0644' ? 0 : 1);
+PHPEOF
+  _ssf_out="$(php "$_ssf_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/api/vhost.api.php" \
+    "$_ssf_tmp" 2>&1)"
+  _ssf_rc=$?
+  rm -rf -- "$_ssf_tmp"
+  if [ "$_ssf_rc" -eq 0 ]; then
+    ok "证书权限收紧拒绝软链，正常文件仍为 0600"
+  else
+    bad "root chmod 跟随站点软链改掉站点外文件权限"
+    printf '       set_system_file_probe_rc=%s %s\n' "$_ssf_rc" "$_ssf_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 setSystemFile 软链校验\n'
+fi
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1
