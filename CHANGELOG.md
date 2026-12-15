@@ -26,6 +26,22 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 证书分发载荷不再以 root 身份跟随站点软链读取站点外文件。`certtask.api.php` 的
+  `certFileMtime()` 与 `buildSyncPayload()` 直接拼 `doc_root . '/' . <DB 字段>` 后调用
+  `filemtime()`/`file_get_contents()`：站点用户可在自己的 doc_root 内（站点 PHP/FTP）
+  把 `certificate`（上传证书后即 `ssl.crt`）、`certificate_key`、`access` 或
+  `server://` 绑定的 `<域名>.crt/.key` 换成指向 `/etc/shadow`、`/root/.ssh/id_rsa`
+  的软链，或把中间目录换成软链。扫描任务因此判定「证书有变化」，载荷把目标文件
+  内容 base64 后发往节点，节点再写回该站点的 `ssl.crt`/`access.xml`，站点用户即可
+  下载走 —— 一条由普通租户触发、以 root 读取任意文件的链路。现统一经新的
+  `docFile()` 解析：拒绝绝对路径与 `..` 段、拒绝最后一段软链、要求 `realpath`
+  仍落在 `realpath(doc_root)` 之内（中间目录软链因此被挡），`certFileMtime()` 与
+  五个取文件处全部改走该入口。探针构造三处软链 + 中间目录软链后调用真实
+  `buildSyncPayload()`/`certFileMtime()`：旧实现 RED
+  `certtask_payload BAD:symlink_read_certificate,symlink_read_certificate_key,symlink_read_access,symlink_mtime_read,parent_symlink_mtime_read`
+  （`PASS=1346 FAIL=1`），修复后 GREEN `certtask_payload all_ok`（`PASS=1347 FAIL=0`）；
+  仅撤回生产修复、保留探针后重得相同 RED，恢复后再次 GREEN。对照组同时要求真实
+  证书内容与 mtime 照常进入载荷、站点根缺失时只返回 0，避免「一刀切」掩盖同步失效。
 - 原生证书 API 的 `ensureDir()` 同样拒绝 `doc_root` 软链。`api/control/cert.ctl.php`
   是 `?c=cert&a=apply|deploy` 的机器通道，`deployPair()` 与 HTTP-01 验签目录都先调用
   自带的 `ensureDir()`；它是 admin 端 `ensureDocRoot()` 的同源副本，旧实现

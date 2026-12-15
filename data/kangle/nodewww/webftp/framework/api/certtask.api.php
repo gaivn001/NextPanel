@@ -408,19 +408,63 @@ class CerttaskAPI extends API
 	}
 
 	/**
+	 * 解析站点目录内文件的真实路径（以 root 身份读取前的统一入口）
+	 *
+	 * certificate / certificate_key / access 以及 server:// 绑定的 .crt/.key 都只是
+	 * 数据库里的文件名，实际文件位于站点用户可写的 doc_root 下：站点用户（站点内
+	 * PHP / FTP）可以把文件本身或中间目录换成软链，file_get_contents() 与
+	 * filemtime() 默认跟随软链，于是 /etc/shadow 之类会以 root 身份读进证书分发
+	 * 载荷并回写到节点的站点目录，随后被站点用户下载走，等于任意文件读取。
+	 * 这里拒绝软链，并要求 realpath 仍落在该 doc_root 内。
+	 *
+	 * @param string $docRoot 站点根目录
+	 * @param string $file    相对 doc_root 的文件名
+	 * @return string|false 真实路径；非法 / 不存在 / 越界返回 false
+	 */
+	private function docFile($docRoot, $file)
+	{
+		$docRoot = rtrim(strval($docRoot), '/');
+		$file = trim(strval($file));
+
+		// 按路径段精确拒绝 '..'：strpos 子串匹配会误伤 ..x/a..b 等合法文件名。
+		if ($docRoot === '' || $file === '' || $file[0] === '/' || path_has_traversal($file)) {
+			return false;
+		}
+
+		$base = realpath($docRoot);
+
+		if ($base === false) {
+			return false;
+		}
+
+		$path = $base . '/' . $file;
+
+		/* 最后一段是软链直接拒绝；中间目录的软链由下面的 realpath 前缀校验覆盖
+		 * （文档写着「不存在时 realpath 失败」，这里要求文件已存在）。 */
+		if (is_link($path) || !is_file($path)) {
+			return false;
+		}
+
+		$real = realpath($path);
+
+		if ($real === false || strpos($real, $base . '/') !== 0) {
+			return false;
+		}
+
+		return $real;
+	}
+
+	/**
 	 * 站点目录内证书文件的 mtime，取不到返回 0
 	 */
 	private function certFileMtime($docRoot, $file)
 	{
-		$file = trim(strval($file));
+		$path = $this->docFile($docRoot, $file);
 
-		// 按路径段精确拒绝 '..'：strpos 子串匹配会误伤 ..x/a..b 等合法文件名，
-		// 导致证书文件 mtime 取不到。
-		if ($docRoot === '' || $file === '' || path_has_traversal($file)) {
+		if ($path === false) {
 			return 0;
 		}
 
-		$path = rtrim(strval($docRoot), '/') . '/' . ltrim($file, '/');
 		clearstatcache(true, $path);
 		$m = @filemtime($path);
 		return $m === false ? 0 : intval($m);
@@ -626,13 +670,15 @@ class CerttaskAPI extends API
 					&& strpos($info['value'], '.key') !== false) {
 					$crtFile = $info['name'] . '.crt';
 					$keyFile = $info['name'] . '.key';
-					$crt = @file_get_contents($docRoot . '/' . $crtFile);
+					$crtPath = $this->docFile($docRoot, $crtFile);
+					$crt = $crtPath !== false ? @file_get_contents($crtPath) : false;
 
 					if ($crt !== false) {
 						$payload['certs'][$crtFile] = base64_encode($crt);
 					}
 
-					$key = @file_get_contents($docRoot . '/' . $keyFile);
+					$keyPath = $this->docFile($docRoot, $keyFile);
+					$key = $keyPath !== false ? @file_get_contents($keyPath) : false;
 
 					if ($key !== false) {
 						$payload['certs'][$keyFile] = base64_encode($key);
@@ -644,7 +690,8 @@ class CerttaskAPI extends API
 		}
 
 		if (!empty($vhost['access'])) {
-			$access = @file_get_contents($docRoot . '/' . $vhost['access']);
+			$accessPath = $this->docFile($docRoot, $vhost['access']);
+			$access = $accessPath !== false ? @file_get_contents($accessPath) : false;
 
 			if ($access !== false) {
 				$payload['access'] = base64_encode($access);
@@ -652,7 +699,8 @@ class CerttaskAPI extends API
 		}
 
 		if (!empty($vhost['certificate'])) {
-			$crt = @file_get_contents($docRoot . '/' . $vhost['certificate']);
+			$crtPath = $this->docFile($docRoot, $vhost['certificate']);
+			$crt = $crtPath !== false ? @file_get_contents($crtPath) : false;
 
 			if ($crt !== false) {
 				// 文件缺失时不阻断也不下发空值：辅节点保留旧证书，
@@ -662,7 +710,8 @@ class CerttaskAPI extends API
 		}
 
 		if (!empty($vhost['certificate_key'])) {
-			$key = @file_get_contents($docRoot . '/' . $vhost['certificate_key']);
+			$keyPath = $this->docFile($docRoot, $vhost['certificate_key']);
+			$key = $keyPath !== false ? @file_get_contents($keyPath) : false;
 
 			if ($key !== false) {
 				$payload['certificate_key'] = base64_encode($key);

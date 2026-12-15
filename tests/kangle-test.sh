@@ -7515,7 +7515,7 @@ grep -Fq '导致整条路径参数被丢弃' "$ROOT/data/kangle/nodewww/webftp/f
 grep -Fq '改记错误日志，不再向客户端回显' "$ROOT/data/kangle/nodewww/webftp/framework/runtime.php" \
   && ok "runtime BaseCall 不再用 debug_print_backtrace 泄露调用栈" \
   || bad "runtime 仍用 debug_print_backtrace 向响应输出绝对路径栈"
-grep -Fq '导致证书文件 mtime 取不到' "$ROOT/data/kangle/nodewww/webftp/framework/api/certtask.api.php" \
+grep -Fq '误伤 ..x/a..b 等合法文件名' "$ROOT/data/kangle/nodewww/webftp/framework/api/certtask.api.php" \
   && ok "certtask certFileMtime 按段拒绝 ..（不误伤 ..x 证书文件）" \
   || bad "certtask certFileMtime 仍用 strpos 子串匹配 .."
 grep -Fq 'basename() 已折叠为单段，精确匹配' "$ROOT/data/kangle/nodewww/webftp/framework/api/cdnPrimary.api.php" \
@@ -10554,6 +10554,147 @@ PHPEOF
   fi
 else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过证书 API doc_root 软链校验\n'
+fi
+
+# ── 证书分发载荷不得把站点软链读成 root 文件 ──────────────
+# certtask 的 scanCertChanges/buildSyncPayload 以 root 身份读取 doc_root 下的
+# certificate / certificate_key / access 与 server:// 绑定的 .crt/.key。站点
+# 用户可把这些名字换成软链，旧实现 file_get_contents()/filemtime() 直接跟随，
+# 把 /etc/shadow 之类读进同步载荷并回写到节点站点目录。探针构造软链调用真实
+# buildSyncPayload()/certFileMtime()，要求载荷里没有越界内容、且真实证书照常带上。
+_certtask_tmp="$(mktemp -d 2>/dev/null || true)"
+if [ -n "$_certtask_tmp" ] && command -v php >/dev/null 2>&1; then
+  cat > "$_certtask_tmp/probe.php" <<'PHPEOF'
+<?php
+function ep_extract_method($src, $name)
+{
+    $p = strpos($src, 'function ' . $name . '(');
+    if ($p === false) { return ''; }
+    $b = strpos($src, '{', $p);
+    $depth = 0;
+    for ($i = $b; $i < strlen($src); $i++) {
+        if ($src[$i] === '{') { $depth++; }
+        elseif ($src[$i] === '}') {
+            $depth--;
+            if ($depth === 0) { return substr($src, $p, $i - $p + 1); }
+        }
+    }
+    return '';
+}
+if (!function_exists('path_has_traversal')) {
+    function path_has_traversal($p)
+    {
+        if (!is_string($p)) { return false; }
+        foreach (explode('/', str_replace('\\', '/', $p)) as $seg) {
+            if ($seg === '..') { return true; }
+        }
+        return false;
+    }
+}
+$src = file_get_contents($argv[1]);
+$m_payload = ep_extract_method($src, 'buildSyncPayload');
+$m_docfile = ep_extract_method($src, 'docFile');
+$m_mtime = ep_extract_method($src, 'certFileMtime');
+if ($m_payload === '' || $m_mtime === '') { fwrite(STDERR, "certtask_payload probe_error:method_missing\n"); exit(2); }
+$GLOBALS['probe_infos'] = array();
+function daocall($name, $method, $args)
+{
+    if ($name === 'vhostinfo' && $method === 'getAll') { return $GLOBALS['probe_infos']; }
+    return false;
+}
+eval('class EpCerttaskProbe {
+    private static $sync_vhost_fields = array("name","doc_root","uid","status","subdir","web_quota","log_file","certificate","certificate_key","access");
+    ' . $m_docfile . '
+    ' . $m_mtime . '
+    ' . $m_payload . '
+}');
+
+$work = $argv[2];
+$doc = $work . '/doc';
+@mkdir($doc, 0777, true);
+$outside = $work . '/outside';
+@mkdir($outside, 0777, true);
+file_put_contents($outside . '/secret.txt', "ROOT-ONLY-SECRET");
+file_put_contents($doc . '/real.crt', "REAL-CERT");
+file_put_contents($doc . '/ssl.key', "REAL-KEY");
+file_put_contents($doc . '/access.xml', "<config/>");
+
+$bad = array();
+$o = new EpCerttaskProbe();
+
+/* 1) 证书 / 私钥 / access 三个入口都被换成指向站点外的软链。 */
+foreach (array('ssl.crt', 'ssl.key', 'access.xml') as $name) {
+    @unlink($doc . '/' . $name);
+    @symlink($outside . '/secret.txt', $doc . '/' . $name);
+}
+
+$GLOBALS['probe_infos'] = array();
+$payload = $o->buildSyncPayload(array(
+    'name' => 'tenant-a',
+    'doc_root' => $doc,
+    'access' => 'access.xml',
+    'certificate' => 'ssl.crt',
+    'certificate_key' => 'ssl.key',
+));
+
+foreach (array('certificate', 'certificate_key', 'access') as $key) {
+    if (isset($payload[$key])) {
+        $bad[] = 'symlink_read_' . $key;
+    }
+}
+
+if ($o->certFileMtime($doc, 'ssl.crt') !== 0) {
+    $bad[] = 'symlink_mtime_read';
+}
+
+/* 2) 中间目录是软链时同样不能读出去。 */
+@mkdir($doc . '/conf', 0777, true);
+@rmdir($doc . '/conf');
+@symlink($outside, $doc . '/conf');
+file_put_contents($outside . '/chain.crt', "OUTSIDE-CHAIN");
+if ($o->certFileMtime($doc, 'conf/chain.crt') !== 0) {
+    $bad[] = 'parent_symlink_mtime_read';
+}
+
+/* 3) 对照组：真实证书文件必须照常进入载荷，真实 mtime 必须 > 0。 */
+@unlink($doc . '/ssl.crt');
+file_put_contents($doc . '/ssl.crt', "REAL-CERT");
+$GLOBALS['probe_infos'] = array();
+$payload2 = $o->buildSyncPayload(array(
+    'name' => 'tenant-a',
+    'doc_root' => $doc,
+    'certificate' => 'ssl.crt',
+    'certificate_key' => 'ssl.key',
+));
+
+if (!isset($payload2['certificate']) || base64_decode($payload2['certificate']) !== 'REAL-CERT') {
+    $bad[] = 'real_cert_dropped';
+}
+if ($o->certFileMtime($doc, 'ssl.crt') <= 0) {
+    $bad[] = 'real_mtime_missing';
+}
+
+/* 4) 站点根本身不存在时不得报错，只返回 0 / 空载荷。 */
+if ($o->certFileMtime($work . '/nope', 'ssl.crt') !== 0) {
+    $bad[] = 'missing_root_mtime';
+}
+
+printf("certtask_payload %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
+exit($bad ? 1 : 0);
+PHPEOF
+  _certtask_out="$(php "$_certtask_tmp/probe.php" \
+    "$ROOT/data/kangle/nodewww/webftp/framework/api/certtask.api.php" \
+    "$_certtask_tmp/work" 2>&1)"
+  _certtask_rc=$?
+  rm -rf -- "$_certtask_tmp"
+  if [ "$_certtask_rc" -eq 0 ]; then
+    ok "证书分发载荷拒绝读数站点软链指向的 root 文件，真实证书照常同步"
+  else
+    bad "证书分发载荷跟随站点软链读取站点外文件（root 任意文件读取）"
+    printf '       certtask_payload_probe_rc=%s %s\n' "$_certtask_rc" "$_certtask_out"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过证书分发载荷软链校验\n'
 fi
 
 printf '\n----------------------------------------------\n'
