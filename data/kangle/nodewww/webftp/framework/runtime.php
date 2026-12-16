@@ -3400,6 +3400,8 @@ function ep_ensure_dir_mode($dir, $mode)
 		return false;
 	}
 
+	// PHP 7.4 的 chmod 不会自动清 stat 缓存，必须清掉才能读到新权限。
+	clearstatcache(true, $dir);
 	$perms = @fileperms($dir);
 	return $perms !== false && ($perms & 07777) === $mode;
 }

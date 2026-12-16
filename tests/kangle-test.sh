@@ -9434,8 +9434,10 @@ grep -Fq 'class="modal-overlay" id="changePassword"' "$WEBROOT/vhost/view/defaul
 
 # ── 安全 / 可靠性 / 性能不变量（全量深度优化）──────────────
 has data/kangle/nodewww/webftp/framework/runtime.php 'posix_geteuid() === 0' \
-  && has data/kangle/nodewww/webftp/framework/runtime.php 'chmod($__ep_session_dir, 0700)' \
-  && ok "root 运行时收紧会话目录权限" \
+  && has data/kangle/nodewww/webftp/framework/runtime.php '? 0700 : 01777' \
+  && has data/kangle/nodewww/webftp/framework/runtime.php 'ep_ensure_dir_mode($__ep_session_dir, $__ep_session_mode)' \
+  && has data/kangle/nodewww/webftp/framework/runtime.php 'chmod($dir, $mode)' \
+  && ok "root 运行时收紧会话目录权限（按需 chmod）" \
   || bad "会话目录仍对所有本地用户可写"
 has data/kangle/nodewww/webftp/vhost/control/session.ctl.php "array('skey')" \
   && ! grep -Fq "\$GLOBALS['skey']" "$WEBROOT/vhost/control/session.ctl.php" \

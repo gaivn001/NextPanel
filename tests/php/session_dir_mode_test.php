@@ -27,15 +27,20 @@ if (isset($argv[1]) && $argv[1] === '--child') {
 	chmod($dir, 0777);
 
 	$fix = ep_ensure_dir_mode($dir, 0700);
+	clearstatcache(true, $dir);
 	$p1 = fileperms($dir) & 07777;
 	$again = ep_ensure_dir_mode($dir, 0700);
+	clearstatcache(true, $dir);
 	$p2 = fileperms($dir) & 07777;
 
 	chmod($dir, 0755);
+	clearstatcache(true, $dir);
 	$retighten = ep_ensure_dir_mode($dir, 0700);
+	clearstatcache(true, $dir);
 	$p3 = fileperms($dir) & 07777;
 
 	$sticky = ep_ensure_dir_mode($dir, 01777);
+	clearstatcache(true, $dir);
 	$p4 = fileperms($dir) & 07777;
 
 	$missing = ep_ensure_dir_mode($dir . '/nope', 0700);
