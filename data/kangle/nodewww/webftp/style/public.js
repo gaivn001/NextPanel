@@ -593,6 +593,16 @@ function functoin_checkon(url,data)
 	function scanTables() {
 		each(document.querySelectorAll('.ep-table-responsive'), function (box) {
 			watchTableResize(box);
+			each(box.querySelectorAll('thead th'), function (th) {
+				if (!th.hasAttribute('scope')) {
+					th.setAttribute('scope', 'col');
+				}
+			});
+			each(box.querySelectorAll('tbody th'), function (th) {
+				if (!th.hasAttribute('scope')) {
+					th.setAttribute('scope', 'row');
+				}
+			});
 			var scrollable = box.scrollWidth > box.clientWidth + 2;
 			// 仅在真正需要横向滚动时冻结首列，普通表格不产生多余描边
 			if (scrollable) {

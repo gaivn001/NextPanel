@@ -4839,6 +4839,15 @@ input[type="file"]::file-selector-button {
 }
 [hidden] { display: none !important; }
 
+/* ---- 30.8b 锚点、链接与占位符渲染细节 ---- */
+html { scroll-padding-top: calc(var(--header-height) + 12px); }
+:target { scroll-margin-top: calc(var(--header-height) + 12px); }
+a {
+  text-underline-offset: 2px;
+  text-decoration-thickness: 1px;
+}
+:is(input, textarea)::placeholder { color: var(--color-font-muted); }
+
 /* ---- 30.8 打印样式：隐藏外壳，保留完整内容与表格 ---- */
 @media print {
   .ep-sidebar,

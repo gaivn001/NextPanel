@@ -185,6 +185,15 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- UI/渲染：图标重复渲染去重、表格语义补齐与锚点/占位符渲染细节：
+  - `lucide-subset.js` 的 `createIcons()` 跳过已是目标图标的 SVG（class 已含
+    `lucide-<name>`），动态刷新（文件管理、通知测试、DNS 记录、视图等）不再整页重建
+    SVG 节点；主题切换改名 `data-lucide` 时仍会正确替换图标。
+  - `public.js` 宽表扫描自动为 `thead th` 补 `scope="col"`、`tbody th` 补 `scope="row"`，
+    动态插入的表格同样生效，提升读屏器表头关联语义。
+  - 主题补充 `scroll-padding-top` / `:target` 顶部预留（锚点与自动聚焦不被顶栏遮挡）、
+    链接下划线偏移与粗细、输入占位符语义色，改善锚点跳转与表单可读性。
+  - 回归：`tests/ui-test.sh` 497 PASS、`tests/php/*` 1321 PASS、`smoke.sh --static` 34 PASS。
 - UI/渲染：弹层脚本延迟加载、验证码防布局抖动与后台分页组件统一：
   - `dialog.js` 与 `reauth.js` 改为 `defer`，不再阻塞首屏解析与渲染；`vhost/webftp/ls.html`
     的提示弹层改到 `DOMContentLoaded` 后触发，保证延迟脚本加载顺序安全。

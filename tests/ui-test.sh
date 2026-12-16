@@ -2267,6 +2267,22 @@ has vhost/view/default/webftp/ls.html 'DOMContentLoaded' \
   && ok "文件管理提示改为 DOM 就绪后弹出（兼容 defer）" \
   || bad "文件管理提示仍在解析期同步调用弹层"
 
+# ═══════════════════════════════════════════════════════════════════
+# 8) 图标二次渲染去重、表格语义补齐与锚点/占位符渲染细节
+# ═══════════════════════════════════════════════════════════════════
+grep -Fq "indexOf('lucide-' + name) >= 0" "$WEB/style/lucide-subset.js" \
+  && ok "已渲染的同名图标跳过重建（动态刷新不抖动）" \
+  || bad "lucide 子集仍会在每次 createIcons 重建全部 SVG"
+grep -Fq "setAttribute('scope', 'col')" "$WEB/style/public.js" \
+  && grep -Fq "setAttribute('scope', 'row')" "$WEB/style/public.js" \
+  && ok "表格表头自动补充 scope 语义" || bad "表格表头缺少 scope 语义"
+grep -q 'scroll-padding-top' "$WEB/style/ep-theme.css" \
+  && grep -q '^:target' "$WEB/style/ep-theme.css" \
+  && ok "锚点定位预留顶栏高度并支持 :target 高亮" || bad "锚点定位仍被顶栏遮挡"
+grep -q 'text-underline-offset' "$WEB/style/ep-theme.css" \
+  && grep -q 'placeholder' "$WEB/style/ep-theme.css" \
+  && ok "链接下划线与占位符对比度细节已补齐" || bad "链接/占位符渲染细节缺失"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1
