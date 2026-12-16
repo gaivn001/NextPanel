@@ -559,6 +559,13 @@ ext_check('CDN 边缘校验 X-Forwarded-Proto 非法协议值并聚合到已有�
 		&& $cdnOrigScheme['models']['acl_header']['header'] === 'X-Original-Scheme'
 		&& intval($cdnOrigScheme['models']['acl_header']['regex']) === 1
 		&& $cdnOrigScheme['models']['acl_header']['val'] === '.*');
+	$cdnOrigQuery = isset($edgeChains['secpreset_cdn_poison_xorigquery_v1']) ? $edgeChains['secpreset_cdn_poison_xorigquery_v1'] : null;
+	ext_check('CDN 边缘拒绝 X-Original-Query 查询串覆盖污染头',
+		is_array($cdnOrigQuery) && $cdnOrigQuery['table'] === '!sec_cdn_edge'
+		&& $cdnOrigQuery['arr']['action'] === 'deny'
+		&& $cdnOrigQuery['models']['acl_header']['header'] === 'X-Original-Query'
+		&& intval($cdnOrigQuery['models']['acl_header']['regex']) === 1
+		&& $cdnOrigQuery['models']['acl_header']['val'] === '.*');
 	$cdnXprotocol = isset($edgeChains['secpreset_cdn_poison_xprotocol_v1']) ? $edgeChains['secpreset_cdn_poison_xprotocol_v1'] : null;
 	$cdnProtocolRe = is_array($cdnXprotocol) && isset($cdnXprotocol['models']['acl_header#allow']['val'])
 		? '~' . $cdnXprotocol['models']['acl_header#allow']['val'] . '~i' : '';
@@ -675,6 +682,13 @@ ext_check('CDN 边缘路径规则拦截三重编码分隔符',
 	&& preg_match($cdnPathsRe, '/..%25252fetc') === 1
 	&& preg_match($cdnPathsRe, '/..%25255cetc') === 1
 	&& preg_match($cdnPathsRe, '/normal/file.txt') === 0);
+ext_check('CDN 边缘路径规则拦截 Overlong 斜杠变体',
+	$cdnPathsRe !== ''
+	&& strpos($cdnPaths, '%c0%2f') !== false
+	&& strpos($cdnPaths, '%c1%1c') !== false
+	&& preg_match($cdnPathsRe, '/%c0%2f') === 1
+	&& preg_match($cdnPathsRe, '/%c1%1c') === 1
+	&& preg_match($cdnPathsRe, '/normal/file.txt') === 0);
 ext_check('CDN 边缘路径拦截 .kube/config 与 .docker/config.json 凭据暴露',
 	$cdnPathsRe !== ''
 	&& strpos($cdnPaths, '.kube/config') !== false
@@ -708,6 +722,11 @@ ext_check('CDN 边缘路径拦截 php.ini/nginx.conf/httpd.conf 服务配置',
 	&& preg_match($cdnPathsRe, '/nginx.conf') === 1
 	&& preg_match($cdnPathsRe, '/httpd.conf') === 1
 	&& preg_match($cdnPathsRe, '/normal/app.conf') === 0);
+ext_check('CDN 边缘路径拦截 access.log/error.log 访问日志',
+	$cdnPathsRe !== ''
+	&& preg_match($cdnPathsRe, '/access.log') === 1
+	&& preg_match($cdnPathsRe, '/error.log') === 1
+	&& preg_match($cdnPathsRe, '/normal/file.log') === 0);
 	$cdnUpload = isset($edgeChains['secpreset_cdn_upload_v1']) ? $edgeChains['secpreset_cdn_upload_v1'] : null;
 	$cdnUploadFile = is_array($cdnUpload) && isset($cdnUpload['models']['mark_post_file']['filename'])
 		? strval($cdnUpload['models']['mark_post_file']['filename']) : '';
@@ -928,6 +947,10 @@ ext_check('CDN 漏洞利用规则同步覆盖孤立 CR/LF 头注入与 PowerShel
 ext_check('CDN 漏洞利用规则同步覆盖 dns:// JNDI/SSRF 协议',
 	$cdnExploitVal !== ''
 	&& preg_match($cdnExploitRe, 'dns://evil.example/a') === 1
+	&& preg_match($cdnExploitRe, 'normal-value') === 0);
+ext_check('CDN 漏洞利用规则同步覆盖 /etc/group 敏感文件',
+	$cdnExploitVal !== ''
+	&& preg_match($cdnExploitRe, '/etc/group') === 1
 	&& preg_match($cdnExploitRe, 'normal-value') === 0);
 	$respMount = null;
 	$respTable = false;

@@ -110,7 +110,8 @@ for needle in "net.ipv4.conf.all.secure_redirects = 0" "net.ipv4.conf.default.se
               "net.ipv4.tcp_challenge_ack_limit = 1000" "net.core.bpf_jit_harden = 2" \
               "vm.unprivileged_userfaultfd = 0" \
               "net.ipv4.conf.default.accept_local = 0" \
-              "net.ipv4.conf.default.log_martians = 1"; do
+              "net.ipv4.conf.default.log_martians = 1" \
+              "kernel.sysrq = 0"; do
   [[ "$sec_strict" == *"$needle"* ]] && ok "严格 DDoS/CC 网络基线包含: $needle" || bad "严格 DDoS/CC 网络基线缺少: $needle"
 done
 if [[ "$sec" == *"kernel.randomize_va_space"* ]]; then

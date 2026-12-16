@@ -494,6 +494,10 @@ if (class_exists('SecpresetAPI')) {
 		is_string($exploit)
 		&& preg_match($exploitRe, 'dns://evil.example/a') === 1
 		&& preg_match($exploitRe, 'normal-value') === 0);
+	preset_check('漏洞利用正则扩展覆盖 /etc/group 敏感文件',
+		is_string($exploit)
+		&& preg_match($exploitRe, '/etc/group') === 1
+		&& preg_match($exploitRe, 'normal-value') === 0);
 	preset_check('防 CC 挑战页包含引擎占位符与 HTTP 头',
 		strpos($api->challengeHtml(), 'HTTP/1.1 200 OK') === 0
 		&& strpos($api->challengeHtml(), 'cbk_defender_') !== false);
@@ -806,6 +810,13 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($pathGuardRe, '/..%25252fetc') === 1
 		&& preg_match($pathGuardRe, '/..%25255cetc') === 1
 		&& preg_match($pathGuardRe, '/normal/path') === 0);
+	preset_check('路径污染规则拦截 Overlong 斜杠变体',
+		$pathGuardRe !== ''
+		&& strpos($pathGuardPath, '%c0%2f') !== false
+		&& strpos($pathGuardPath, '%c1%1c') !== false
+		&& preg_match($pathGuardRe, '/%c0%2f') === 1
+		&& preg_match($pathGuardRe, '/%c1%1c') === 1
+		&& preg_match($pathGuardRe, '/normal/path') === 0);
 	preset_check('路径污染规则拦截编码换行/回车注入',
 		$pathGuardRe !== ''
 		&& strpos($pathGuardPath, '%0d') !== false
@@ -899,6 +910,11 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exposeRe, '/nginx.conf') === 1
 		&& preg_match($exposeRe, '/httpd.conf') === 1
 		&& preg_match($exposeRe, '/normal/app.conf') === 0);
+	preset_check('暴露拦截扩展 access.log/error.log 访问日志',
+		$exposeRe !== ''
+		&& preg_match($exposeRe, '/access.log') === 1
+		&& preg_match($exposeRe, '/error.log') === 1
+		&& preg_match($exposeRe, '/normal/file.log') === 0);
 	$exploitParamChain = isset($chains['secpreset_exploit_param_v1']) ? $chains['secpreset_exploit_param_v1'] : null;
 	$exploitNameChain = isset($chains['secpreset_exploit_name_v1']) ? $chains['secpreset_exploit_name_v1'] : null;
 	$exploitPathChain = isset($chains['secpreset_exploit_path_v1']) ? $chains['secpreset_exploit_path_v1'] : null;
@@ -1032,6 +1048,7 @@ if (class_exists('SecpresetAPI')) {
 		'secpreset_poison_xorigproto_v1' => 'X-Original-Proto',
 		'secpreset_poison_xorigmethod_v1' => 'X-Original-Method',
 		'secpreset_poison_xorigscheme_v1' => 'X-Original-Scheme',
+		'secpreset_poison_xorigquery_v1' => 'X-Original-Query',
 	);
 	$poisonExtraOk = true;
 	foreach ($poisonExtra as $chainName => $headerName) {

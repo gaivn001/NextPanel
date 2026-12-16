@@ -185,6 +185,15 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：/etc/group 读取、Overlong 斜杠、访问日志暴露、X-Original-Query 与宿主 SysRq 禁用：
+  - Web 与 CDN `exploitPattern()` 敏感文件读取补充 `/etc/group`。
+  - Web/CDN 路径污染规则补充 Overlong 斜杠变体 `%c0%2f`/`%c1%1c`。
+  - Web/CDN 暴露拦截补充 `access.log`/`error.log` 访问日志，避免请求记录与内部路径泄露。
+  - Web 与 CDN 新增 `X-Original-Query` 查询串覆盖污染头拒绝；CDN 聚合到已有 `xorig` 特性，
+    保持 16 项边缘特性计数不变。
+  - 宿主严格基线新增 `kernel.sysrq = 0` 禁用 SysRq 调试/内存导出/强制重启组合键。
+  - 预设版本号保持 V1 不变，规则变更由 `rulesFingerprint()` 自动识别并刷新既有链。
+  - 回归：`security_preset_test` 172 PASS、`security_preset_ext_test` 120 PASS、`security-test.sh` 100 PASS。
 - 安全保护：预设版本号固定为 V1（规则指纹自动刷新）、CC Unicode 点号绕过与 dns:// JNDI/SSRF：
   - Web/CDN 预设版本标记改为固定 `secpreset_version_v1` / `secpreset_cdn_version_v1`，后续不再递增版本号；
     新增 `rulesFingerprint()`/`rulesMetaName()` 以预设实现文件摘要生成规则指纹，旧站点在版本号保持 V1

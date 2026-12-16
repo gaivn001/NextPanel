@@ -60,6 +60,8 @@ net.ipv4.conf.default.log_martians = 1
 net.ipv4.tcp_rfc1337 = 1
 kernel.randomize_va_space = 2
 fs.suid_dumpable = 0
+# 禁用 SysRq 危险调试/内存导出/强制重启组合键，降低本地控制台滥用风险
+kernel.sysrq = 0
 
 # ── 进程调试 / 性能事件 / 空指针映射防提权与内存窃取 ──────────
 # 限制非特权进程 ptrace 仅可追踪子进程、禁止非特权 perf 事件采集、
