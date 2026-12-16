@@ -26,6 +26,20 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 低负载：证书 API 按域名定位站点（`api/control/cert.ctl.php::resolveVhost`）改用
+  `vhostinfo.getDomainMap()` 一次批量取回候选站点绑定域名，替换外层遍历所有站点、
+  内层逐站点 `getDomain()` 的 N+1 查询；多站点环境下单次证书请求从 N 次 SQLite
+  查询降为 1 次。`cert_resolve_vhost_test` 为 `PASS=15 FAIL=0`（旧实现 RED
+  `PASS=9 FAIL=6`）。
+- 低负载：证书分发任务每分钟 cron 的 `CerttaskAPI::scanCertChanges()` 改用新增
+  `CerttaskDAO::getScanIndex()` 一次性取回全部 `(vhost,node,status,mtime)` 建立
+  内存索引，替换「持证站点数 × 辅节点数」双层循环内的逐对 `findByVhostNode`；
+  只有真正需要 upsert 的组合才再查库，并跳过空/畸形索引行。
+  `certtask_scan_test` 为 `PASS=14 FAIL=0`（旧实现 RED `PASS=6 FAIL=8`）。
+- 高并发：`admin health::testOne` / `checkNow`（受超时约束的探测与全量探测）与
+  `admin backupremote::testRemote`（远端存储连通测试）在鉴权后、慢调用前释放
+  文件会话锁，避免长时间阻塞同一管理员其它标签页/请求；该探针覆盖的只读会话
+  慢动作扩到 7 个。`polling_session_lock_test` 扩至 `PASS=15 FAIL=0`。
 - 高并发：新增高频 AJAX 轮询接口的会话锁提前释放——`vhost capability::capabilityGet`
   （5s）、`vhost shell::query`（2s，长任务期间）、`vhost webapp::ajaxCheckAppinstall`
   （2-3s）、`admin migrate::whmQuery`（1s）。这些动作只读会话完成鉴权，释放文件型

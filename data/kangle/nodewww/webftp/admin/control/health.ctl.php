@@ -141,6 +141,8 @@ class HealthControl extends Control
 	public function testOne()
 	{
 		$this->require_post();
+		// 单目标探测受超时约束，只读会话：先释放文件会话锁避免阻塞同浏览器其它请求。
+		ep_session_release_lock();
 		$name = ep_request_str('name');
 		$target = $name === '' ? false : daocall('healthnode', 'get', array($name));
 
@@ -167,6 +169,8 @@ class HealthControl extends Control
 	public function checkNow()
 	{
 		$this->require_post();
+		// 全量探测可能持续数十秒（逐个目标等超时）：只读会话，先释放锁。
+		ep_session_release_lock();
 		/* run() 在 down/up 翻转时会走摘除/回补联动（cdn.del_node / cdnPrimary.sync_node），
 		 * 这些旧路径在失败分支直接 echo 警告文本（cdnPrimary.api.php 的 get_version/sync_node）。
 		 * 不缓冲会把警告混进本响应的 JSON 前面，前端 $.post 解析失败。 */

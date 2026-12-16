@@ -802,16 +802,36 @@ class CertControl extends Control
 			$wanted[$bare] = 1;
 			$wanted['www.' . $bare] = 1;
 		}
+
+		/* 低负载优化：一次批量取回候选站点的域名绑定，避免逐站点 getDomain
+		 * 的 N+1 查询（多站点时一次证书请求可放大成数百条 SQLite 查询）。 */
+		$names = array();
+
 		foreach ($vhs as $v) {
-			if (empty($v['doc_root'])) {
+			if (!empty($v['doc_root']) && isset($v['name']) && $v['name'] !== '') {
+				$names[] = strval($v['name']);
+			}
+		}
+
+		$domain_map = $names ? daocall('vhostinfo', 'getDomainMap', array($names)) : array();
+
+		if (!is_array($domain_map)) {
+			$domain_map = array();
+		}
+
+		foreach ($vhs as $v) {
+			if (empty($v['doc_root']) || !isset($v['name'])) {
 				continue;
 			}
-			$ds = daocall('vhostinfo', 'getDomain', array($v['name']));
+
+			$ds = isset($domain_map[strval($v['name'])]) ? $domain_map[strval($v['name'])] : null;
+
 			if (!is_array($ds)) {
 				continue;
 			}
+
 			foreach ($ds as $d) {
-				if (isset($wanted[strtolower(trim(strval($d['name'])))])) {
+				if (isset($d['name']) && isset($wanted[strtolower(trim(strval($d['name'])))])) {
 					return $v;
 				}
 			}

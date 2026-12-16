@@ -369,6 +369,14 @@ class CerttaskAPI extends API
 			return 0;
 		}
 
+		/* 低负载优化：一次取回任务索引，替代在「站点 × 节点」双层循环里逐对
+		 * findByVhostNode（每分钟 cron，站点/节点多时是持续的 N×M 查询）。 */
+		$index = daocall('certtask', 'getScanIndex', array());
+
+		if (!is_array($index)) {
+			$index = array();
+		}
+
 		$touched = 0;
 
 		foreach ($vhosts as $vh) {
@@ -385,7 +393,12 @@ class CerttaskAPI extends API
 			}
 
 			foreach ($nodes as $node) {
-				$row = daocall('certtask', 'findByVhostNode', array($vh['name'], $node['name']));
+				if (!is_array($node) || !isset($node['name']) || $node['name'] === '') {
+					continue;
+				}
+
+				$key = strval($vh['name']) . "\x1f" . strval($node['name']);
+				$row = isset($index[$key]) ? $index[$key] : null;
 
 				if (!$row) {
 					// 首次发现持证站点：建任务把当前证书补发过去（幂等，重复推无害）

@@ -1,14 +1,16 @@
 <?php
 /**
- * 高频 AJAX 轮询接口的会话锁释放回归（高并发）。
+ * 高频 AJAX 轮询 / 慢动作接口的会话锁释放回归（高并发）。
  *
- * 这些接口被前端定时轮询（1s-5s 一次），且会在请求内同步等待 WHM 远端响应：
+ * 这些接口被前端定时轮询（1s-5s 一次）或同步等待远端响应，且只读取会话做鉴权，
+ * 之后不再写会话；若一直持有文件会话的独占锁，同一浏览器的其它标签页/请求都会
+ * 被串行阻塞。必须在慢调用之前释放锁：
  *   - vhost capability::capabilityGet (5s)
  *   - vhost shell::query (2s，长任务执行期间)
  *   - vhost webapp::ajaxCheckAppinstall (2-3s，卸载/安装状态)
  *   - admin migrate::whmQuery (1s，迁移任务执行期间)
- * 它们只读取会话做鉴权，之后不再写会话；若一直持有文件会话的独占锁，
- * 同一浏览器的其它标签页/请求都会被串行阻塞。必须在慢调用之前释放锁。
+ *   - admin health::testOne / checkNow（探测目标 / 全量探测，受超时约束）
+ *   - admin backupremote::testRemote（远端存储连通测试，含网络等待）
  *
  * 反例：webapp::ajaxCheckDownload 完成时会 unset $_SESSION['webapp_download']，
  * 释放过早会把这次写入丢掉，因此明确不应在该动作内释放。
@@ -48,6 +50,9 @@ $cases = array(
 	array('vhost/control/shell.ctl.php', 'query', "apicall('shell'"),
 	array('vhost/control/webapp.ctl.php', 'ajaxCheckAppinstall', '$whm->call'),
 	array('admin/control/migrate.ctl.php', 'whmQuery', '$this->callWhm'),
+	array('admin/control/health.ctl.php', 'testOne', "apicall('healthprobe', 'checkTarget'"),
+	array('admin/control/health.ctl.php', 'checkNow', "apicall('healthprobe', 'run'"),
+	array('admin/control/backupremote.ctl.php', 'testRemote', "apicall('remotestorage', 'testRemote'"),
 );
 
 $pass = 0;

@@ -238,6 +238,9 @@ class BackupremoteControl extends Control
 	public function testRemote()
 	{
 		$this->require_post();
+		// 连通测试要等远端 FTP/SFTP/WebDAV/S3 响应（可能数十秒）、且只读会话：
+		// 先释放文件会话锁，避免同一管理员其它标签页/请求被串行阻塞。
+		ep_session_release_lock();
 		$params = array(
 			'type' => $this->req('type'),
 			'host' => $this->req('host'),

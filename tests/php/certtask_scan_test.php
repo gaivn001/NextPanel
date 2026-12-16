@@ -1,0 +1,221 @@
+<?php
+/**
+ * 证书分发任务每分钟 cron 扫描的 N×M 查询优化回归。
+ *
+ * CerttaskAPI::scanCertChanges() 由 cron 每分钟执行，需要遍历「持有证书的
+ * 站点 × 所有辅节点」。旧实现最内层每对都调用一次
+ * daocall('certtask','findByVhostNode')，产生 站点数×节点数 次 SQLite 查询
+ * 与一次 upsert 内的重复查询；站点与节点稍多就形成每分钟持续负载。
+ * 优化后一次 getScanIndex() 取回全部 (vhost,node,status,mtime) 建立内存索引，
+ * 只有真正需要 upsert 的 (站点,节点) 才再查库。
+ *
+ * 同时覆盖 CerttaskDAO::getScanIndex() 的索引构建与畸形行跳过。
+ */
+$root = dirname(__DIR__, 2);
+
+if (!defined('DBPRE')) {
+	define('DBPRE', '');
+}
+
+if (!function_exists('load_lib')) {
+	function load_lib($module)
+	{
+	}
+}
+
+$GLOBALS['cts_calls'] = array();
+$GLOBALS['cts_nodes'] = array();
+$GLOBALS['cts_vhosts'] = array();
+$GLOBALS['cts_index'] = array();
+$GLOBALS['cts_find_calls'] = 0;
+$GLOBALS['cts_insert_calls'] = 0;
+$GLOBALS['cts_update_calls'] = 0;
+
+if (!function_exists('daocall')) {
+	function daocall($module, $method, $args = null)
+	{
+		$GLOBALS['cts_calls'][] = $module . '.' . $method;
+
+		if ($module === 'manynode' && $method === 'get') {
+			return $GLOBALS['cts_nodes'];
+		}
+
+		if ($module === 'vhost' && $method === 'listVhostNotcdn') {
+			return $GLOBALS['cts_vhosts'];
+		}
+
+		if ($module === 'certtask' && $method === 'getScanIndex') {
+			return $GLOBALS['cts_index'];
+		}
+
+		if ($module === 'certtask' && $method === 'findByVhostNode') {
+			++$GLOBALS['cts_find_calls'];
+			$key = strval($args[0]) . "\x1f" . strval($args[1]);
+			return isset($GLOBALS['cts_index'][$key]) ? $GLOBALS['cts_index'][$key] : false;
+		}
+
+		if ($module === 'certtask' && $method === 'insertTask') {
+			++$GLOBALS['cts_insert_calls'];
+			return 777;
+		}
+
+		if ($module === 'certtask' && $method === 'updateTask') {
+			++$GLOBALS['cts_update_calls'];
+			return true;
+		}
+
+		if ($module === 'certtask' && $method === 'addLog') {
+			return true;
+		}
+
+		return false;
+	}
+}
+
+require_once $root . '/data/kangle/nodewww/webftp/framework/lib/pathguard.php';
+require_once $root . '/data/kangle/nodewww/webftp/framework/api.php';
+require_once $root . '/data/kangle/nodewww/webftp/framework/api/certtask.api.php';
+require_once $root . '/data/kangle/nodewww/webftp/framework/dao.php';
+require_once $root . '/data/kangle/nodewww/webftp/framework/dao/certtask.dao.php';
+
+$pass = 0;
+$fail = 0;
+function cts_check($label, $actual, $expected = true)
+{
+	global $pass, $fail;
+	if ($actual === $expected) {
+		++$pass;
+		echo "[PASS] $label\n";
+	}
+	else {
+		++$fail;
+		echo '[FAIL] ' . $label . ' expected=' . var_export($expected, true)
+			. ' actual=' . var_export($actual, true) . "\n";
+	}
+}
+
+/* ── A. CerttaskDAO::getScanIndex() ────────────────────────────── */
+class CountingCerttaskDAO extends CerttaskDAO
+{
+	public $select_rows = array();
+	public $select_queries = array();
+
+	protected function executex($sql, $type = 'result')
+	{
+		$sql = trim($sql);
+
+		if (stripos($sql, 'select') === 0) {
+			$this->select_queries[] = $sql;
+			return $this->select_rows;
+		}
+
+		return 0;
+	}
+}
+
+$dao = new CountingCerttaskDAO();
+$dao->select_rows = array(
+	array('vhost' => 'vh1', 'node' => 'n1', 'status' => 'success', 'mtime' => 1234),
+	array('vhost' => 'vh2', 'node' => 'n2', 'status' => 'pending', 'mtime' => 5678),
+	array('vhost' => '', 'node' => 'bad'),
+	array('vhost' => 'no-node'),
+	'not-a-row',
+);
+
+$idx = null;
+try {
+	$idx = $dao->getScanIndex();
+}
+catch (Throwable $e) {
+	$idx = null;
+}
+
+cts_check('getScanIndex 返回索引数组', is_array($idx));
+cts_check('索引以 vhost/node 为键并保留状态与 mtime',
+	is_array($idx)
+	&& isset($idx["vh1\x1fn1"], $idx["vh2\x1fn2"])
+	&& $idx["vh1\x1fn1"]['status'] === 'success'
+	&& intval($idx["vh1\x1fn1"]['mtime']) === 1234
+	&& $idx["vh2\x1fn2"]['status'] === 'pending');
+cts_check('畸形行（缺字段/非数组）被跳过', is_array($idx) && count($idx) === 2);
+cts_check('getScanIndex 只发出 1 条 SELECT', count($dao->select_queries) === 1);
+
+/* ── B. scanCertChanges() 扫描查询次数 ─────────────────────────── */
+$tmp = sys_get_temp_dir() . '/np-ctscan-' . getmypid();
+@mkdir($tmp, 0700, true);
+file_put_contents($tmp . '/ssl.crt', 'crt');
+file_put_contents($tmp . '/ssl.key', 'key');
+touch($tmp . '/ssl.crt', 5000);
+touch($tmp . '/ssl.key', 5000);
+
+$GLOBALS['cts_nodes'] = array(array('name' => 'n1'), array('name' => 'n2'));
+$GLOBALS['cts_vhosts'] = array(
+	array('name' => 'vh1', 'doc_root' => $tmp, 'certificate' => 'ssl.crt', 'certificate_key' => 'ssl.key'),
+	array('name' => 'vh2', 'doc_root' => $tmp, 'certificate' => '', 'certificate_key' => ''),
+);
+
+$api = new CerttaskAPI();
+$m = new ReflectionMethod('CerttaskAPI', 'scanCertChanges');
+$m->setAccessible(true);
+
+function cts_reset_counters()
+{
+	$GLOBALS['cts_calls'] = array();
+	$GLOBALS['cts_find_calls'] = 0;
+	$GLOBALS['cts_insert_calls'] = 0;
+	$GLOBALS['cts_update_calls'] = 0;
+}
+
+// 场景 1：两个任务都是 success 且 mtime 比证书新 → 无变更，不应查库
+$GLOBALS['cts_index'] = array(
+	"vh1\x1fn1" => array('id' => 11, 'vhost' => 'vh1', 'node' => 'n1', 'status' => 'success', 'mtime' => 9000),
+	"vh1\x1fn2" => array('id' => 12, 'vhost' => 'vh1', 'node' => 'n2', 'status' => 'success', 'mtime' => 9000),
+);
+cts_reset_counters();
+$touched = $m->invoke($api);
+cts_check('无变更时返回 0', $touched === 0);
+cts_check('无变更时只调用 1 次 getScanIndex',
+	in_array('certtask.getScanIndex', $GLOBALS['cts_calls'], true)
+	&& count(array_keys($GLOBALS['cts_calls'], 'certtask.getScanIndex', true)) === 1);
+cts_check('无变更时不再逐对调用 findByVhostNode（N×M 消除）', $GLOBALS['cts_find_calls'] === 0);
+
+// 场景 2：n1 的 success mtime 早于证书 mtime → 应重置任务
+$GLOBALS['cts_index'] = array(
+	"vh1\x1fn1" => array('id' => 11, 'vhost' => 'vh1', 'node' => 'n1', 'status' => 'success', 'mtime' => 1000),
+	"vh1\x1fn2" => array('id' => 12, 'vhost' => 'vh1', 'node' => 'n2', 'status' => 'success', 'mtime' => 9000),
+);
+cts_reset_counters();
+$touched = $m->invoke($api);
+cts_check('证书更新时重开对应任务（返回 1）', $touched === 1);
+cts_check('重开走 updateTask 且仅 1 次', $GLOBALS['cts_update_calls'] === 1);
+cts_check('仅被命中的那一对在 upsert 内查库（findByVhostNode=1）',
+	$GLOBALS['cts_find_calls'] === 1);
+
+// 场景 3：n2 尚无任务记录 → 只对它新建
+$GLOBALS['cts_index'] = array(
+	"vh1\x1fn1" => array('id' => 11, 'vhost' => 'vh1', 'node' => 'n1', 'status' => 'success', 'mtime' => 9000),
+);
+cts_reset_counters();
+$touched = $m->invoke($api);
+cts_check('首见持证站点时为缺失节点建任务（返回 1）', $touched === 1);
+cts_check('缺失节点走 insertTask 且仅 1 次', $GLOBALS['cts_insert_calls'] === 1);
+cts_check('缺失节点场景 findByVhostNode 仅 upsert 内 1 次', $GLOBALS['cts_find_calls'] === 1);
+
+// 场景 4：索引接口返回非数组时安全降级（不抛错）
+$GLOBALS['cts_index'] = false;
+cts_reset_counters();
+$touched = null;
+try {
+	$touched = $m->invoke($api);
+}
+catch (Throwable $e) {
+	$touched = null;
+}
+cts_check('索引异常时仍返回整数并尝试补建任务', is_int($touched));
+
+@unlink($tmp . '/ssl.crt');
+@unlink($tmp . '/ssl.key');
+@rmdir($tmp);
+
+printf("\nPHP certtask_scan_test: PASS=%d FAIL=%d\n", $pass, $fail);
+exit($fail === 0 ? 0 : 1);

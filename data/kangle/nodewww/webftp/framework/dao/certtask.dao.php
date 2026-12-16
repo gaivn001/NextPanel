@@ -122,6 +122,49 @@ class CerttaskDAO extends DAO
 	}
 
 	/**
+	 * 扫描用索引：一次取回全部任务的 (vhost,node,status,mtime)。
+	 *
+	 * 每分钟 cron 的 scanCertChanges() 需要按「站点 × 节点」判断是否已有任务
+	 * 以及是否证书已更新。原实现在双层循环里逐对调用 findByVhostNode，产生
+	 * 站点数×节点数 次 SQLite 查询；改为启动时一次全表读取建内存索引，
+	 * 只有真正需要 upsert 的组合才再查库。
+	 *
+	 * @return array [ "vhost\x1Fnode" => row ]
+	 */
+	public function getScanIndex()
+	{
+		$map = array();
+
+		if (!$this->ensureTable()) {
+			return $map;
+		}
+
+		$fields = array('vhost', 'node', 'status', 'mtime');
+		$rows = $this->select($fields, '', 'rows');
+
+		if (!is_array($rows)) {
+			return $map;
+		}
+
+		foreach ($rows as $row) {
+			if (!is_array($row) || !isset($row['vhost'], $row['node'])) {
+				continue;
+			}
+
+			$vhost = strval($row['vhost']);
+			$node = strval($row['node']);
+
+			if ($vhost === '' || $node === '') {
+				continue;
+			}
+
+			$map[$vhost . "\x1f" . $node] = $row;
+		}
+
+		return $map;
+	}
+
+	/**
 	 * 新建任务行
 	 *
 	 * @param array $arr 键取 MAP_ARR 子集
