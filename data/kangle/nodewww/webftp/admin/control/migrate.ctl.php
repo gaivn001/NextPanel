@@ -222,6 +222,8 @@ class MigrateControl extends Control
 	public function migrateWebRestore($vh = null)
 	{
 		$this->require_post();
+		// 迁移各步骤会等待远端 WHM/shell 返回（慢动作），只读会话：先释放会话锁。
+		ep_session_release_lock();
 		/* B5（上游 :136 对齐）：restore 步骤同样挡非法账号名（可被直接请求） */
 		$vh = $this->_safeMigrateName($vh);
 
@@ -257,6 +259,8 @@ class MigrateControl extends Control
 	public function migrateSqlRestore($vh = null)
 	{
 		$this->require_post();
+		// 远端 SQL 恢复调用为慢动作，先释放会话锁。
+		ep_session_release_lock();
 		/* B5（上游 :162 对齐） */
 		$vh = $this->_safeMigrateName($vh);
 
@@ -315,6 +319,8 @@ class MigrateControl extends Control
 	public function migrateWebWget($vh = null)
 	{
 		$this->require_post();
+		// 远端下载归档为慢动作，先释放会话锁。
+		ep_session_release_lock();
 		$this->migrateWget($vh, WEB_FILE_EXT);
 	}
 
@@ -381,12 +387,16 @@ class MigrateControl extends Control
 	public function migrateSqlWget($vh = null)
 	{
 		$this->require_post();
+		// 远端下载归档为慢动作，先释放会话锁。
+		ep_session_release_lock();
 		$this->migrateWget($vh, MYSQL_FILE_EXT);
 	}
 
 	public function migrateWeb($vh = null)
 	{
 		$this->require_post();
+		// 迁移远端调用为慢动作，只读会话：先释放会话锁。
+		ep_session_release_lock();
 		/* 可被直接请求，进入远程调用前必须先过账号名白名单。 */
 		$vh = $this->_safeMigrateName($vh);
 
@@ -510,6 +520,8 @@ class MigrateControl extends Control
 	public function migrateSql($vh = null)
 	{
 		$this->require_post();
+		// 迁移远端调用为慢动作，只读会话：先释放会话锁。
+		ep_session_release_lock();
 		/* B5（上游 :346 对齐）：本方法可被直接请求，原实现无条件重读 $_REQUEST['vh']
 		 * 绕过 migrate() 入口校验，改为参数优先 + 白名单 */
 		if ($vh === null || $vh === '') {
@@ -589,6 +601,8 @@ class MigrateControl extends Control
 	public function migrateComplete($vh = null)
 	{
 		$this->require_post();
+		// 迁移完成需等待远端 WHM 返回（慢动作），先释放会话锁。
+		ep_session_release_lock();
 		/* 可被直接请求；先白名单化，再进远程调用与本地清理。 */
 		$vh = $this->_safeMigrateName($vh);
 

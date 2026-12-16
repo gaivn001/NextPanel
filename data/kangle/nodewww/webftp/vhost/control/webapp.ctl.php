@@ -172,6 +172,8 @@ class WebappControl extends Control
 	public function uninstall()
 	{
 		$this->require_post();
+		// 卸载需等待远端 WHM 执行完成（慢动作），只读会话：先释放会话锁。
+		ep_session_release_lock();
 		$id = filterParam(isset($_REQUEST['id']) ? $_REQUEST['id'] : '', 'int');
 		$app = daocall('vhostwebapp', 'getapp', array($id, getRole('vhost')));
 
@@ -210,6 +212,8 @@ class WebappControl extends Control
 	public function ajaxInstall()
 	{
 		$this->require_post();
+		// 安装需等待远端 WHM 执行完成（慢动作），只读会话：先释放会话锁。
+		ep_session_release_lock();
 		/* 请求层统一取参：?appid[]=x 这类数组直接 strval() 会触发
 		 * 「Array to string conversion」告警，告警文本混进响应会破坏 JSON。 */
 		$appid = ep_request_str('appid');

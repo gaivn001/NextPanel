@@ -234,9 +234,17 @@ class Flow
 			}
 		}
 
+		$indexes = array('flow_hour' => 'idx_flow_hour_t', 'flow_day' => 'idx_flow_day_t', 'flow_month' => 'idx_flow_month_t');
+
+		foreach ($indexes as $table => $index) {
+			if ($this->pdo->exec('CREATE INDEX IF NOT EXISTS ' . $index . ' ON ' . $table . '(t)') === false) {
+				$ok = false;
+			}
+		}
+
 		// 低负载：新建库结构已是最新，写入结构版本避免后续每次打开都跑 3 次 PRAGMA table_info。
 		if ($ok) {
-			$this->pdo->exec('PRAGMA user_version = 1');
+			$this->pdo->exec('PRAGMA user_version = 2');
 		}
 
 		return true;
@@ -250,8 +258,10 @@ class Flow
 		 * 流量统计与用户首页（getCurrentMonthFlow）随之 500。
 		 * 这里按 PRAGMA 结果只补真正缺失的列，保持对旧库的升级能力。
 		 *
-		 * 低负载：先读 PRAGMA user_version（1 次查询），>= 1 说明结构已是
-		 * 最新，直接返回，省掉每次打开流量库的 3 次 PRAGMA table_info。 */
+		 * 低负载：先读 PRAGMA user_version（1 次查询），>= 2 说明结构已是
+		 * 最新，直接返回，省掉每次打开流量库的 3 次 PRAGMA table_info。
+		 * 版本 2：三张流量表按 t 建索引，getAll/getListflow 按时间桶查询
+		 * 不再全表扫描（写入侧仅多维护 3 个小索引）。 */
 		$ver = 0;
 		$st = $this->pdo->query('PRAGMA user_version');
 
@@ -263,39 +273,51 @@ class Flow
 			}
 		}
 
-		if ($ver >= 1) {
+		if ($ver >= 2) {
 			return true;
 		}
 
 		$tables = array('flow_hour', 'flow_day', 'flow_month');
 		$schema_ok = true;
 
-		foreach ($tables as $table) {
-			$st = $this->pdo->query('PRAGMA table_info(' . $table . ')');
+		if ($ver < 1) {
+			foreach ($tables as $table) {
+				$st = $this->pdo->query('PRAGMA table_info(' . $table . ')');
 
-			if ($st === false) {
-				$schema_ok = false;
-				continue;
-			}
+				if ($st === false) {
+					$schema_ok = false;
+					continue;
+				}
 
-			$has_cache = false;
+				$has_cache = false;
 
-			foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
-				if (isset($row['name']) && $row['name'] === 'flow_cache') {
-					$has_cache = true;
-					break;
+				foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
+					if (isset($row['name']) && $row['name'] === 'flow_cache') {
+						$has_cache = true;
+						break;
+					}
+				}
+
+				if (!$has_cache) {
+					if ($this->pdo->exec('ALTER TABLE ' . $table . ' ADD COLUMN flow_cache INTEGER NULL DEFAULT 0') === false) {
+						$schema_ok = false;
+					}
 				}
 			}
+		}
 
-			if (!$has_cache) {
-				if ($this->pdo->exec('ALTER TABLE ' . $table . ' ADD COLUMN flow_cache INTEGER NULL DEFAULT 0') === false) {
+		if ($schema_ok) {
+			$indexes = array('flow_hour' => 'idx_flow_hour_t', 'flow_day' => 'idx_flow_day_t', 'flow_month' => 'idx_flow_month_t');
+
+			foreach ($indexes as $table => $index) {
+				if ($this->pdo->exec('CREATE INDEX IF NOT EXISTS ' . $index . ' ON ' . $table . '(t)') === false) {
 					$schema_ok = false;
 				}
 			}
 		}
 
 		if ($schema_ok) {
-			$this->pdo->exec('PRAGMA user_version = 1');
+			$this->pdo->exec('PRAGMA user_version = 2');
 		}
 
 		return true;

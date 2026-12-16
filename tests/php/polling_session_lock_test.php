@@ -17,6 +17,11 @@
  *   - admin certdeploy::runNow（立即跑一轮证书分发）
  *   - admin manynode::testNode / sync / syncAll / syncRegion / checkVersions /
  *     upgradeNodes / upgradeNode / checkResolution（多节点网络同步与解析检查）
+ *   - admin nodes::testDnsdun / checkEnt / ajaxCheckNode / reboot（远端检测/重启）
+ *     admin security::ssl、vhost admin::resync（重载/重同步）
+ *     vhost index::rebootProcess、webapp::uninstall / ajaxInstall、domain::add / del
+ *     admin migrate::migrateWeb / migrateSql / migrateWebRestore / migrateSqlRestore /
+ *     migrateWebWget / migrateSqlWget / migrateComplete（跨机迁移远端调用）
  *
  * 反例：webapp::ajaxCheckDownload 完成时会 unset $_SESSION['webapp_download']，
  * 释放过早会把这次写入丢掉，因此明确不应在该动作内释放。
@@ -75,6 +80,24 @@ $cases = array(
 	array('admin/control/manynode.ctl.php', 'upgradeNodes', "apicall('cdnPrimary', 'upgrade_nodes'"),
 	array('admin/control/manynode.ctl.php', 'upgradeNode', "apicall('cdnPrimary', 'upgrade_node'"),
 	array('admin/control/manynode.ctl.php', 'checkResolution', 'resolveHostIps($host)'),
+	array('admin/control/nodes.ctl.php', 'testDnsdun', "apicall('record', 'test'"),
+	array('admin/control/nodes.ctl.php', 'checkEnt', "apicall('access', 'checkEntAccess'"),
+	array('admin/control/nodes.ctl.php', 'ajaxCheckNode', "apicall('nodes', 'checkNode'"),
+	array('admin/control/nodes.ctl.php', 'reboot', "apicall('nodes', 'reboot'"),
+	array('admin/control/security.ctl.php', 'ssl', "apicall('nodes', 'reboot'"),
+	array('admin/control/vhost.ctl.php', 'resync', "apicall('vhost', 'resync'"),
+	array('vhost/control/index.ctl.php', 'rebootProcess', "apicall('vhost', 'rebootProcess'"),
+	array('vhost/control/webapp.ctl.php', 'uninstall', "WhmCall('webapp.whm', 'uninstall'"),
+	array('vhost/control/webapp.ctl.php', 'ajaxInstall', "WhmCall('webapp.whm', 'install'"),
+	array('vhost/control/domain.ctl.php', 'add', "apicall('record', 'addDnsdunRecord'"),
+	array('vhost/control/domain.ctl.php', 'del', "apicall('record', 'delDnsdunRecord'"),
+	array('admin/control/migrate.ctl.php', 'migrateWeb', "\$this->callWhm('migrate_domain'"),
+	array('admin/control/migrate.ctl.php', 'migrateSql', "\$this->callWhm('migrate_hello_vh_sql'"),
+	array('admin/control/migrate.ctl.php', 'migrateWebRestore', "apicall('shell', 'whmshell'"),
+	array('admin/control/migrate.ctl.php', 'migrateSqlRestore', "apicall('shell', 'whmshell'"),
+	array('admin/control/migrate.ctl.php', 'migrateWebWget', "\$this->migrateWget(\$vh, WEB_FILE_EXT)"),
+	array('admin/control/migrate.ctl.php', 'migrateSqlWget', "\$this->migrateWget(\$vh, MYSQL_FILE_EXT)"),
+	array('admin/control/migrate.ctl.php', 'migrateComplete', "\$this->callWhm('migrate_complete'"),
 );
 
 $pass = 0;

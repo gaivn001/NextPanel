@@ -77,6 +77,8 @@ class SecurityControl extends Control
 	public function ssl()
 	{
 		$this->require_post();
+		// 保存后需调用 nodes::reboot 重启面板容器（慢动作），只读会话：先释放会话锁。
+		ep_session_release_lock();
 		// 证书/私钥为 PEM 原文，保持不 trim，避免破坏首尾换行。
 		$crt = ep_request_str('crt', '', null, false);
 		$key = ep_request_str('key', '', null, false);

@@ -266,6 +266,8 @@ class DomainControl extends Control
 	public function add()
 	{
 		$this->require_post();
+		// 绑定域名可能调用远端 DNS API（慢动作），只读会话：先释放会话锁。
+		ep_session_release_lock();
 		$domain = strtolower(ep_request_str('domain'));
 		$subdir = ep_request_str('subdir');
 		$proto = ep_request_str('proto');
@@ -476,6 +478,8 @@ class DomainControl extends Control
 	public function del()
 	{
 		$this->require_post();
+		// 解绑域名可能调用远端 DNS API（慢动作），只读会话：先释放会话锁。
+		ep_session_release_lock();
 		/* domain 会拼进 doc_root 下的证书文件名并 unlink，必须与绑定时的校验口径
 		 * 一致：否则 ?domain=../../xxx 可让 CDN 站点用户删除站点目录外、以
 		 * .crt/.key 结尾的任意文件。'*' 为管理员可绑定的通配符占位，单独放行。 */

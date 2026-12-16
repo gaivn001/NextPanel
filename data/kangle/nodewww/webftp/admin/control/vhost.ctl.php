@@ -271,6 +271,8 @@ class VhostControl extends Control
 	public function resync()
 	{
 		$this->require_post();
+		// 重建虚拟主机需等待远端/引擎重载返回（慢动作），只读会话：先释放会话锁。
+		ep_session_release_lock();
 		$vhost = ep_request_str('name');
 		$json['code'] = 400;
 

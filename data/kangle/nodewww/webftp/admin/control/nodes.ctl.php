@@ -15,6 +15,8 @@ class NodesControl extends Control
 	public function testDnsdun()
 	{
 		$this->require_post();
+		// 远端 DNS 平台连通测试含网络等待，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$json['code'] = 400;
 		$domain = ep_request_str('domain');
 		$domainkey = ep_request_str('domainkey', '', null, false);
@@ -32,6 +34,8 @@ class NodesControl extends Control
 
 	public function checkEnt()
 	{
+		// 授权校验可能访问远端授权服务，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$json['code'] = 10;
 
 		if (!isEnt()) {
@@ -71,6 +75,8 @@ class NodesControl extends Control
 	 */
 	public function ajaxCheckNode()
 	{
+		// 节点检测需等待远端 WHM 返回，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		// 统一走 ep_request_str：未定义或数组参数都安全降级为空串，避免 PHP 8 TypeError。
 		$node = ep_request_str('node');
 
@@ -457,6 +463,8 @@ class NodesControl extends Control
 	public function reboot()
 	{
 		$this->require_post();
+		// 节点重启需等待远端返回（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		apicall('nodes', 'reboot', array(ep_request_str('name')));
 		header('Cache-Control: no-cache');
 		exit();

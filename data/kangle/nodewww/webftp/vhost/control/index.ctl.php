@@ -104,6 +104,8 @@ class IndexControl extends Control
 	public function rebootProcess()
 	{
 		$this->require_post();
+		// 重启站点进程需等待引擎返回（慢动作），只读会话：先释放会话锁。
+		ep_session_release_lock();
 		$vh = getRole('vhost');
 		$result = apicall('vhost', 'rebootProcess', array($vh));
 
