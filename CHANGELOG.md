@@ -185,6 +185,16 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：扩展扫描器 UA、shell/nc/管道下载执行载荷、面板 Permissions-Policy 与 SSH 空密码体检：
+  - Web 与 CDN 扫描器 UA 规则同步扩展 `katana`/`httpx`/`naabu`/`dnsx`/`gau`/`waybackurls`/
+    `assetfinder`/`shuffledns`/`theharvester`/`metasploit`。
+  - Web 与 CDN `exploitPattern()` 同步扩展：`/bin/sh -c`/`bash -c` 执行、`nc`/`netcat`/`ncat -e`
+    反弹 shell、`curl`/`wget ... | sh|bash` 管道下载执行。
+  - 面板 `Permissions-Policy` 扩展禁用 `payment`/`usb`/`magnetometer`/`gyroscope`/`accelerometer`。
+  - 宿主安全体检新增 SSH `PermitEmptyPasswords yes` 风险告警，并输出 `ssh_empty_passwords` JSON 字段；
+    存在空密码登录时 `--check`/`--check --json` 返回风险退出码 1。
+  - Web/CDN 预设版本标记升级为 v16，旧版再应用自动 editChain 刷新既有链；安全页文案同步更新。
+  - 回归：`security_preset_test` 155 PASS、`security_preset_ext_test` 106 PASS、`security-test.sh` 99 PASS。
 - 安全保护：SQL 注释分隔子句、Terraform 状态暴露与 DNS rndc TSIG 算法升级：
   - Web `sqlPattern()` 注释混淆规则扩展覆盖 `into/**/outfile`、`into/**/dumpfile`、
     `load/**/data/**/local`、`group/**/by/**/N`、`waitfor/**/delay`、`extractvalue/**/(`、

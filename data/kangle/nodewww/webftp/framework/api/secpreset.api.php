@@ -82,7 +82,7 @@ class SecpresetAPI extends API
 	const CHAIN_HTTPS_REDIRECT = 'secpreset_https_redirect_v1';
 	const META_STRICT = 'secpreset_mode_strict_v1';
 	const META_BALANCED = 'secpreset_mode_balanced_v1';
-	const META_VERSION = 'secpreset_version_v15';
+	const META_VERSION = 'secpreset_version_v16';
 
 	const STATIC_EXTS = 'css|js|jpg|jpeg|png|gif|ico|svg|webp|woff|woff2|ttf|eot|map';
 
@@ -107,7 +107,7 @@ class SecpresetAPI extends API
 				'ip_rate' => array('request' => 600, 'second' => 10),
 				'param_guard' => array('max_count' => 128),
 				'block_methods' => array('TRACE', 'TRACK', 'CONNECT', 'PROPFIND', 'PROPPATCH', 'MKCOL', 'LOCK', 'UNLOCK'),
-				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun|xray|burp|zaproxy|netsparker|appscan|dirsearch|wfuzz|subfinder|amass|shodan|censys|zoomeye|httrack',
+				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun|xray|burp|zaproxy|netsparker|appscan|dirsearch|wfuzz|subfinder|amass|shodan|censys|zoomeye|httrack|katana|httpx|naabu|dnsx|gau|waybackurls|assetfinder|shuffledns|theharvester|metasploit',
 			),
 			self::MODE_BALANCED => array(
 				'label' => '均衡防护',
@@ -118,7 +118,7 @@ class SecpresetAPI extends API
 				'ip_rate' => array('request' => 1200, 'second' => 10),
 				'param_guard' => array('max_count' => 256),
 				'block_methods' => array('TRACE', 'TRACK', 'CONNECT', 'PROPFIND', 'PROPPATCH', 'MKCOL', 'LOCK', 'UNLOCK'),
-				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun|xray|burp|zaproxy|netsparker|appscan|dirsearch|wfuzz|subfinder|amass|shodan|censys|zoomeye|httrack',
+				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun|xray|burp|zaproxy|netsparker|appscan|dirsearch|wfuzz|subfinder|amass|shodan|censys|zoomeye|httrack|katana|httpx|naabu|dnsx|gau|waybackurls|assetfinder|shuffledns|theharvester|metasploit',
 			),
 		);
 	}
@@ -270,6 +270,9 @@ class SecpresetAPI extends API
 			'cmd(?:\.exe)?[[:space:]]+/c[[:space:]]',
 			'(?:eval|assert|system|passthru|shell_exec|popen|proc_open)[[:space:]]*\([^)]{0,120}\$_(?:GET|POST|REQUEST|COOKIE|SERVER)',
 			'%80%0[45]%95',
+			'(?:^|/)(?:ba|z|k|da)?sh[[:space:]]+-c[[:space:]]',
+			'(?:nc|netcat|ncat)[[:space:]]+(?:-[a-z]{1,6}[[:space:]]+){0,3}-e[[:space:]]',
+			'(?:curl|wget)[^|]{0,120}\|[[:space:]]*(?:ba|z|k)?sh\b',
 			'\{\{[^}]{0,80}__class__',
 			'file:///(?:etc|proc|var|home|root|www)',
 			'(?:;|\|\|?)[[:space:]]*(?:id|whoami|uname|hostname|cat|ls|pwd)(?:[[:space:];|]|$)',

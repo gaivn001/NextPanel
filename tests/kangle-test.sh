@@ -4297,6 +4297,8 @@ has data/kangle/nodewww/webftp/api/control/da.ctl.php 'isset($_SERVER' \
   && ok "DA API 服务端变量判空" || bad "DA API 直接读取未定义变量"
 has data/kangle/nodewww/webftp/framework/runtime.php 'Permissions-Policy' \
   && ok "面板下发 Permissions-Policy" || bad "面板缺 Permissions-Policy"
+has data/kangle/nodewww/webftp/framework/runtime.php 'payment=(), usb=()' \
+  && ok "Permissions-Policy 扩展禁用支付/USB 等敏感能力" || bad "Permissions-Policy 未扩展禁用支付/USB"
 
 # ── SSO 临时密钥熵与会话轮换 ──────────────────────────────
 has data/kangle/nodewww/webftp/admin/control/sso.ctl.php 'random_int(' \

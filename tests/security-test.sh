@@ -146,6 +146,10 @@ has lib/security.sh 'jail.d/nextpanel.local' \
   && ok "fail2ban 默认 jail 使用 nextpanel.local" || bad "fail2ban 默认 jail 仍为旧品牌路径"
 has lib/security.sh 'legacy_jail="/etc/fail2ban/jail.d/easypanel.local"' \
   && ok "fail2ban 升级时清理旧 jail" || bad "缺少旧 fail2ban jail 清理逻辑"
+has lib/security.sh 'permitemptypasswords' \
+  && ok "安全体检审计 SSH 空密码登录风险" || bad "未审计 SSH PermitEmptyPasswords"
+has lib/security.sh 'SSH 允许空密码登录' \
+  && ok "空密码登录风险有明确告警" || bad "空密码风险告警缺失"
 
 # ── status 只读 & JSON 结构 ───────────────────────────────
 out="$("$ROOT/security.sh" --check --json 2>/dev/null)"
@@ -159,7 +163,7 @@ if command -v python3 >/dev/null 2>&1; then
   if python3 - "$out" <<'PY'
 import json, sys
 d = json.loads(sys.argv[1])
-for k in ("env", "strict", "bbr_supported", "cc", "qdisc", "kernel", "sysctl_baseline", "fail2ban", "firewall", "warnings"):
+for k in ("env", "strict", "bbr_supported", "cc", "qdisc", "kernel", "sysctl_baseline", "fail2ban", "firewall", "warnings", "ssh_empty_passwords"):
     assert k in d, k
 assert isinstance(d["warnings"], list)
 assert isinstance(d["strict"], bool)
