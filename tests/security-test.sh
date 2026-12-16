@@ -108,7 +108,9 @@ for needle in "net.ipv4.conf.all.secure_redirects = 0" "net.ipv4.conf.default.se
               "kernel.yama.ptrace_scope = 1" "kernel.perf_event_paranoid = 3" \
               "vm.mmap_min_addr = 65536" "kernel.unprivileged_bpf_disabled = 1" \
               "net.ipv4.tcp_challenge_ack_limit = 1000" "net.core.bpf_jit_harden = 2" \
-              "vm.unprivileged_userfaultfd = 0"; do
+              "vm.unprivileged_userfaultfd = 0" \
+              "net.ipv4.conf.default.accept_local = 0" \
+              "net.ipv4.conf.default.log_martians = 1"; do
   [[ "$sec_strict" == *"$needle"* ]] && ok "严格 DDoS/CC 网络基线包含: $needle" || bad "严格 DDoS/CC 网络基线缺少: $needle"
 done
 if [[ "$sec" == *"kernel.randomize_va_space"* ]]; then
@@ -136,6 +138,10 @@ if [[ "$f2b_body" == *"port = ssh"* ]]; then
 else
   ok "fail2ban jail 不再写死 ssh 服务名"
 fi
+[[ "$f2b_body" == *"usedns = no"* ]] \
+  && ok "fail2ban jail 禁用反向 DNS 解析防误封/绕过" || bad "fail2ban jail 未禁用反向 DNS 解析"
+[[ "$f2b_body" == *"ignoreip = 127.0.0.1/8 ::1"* ]] \
+  && ok "fail2ban jail 显式放行本机防自封" || bad "fail2ban jail 缺少本机放行"
 has lib/security.sh 'jail.d/nextpanel.local' \
   && ok "fail2ban 默认 jail 使用 nextpanel.local" || bad "fail2ban 默认 jail 仍为旧品牌路径"
 has lib/security.sh 'legacy_jail="/etc/fail2ban/jail.d/easypanel.local"' \

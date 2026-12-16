@@ -185,6 +185,19 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：防 CC PATH_INFO 编码绕过、SpEL/SSRF 利用载荷、IIS Unicode 路径、X-Forwarded-Port 污染与宿主防误封加固：
+  - Web 防 CC `secpreset_cc_pathinfo_v1` 的 `acl_reg_path` 扩展覆盖编码点（`%2e`/`%252e`）、
+    编码分隔符（`%2f`/`%5c`/`%252f`/`%255c`/反斜杠）与分号/问号/井号截断（`;`/`%3b`/`%3f`/`%23`），
+    封堵 `/index.php%2fstyle.css`、`/index%2ephp/app.css`、`/index.php;v=1.css` 等静态白名单绕过。
+  - Web 与 CDN `exploitPattern()` 同步扩展：SpEL `#{T(...)}`/`*{T(...)}` 表达式、OGNL
+    `@java.lang.Xxx@` 静态调用与 `gopher://`/`dict://` SSRF 协议；CDN 边缘保持 16 项特性聚合不变。
+  - Web/CDN 路径污染规则补充 IIS Unicode 分隔符编码 `%u002f`/`%u005c`/`%u2215`/`%u2044`。
+  - Web 与 CDN 新增 `X-Forwarded-Port` 白名单校验（缺头放行，存在时仅允许 1-65535 端口及逗号列表），
+    CDN 聚合到已有 `xorig` 特性，防止端口伪造污染绝对 URL/跳转/缓存键。
+  - 宿主严格基线补充 `net.ipv4.conf.default.accept_local = 0` 与 `default.log_martians = 1`；
+    fail2ban jail 显式 `ignoreip = 127.0.0.1/8 ::1` 并 `usedns = no`，避免本机自封与反向 DNS 误封/绕过。
+  - Web/CDN 预设版本标记升级为 v9，旧版再应用自动 editChain 刷新既有链；安全页文案同步更新。
+  - 回归：`security_preset_test` 127 PASS、`security_preset_ext_test` 77 PASS、`security-test.sh` 97 PASS。
 - 安全保护：WebDAV 方法拦截、CDN X-Forwarded-Proto 校验、全角路径编码与 CRLF/NoSQL 载荷加固：
   - Web 与 CDN 预设新增 WebDAV 方法 `PROPFIND`/`PROPPATCH`/`MKCOL`/`LOCK`/`UNLOCK` 拦截
     （Web 写入 `!sec_preset_deny`；CDN 边缘聚合到已有 `trace` 特性，保持 16 项边缘特性计数稳定）。

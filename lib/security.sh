@@ -55,6 +55,8 @@ EOF
 net.ipv4.conf.all.secure_redirects = 0
 net.ipv4.conf.default.secure_redirects = 0
 net.ipv4.conf.all.accept_local = 0
+net.ipv4.conf.default.accept_local = 0
+net.ipv4.conf.default.log_martians = 1
 net.ipv4.tcp_rfc1337 = 1
 kernel.randomize_va_space = 2
 fs.suid_dumpable = 0
@@ -222,6 +224,8 @@ security_fail2ban_body() {
 enabled = true
 port = ${port:-22}
 backend = auto
+ignoreip = 127.0.0.1/8 ::1
+usedns = no
 maxretry = 5
 findtime = 10m
 bantime = 1h

@@ -50,6 +50,7 @@ class SecpresetAPI extends API
 	const CHAIN_POISON_XORIGURI = 'secpreset_poison_xoriguri_v1';
 	const CHAIN_POISON_XFWDPROTO = 'secpreset_poison_xfwdproto_v1';
 	const CHAIN_POISON_XFWDHOST = 'secpreset_poison_xfwdhost_v1';
+	const CHAIN_POISON_XFWDPORT = 'secpreset_poison_xfwdport_v1';
 	const CHAIN_PARAM_COUNT = 'secpreset_param_count_v1';
 	const CHAIN_PARAM_NAME = 'secpreset_sql_name_v1';
 	const CHAIN_SQL_COOKIE = 'secpreset_sql_cookie_v1';
@@ -74,7 +75,7 @@ class SecpresetAPI extends API
 	const CHAIN_HTTPS_REDIRECT = 'secpreset_https_redirect_v1';
 	const META_STRICT = 'secpreset_mode_strict_v1';
 	const META_BALANCED = 'secpreset_mode_balanced_v1';
-	const META_VERSION = 'secpreset_version_v8';
+	const META_VERSION = 'secpreset_version_v9';
 
 	const STATIC_EXTS = 'css|js|jpg|jpeg|png|gif|ico|svg|webp|woff|woff2|ttf|eot|map';
 
@@ -223,6 +224,9 @@ class SecpresetAPI extends API
 			'\$\{[0-9]+[*+][0-9]+\}',
 			'\$\{T[[:space:]]*\(',
 			'#\s*\([^)]{0,40}(?:exec|getRuntime|class|forName)',
+			'(?:#|\*)\{[^}]{0,160}(?:T[[:space:]]*\(|java\.lang\.|@java\.lang\.)',
+			'@java\.lang\.[A-Za-z]+@',
+			'(?:gopher|dict)://',
 			'\{\{[^}]{0,80}__class__',
 			'file:///(?:etc|proc|var|home|root|www)',
 			'(?:;|\|\|?)[[:space:]]*(?:id|whoami|uname|hostname|cat|ls|pwd)(?:[[:space:];|]|$)',
@@ -741,7 +745,7 @@ class SecpresetAPI extends API
 			'v' => self::STATIC_EXTS,
 		);
 		$ccPathModels['acl_reg_path'] = array(
-			'path' => '\\.(php[0-9]?|phtml|phar|jsp|jspx|asp|aspx|cgi|pl|py)(/|$)',
+			'path' => '(?:\\.|%2e|%252e)(php[0-9]?|phtml|phar|jsp|jspx|asp|aspx|cgi|pl|py)(?:/|%2f|%5c|%252f|%255c|;|%3b|%3f|%23|\\\\|$)',
 			'nc' => 1,
 		);
 		$ccExists = $access->findChain(self::TABLE_CC, self::TABLE_CC);
@@ -1163,7 +1167,7 @@ class SecpresetAPI extends API
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $pathErrors)) {
 			$passModels = array('acl_reg_path' => array(
-				'path' => '(^|/)(?:\.|%2e){2}(/|$)|(?:\.|%2e){2}%2f|(?:\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%5c|%252f|%255c|%c0%ae|%c0%af|%e0%80%ae|%ef%bc%8e|%ef%bc%8f|%e2%88%95|%c1%9c|%e0%80%af|%u002e|%uff0e',
+				'path' => '(^|/)(?:\.|%2e){2}(/|$)|(?:\.|%2e){2}%2f|(?:\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%5c|%252f|%255c|%c0%ae|%c0%af|%e0%80%ae|%ef%bc%8e|%ef%bc%8f|%e2%88%95|%c1%9c|%e0%80%af|%u002e|%u002f|%u005c|%uff0e|%u2215|%u2044',
 				'nc' => 1,
 			));
 
@@ -1815,6 +1819,47 @@ class SecpresetAPI extends API
 					}
 					else {
 						$poisonErrors[] = 'X-Forwarded-Proto 污染校验规则更新失败';
+					}
+				}
+			}
+
+			/* X-Forwarded-Port 端口污染校验：头部缺席放行；存在时仅允许
+			 * 1-65535 合法端口（支持代理逗号列表），防止伪造端口污染绝对 URL、
+			 * 跳转地址或缓存键。 */
+			if (empty($poisonErrors)) {
+				$portNum = '(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])';
+				$portArr = array('action' => 'deny', 'name' => self::CHAIN_POISON_XFWDPORT);
+				$portModels = array(
+					'acl_header#present' => array(
+						'header' => 'X-Forwarded-Port',
+						'regex' => 1,
+						'nc' => 1,
+						'val' => '.*',
+					),
+					'acl_header#allow' => array(
+						'header' => 'X-Forwarded-Port',
+						'revers' => 1,
+						'regex' => 1,
+						'nc' => 1,
+						'val' => '^' . $portNum . '(?:[[:space:]]*,[[:space:]]*' . $portNum . ')*$',
+					),
+				);
+				$portExists = $access->findChain(self::TABLE_DENY, self::CHAIN_POISON_XFWDPORT);
+
+				if (!$portExists) {
+					if ($access->addChain(self::TABLE_DENY, $portArr, $portModels)) {
+						$poisonAdded = true;
+					}
+					else {
+						$poisonErrors[] = 'X-Forwarded-Port 污染校验规则写入失败';
+					}
+				}
+				else if ($needRefresh) {
+					if ($access->editChain(self::TABLE_DENY, $portArr, $portModels)) {
+						$poisonAdded = true;
+					}
+					else {
+						$poisonErrors[] = 'X-Forwarded-Port 污染校验规则更新失败';
 					}
 				}
 			}
