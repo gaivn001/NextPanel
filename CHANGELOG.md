@@ -26,6 +26,16 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Fixed
+- 双端 SSO 初始化不再通过匿名 GET 调用 `session_unset()` 清空整个 PHP 会话。
+  现有管理员/站点角色、CSRF 数据与另一端 SSO 一次性密钥均保留，只轮换本端
+  32 位随机密钥和会话 ID，避免外部 SSO 跳转顺带破坏当前登录状态。独立子进程
+  直接执行双端真实 `SsoControl::hello()`；旧实现 RED 为 `PASS=4 FAIL=4`，修复后
+  `sso_session_test` 为 `PASS=8 FAIL=0`。
+- ACME 管理的 `alertGo()` 不再用单引号替换后直接拼接内联脚本。CA/DNS 错误消息
+  与跳转地址统一经 `ep_json_for_script()` 编码为完整 JavaScript 字符串，阻止
+  `</script>`、反斜杠、引号和恶意跳转地址逃逸脚本上下文，同时保留普通提示、
+  返回上一页与页面跳转语义。旧实现 RED 为 `PASS=1 FAIL=3`，修复后
+  `acme_output_test` 为 `PASS=4 FAIL=0`。
 - DA 兼容 API 的登录与全部已识别写操作统一要求 `POST` 和显式请求头
   `X-EP-DA-API: 1`，随后才校验 `skey` 或建立站点会话。Basic Auth 不受 Cookie
   `SameSite` 约束，浏览器可能自动附带缓存凭据，因此仅限制 POST 仍无法阻止普通

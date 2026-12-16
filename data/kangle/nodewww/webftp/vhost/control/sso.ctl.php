@@ -5,7 +5,8 @@ class SsoControl extends Control
 	{
 		header('p3p: CP="CAO DSP COR CUR ADM DEV TAI PSA PSD IVAi IVDi CONi TELo OTPi OUR DELi SAMi OTRi UNRi PUBi IND PHY ONL UNI PUR FIN COM NAV INT DEM CNT STA POL HEA PRE GOV"');
 		ep_session_start();
-		session_unset();
+		/* 仅替换本端 sess_key，不得清空整个会话：该入口允许匿名 GET，
+		 * session_unset() 会误删现有角色、另一端 SSO 状态与 CSRF 数据。 */
 		/* 轮换会话 ID：SSO 入口是新的认证上下文，避免被预先固定的会话续用。 */
 		if (session_status() === PHP_SESSION_ACTIVE && !headers_sent()) {
 			@session_regenerate_id(true);

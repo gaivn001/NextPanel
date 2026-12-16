@@ -286,14 +286,15 @@ class AcmesslControl extends control
 		exit(json_encode($arr));
 	}
 
-	/** alert 风格回显（保留旧交互），msg 需已转义单引号 */
+	/** alert 风格回显（保留旧交互），消息与跳转地址按 JavaScript 字符串编码 */
 	private function alertGo($msg, $goto)
 	{
-		$safe = str_replace(array("'", "\r", "\n"), array("\\'", '', '\\n'), $msg);
+		$safeMsg = ep_json_for_script(strval($msg));
 		if ($goto === 'back') {
-			exit("<script>alert('{$safe}');history.go(-1);</script>");
+			exit("<script>alert({$safeMsg});history.go(-1);</script>");
 		}
-		exit("<script>alert('{$safe}');location.href='" . $goto . "';</script>");
+		$safeGoto = ep_json_for_script(strval($goto));
+		exit("<script>alert({$safeMsg});location.href={$safeGoto};</script>");
 	}
 
 	/** 桥接平台长效续签 token 落盘（root 私有文件；失败静默） */
