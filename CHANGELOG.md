@@ -185,6 +185,17 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：SQL 注释分隔子句、Terraform 状态暴露与 DNS rndc TSIG 算法升级：
+  - Web `sqlPattern()` 注释混淆规则扩展覆盖 `into/**/outfile`、`into/**/dumpfile`、
+    `load/**/data/**/local`、`group/**/by/**/N`、`waitfor/**/delay`、`extractvalue/**/(`、
+    `updatexml/**/(` 等子句与报错函数，保持 XML 属性安全。
+  - Web/CDN 暴露拦截新增 `terraform.tfstate`/`terraform.tfstate.backup` 与 `.terraform/` 目录，
+    防止云资源状态中的密钥与拓扑泄露。
+  - DNS 控制通道加固：新部署 `rndc.conf` 与 `named.conf` 的 `rndc-key` TSIG 默认由
+    `hmac-md5` 升级为 `hmac-sha256`；已有 `rndc.conf` 时自动读取并沿用原算法，
+    确保存量部署 `rndc reload` 控制通道不断联（区域同步 TSIG 保持原算法以兼容主从混合版本）。
+  - Web/CDN 预设版本标记升级为 v15，旧版再应用自动 editChain 刷新既有链；安全页文案同步更新。
+  - 回归：`security_preset_test` 151 PASS、`security_preset_ext_test` 103 PASS。
 - 安全保护：PHP Webshell/Python pickle 载荷、三重编码路径、WEB-INF/META-INF 暴露、X-Original-Scheme 与面板 CSP frame-src：
   - Web 与 CDN `exploitPattern()` 同步扩展：PHP 一句话 Webshell（`eval`/`assert`/`system`/`passthru`/
     `shell_exec`/`popen`/`proc_open` 调用 `$_GET/$_POST/$_REQUEST/$_COOKIE/$_SERVER`）与 Python pickle

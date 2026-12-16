@@ -272,6 +272,16 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($sqlRe, 'sleep/**/(5)') === 1
 		&& preg_match($sqlRe, 'benchmark/**/(1000000,md5(1))') === 1
 		&& preg_match($sqlRe, 'hello world') === 0);
+	preset_check('SQL 注入正则覆盖注释分隔的写入/盲注/报错子句',
+		is_string($sql)
+		&& preg_match($sqlRe, 'select 1 into/**/outfile x') === 1
+		&& preg_match($sqlRe, 'select 1 into/**/dumpfile x') === 1
+		&& preg_match($sqlRe, 'load/**/data/**/local infile x') === 1
+		&& preg_match($sqlRe, 'group/**/by/**/1') === 1
+		&& preg_match($sqlRe, 'waitfor/**/delay x') === 1
+		&& preg_match($sqlRe, 'extractvalue/**/(1,x)') === 1
+		&& preg_match($sqlRe, 'updatexml/**/(1,x,y)') === 1
+		&& preg_match($sqlRe, 'hello world') === 0);
 	$exploit = $api->exploitPattern();
 	preset_check('漏洞利用载荷正则覆盖 JNDI/混淆/封装器/命令注入/LFI 且 XML 安全',
 		is_string($exploit)
@@ -803,6 +813,14 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exposeRe, '/META-INF/context.xml') === 1
 		&& preg_match($exposeRe, '/WEB-INF/classes/app.class') === 1
 		&& preg_match($exposeRe, '/normal/web.xml') === 0);
+	preset_check('暴露拦截扩展 Terraform 状态文件与 .terraform 目录',
+		$exposeRe !== ''
+		&& strpos($exposePath, '.terraform') !== false
+		&& strpos($exposePath, 'terraform\\.tfstate') !== false
+		&& preg_match($exposeRe, '/.terraform/terraform.tfstate') === 1
+		&& preg_match($exposeRe, '/terraform.tfstate') === 1
+		&& preg_match($exposeRe, '/terraform.tfstate.backup') === 1
+		&& preg_match($exposeRe, '/normal/file.txt') === 0);
 	$exploitParamChain = isset($chains['secpreset_exploit_param_v1']) ? $chains['secpreset_exploit_param_v1'] : null;
 	$exploitNameChain = isset($chains['secpreset_exploit_name_v1']) ? $chains['secpreset_exploit_name_v1'] : null;
 	$exploitPathChain = isset($chains['secpreset_exploit_path_v1']) ? $chains['secpreset_exploit_path_v1'] : null;
@@ -1157,7 +1175,7 @@ if (class_exists('SecpresetAPI')) {
 	preset_check('未启用 SSL 端口时不写入 HTTP→HTTPS 强制跳转链',
 		!isset($GLOBALS['pf_state']['site1']['chains']['BEGIN']['secpreset_https_redirect_v1']));
 	preset_check('首次应用写入预设版本标记用于后续升级迁移',
-		isset($GLOBALS['pf_state']['site1']['chains']['!sec_preset_meta']['secpreset_version_v14']));
+		isset($GLOBALS['pf_state']['site1']['chains']['!sec_preset_meta']['secpreset_version_v15']));
 
 	$syncCalls = 0;
 	foreach ($GLOBALS['pf_apicalls'] as $a) {
@@ -1433,7 +1451,7 @@ if (class_exists('SecpresetAPI')) {
 	$GLOBALS['pf_apicalls'] = array();
 	$GLOBALS['pf_port'] = '';
 	$up1 = $api->applyToVhost('siteup', 'strict');
-	unset($GLOBALS['pf_state']['siteup']['chains']['!sec_preset_meta']['secpreset_version_v14']);
+	unset($GLOBALS['pf_state']['siteup']['chains']['!sec_preset_meta']['secpreset_version_v15']);
 	$GLOBALS['pf_state']['siteup|response']['chains']['BEGIN']['secpreset_resp_hardening_v1']['models'] = array(
 		'mark_remove_header#server' => array('attr' => 'Server', 'val' => '.*'),
 	);
@@ -1464,7 +1482,7 @@ if (class_exists('SecpresetAPI')) {
 		&& in_array('!sec_preset_deny:secpreset_path_guard_v1', $upEdits, true)
 		&& isset($upHard['mark_remove_header#aspnet'], $upHard['mark_remove_header#generator'])
 		&& strpos($upPath, '%2e%2e') !== false
-		&& isset($GLOBALS['pf_state']['siteup']['chains']['!sec_preset_meta']['secpreset_version_v14'])
+		&& isset($GLOBALS['pf_state']['siteup']['chains']['!sec_preset_meta']['secpreset_version_v15'])
 		&& $upSync === 1);
 	$GLOBALS['pf_calls'] = array();
 	$GLOBALS['pf_apicalls'] = array();

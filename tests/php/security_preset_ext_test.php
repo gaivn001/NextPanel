@@ -238,6 +238,34 @@ ext_check('off/基线保持原有 allow-transfer 127.0.0.1 行为',
 	&& strpos($offConf, 'additional-from-auth') === false
 	&& strpos($offConf, 'rate-limit {') === false);
 
+/* rndc TSIG 算法：空目录新配置默认 hmac-sha256；已有 rndc.conf 保留原算法避免失联 */
+$rndcTmp = sys_get_temp_dir() . '/np-rndc-' . getmypid() . '-' . mt_rand(1000, 9999);
+@mkdir($rndcTmp, 0700, true);
+$bindRndcNew = new BindAPI();
+$bindRndcOld = new BindAPI();
+$rpDir = new ReflectionProperty('BindAPI', 'domain_config_dir');
+$rpDir->setAccessible(true);
+$rpDir->setValue($bindRndcNew, $rndcTmp . '/');
+$rpDir->setValue($bindRndcOld, $rndcTmp . '/');
+$rndcDefaultConf = $bindRndcNew->renderNamedConf($key, 'strict');
+ext_check('rndc TSIG 默认使用 hmac-sha256 替代弱 MD5',
+	strpos($rndcDefaultConf, 'algorithm hmac-sha256;') !== false
+	&& strpos($rndcDefaultConf, 'algorithm hmac-md5;') === false);
+$rndcLegacy = "key \"rndc-key\" {\r\n\talgorithm hmac-md5;\r\n\tsecret \"x\";\r\n};\r\n";
+@file_put_contents($rndcTmp . '/rndc.conf', $rndcLegacy);
+$rndcOldConf = $bindRndcOld->renderNamedConf($key, 'strict');
+$rpGen = new ReflectionMethod('BindAPI', 'generateRndcConf');
+$rpGen->setAccessible(true);
+$rndcGenOk = $rpGen->invoke($bindRndcOld, $key);
+$rndcNewText = (string) @file_get_contents($rndcTmp . '/rndc.conf');
+@unlink($rndcTmp . '/rndc.conf');
+@rmdir($rndcTmp);
+ext_check('已有 rndc.conf 为 hmac-md5 时 named.conf 保持同算法，新生成改用 hmac-sha256',
+	strpos($rndcOldConf, 'algorithm hmac-md5;') !== false
+	&& $rndcGenOk === true
+	&& strpos($rndcNewText, 'algorithm hmac-sha256;') !== false
+	&& strpos($rndcNewText, 'algorithm hmac-md5;') === false);
+
 /* ── 2. DnspresetAPI ── */
 ext_check('dnspreset.api.php 存在', is_file($dnspresetFile));
 ext_check('cdnpreset.api.php 存在', is_file($cdnpresetFile));
@@ -635,6 +663,14 @@ ext_check('CDN 边缘路径拦截 WEB-INF/META-INF 目录',
 	&& preg_match($cdnPathsRe, '/META-INF/context.xml') === 1
 	&& preg_match($cdnPathsRe, '/WEB-INF/classes/app.class') === 1
 	&& preg_match($cdnPathsRe, '/normal/web.xml') === 0);
+ext_check('CDN 边缘路径拦截 Terraform 状态文件与 .terraform 目录',
+	$cdnPathsRe !== ''
+	&& strpos($cdnPaths, '.terraform') !== false
+	&& strpos($cdnPaths, 'terraform\\.tfstate') !== false
+	&& preg_match($cdnPathsRe, '/.terraform/terraform.tfstate') === 1
+	&& preg_match($cdnPathsRe, '/terraform.tfstate') === 1
+	&& preg_match($cdnPathsRe, '/terraform.tfstate.backup') === 1
+	&& preg_match($cdnPathsRe, '/normal/file.txt') === 0);
 	$cdnUpload = isset($edgeChains['secpreset_cdn_upload_v1']) ? $edgeChains['secpreset_cdn_upload_v1'] : null;
 	$cdnUploadFile = is_array($cdnUpload) && isset($cdnUpload['models']['mark_post_file']['filename'])
 		? strval($cdnUpload['models']['mark_post_file']['filename']) : '';
@@ -893,7 +929,7 @@ ext_check('CDN 全局响应链补充 HSTS 防明文降级劫持',
 	&& strpos($edgeHardChain['models']['mark_add_header#hsts']['val'], 'max-age=31536000') !== false
 	&& intval($edgeHardChain['models']['mark_add_header#hsts']['force']) === 0);
 	ext_check('CDN 边缘预设写入版本标记用于后续升级迁移',
-		isset($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge_meta']['secpreset_cdn_version_v14']));
+		isset($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge_meta']['secpreset_cdn_version_v15']));
 
 	/* 模拟旧版边缘链（缺版本标记、旧规则内容）：再次应用应 editChain 刷新并触发同步 */
 	unset($GLOBALS['ext_edge_state']['tables']['!sec_cdn_edge_meta']);
@@ -924,7 +960,7 @@ ext_check('CDN 全局响应链补充 HSTS 防明文降级劫持',
 		&& in_array('!sec_cdn_edge:secpreset_cdn_upload_v1', $editSeen, true)
 		&& in_array('!sec_cdn_edge_resp:secpreset_cdn_resp_hardening_v1', $editSeen, true)
 		&& strpos($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge']['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'], '%2e%2e') !== false
-		&& isset($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge_meta']['secpreset_cdn_version_v14'])
+		&& isset($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge_meta']['secpreset_cdn_version_v15'])
 		&& isset($rm['edge']['upload'], $rm['edge']['req_nocache'], $rm['edge']['exploit'], $rm['edge']['resp_hardening'])
 		&& count($rm['edge']) === 16
 		&& $syncMig === 1);

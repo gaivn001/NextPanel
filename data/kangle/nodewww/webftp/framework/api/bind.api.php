@@ -833,7 +833,7 @@ class BindAPI extends API
 		if (!file_exists($this->domain_config_dir)) {
 			mkdir($this->domain_config_dir, 448, true);
 		}
-		$str = "key \"rndc-key\" {\r\n\t\t\t\talgorithm hmac-md5;\r\n        \t\t" . $key . "\r\n\t\t\t\t};\r\n        \t\toptions {\r\n        \t\t\tdefault-key \"rndc-key\";\r\n        \t\t\tdefault-server 127.0.0.1;\r\n        \t\t\tdefault-port 953;\r\n\t\t\t\t};";
+		$str = "key \"rndc-key\" {\r\n\t\t\t\talgorithm hmac-sha256;\r\n        \t\t" . $key . "\r\n\t\t\t\t};\r\n        \t\toptions {\r\n        \t\t\tdefault-key \"rndc-key\";\r\n        \t\t\tdefault-server 127.0.0.1;\r\n        \t\t\tdefault-port 953;\r\n\t\t\t\t};";
 		$fp = fopen($this->domain_config_dir . "/" . $this->rndc_config, "wt");
 		if (!$fp) {
 			$this->setErrorMsg("打开文件失败:" . $this->domain_config_dir . "/" . $this->rndc_config . " line " . 626);
@@ -853,6 +853,25 @@ class BindAPI extends API
 	 * Enter description here ...
 	 * @param unknown_type $key
 	 */
+	/**
+	 * 读取现有 rndc.conf 的 TSIG 算法；文件缺失时新配置默认 hmac-sha256，
+	 * 文件存在但无法识别时保守沿用 hmac-md5，避免与既有 rndc 客户端失联。
+	 */
+	private function rndcAlgorithm()
+	{
+		$path = rtrim($this->domain_config_dir, '/\\') . '/' . $this->rndc_config;
+		if (!is_file($path) || !is_readable($path)) {
+			return 'hmac-sha256';
+		}
+		$content = @file_get_contents($path);
+		if (!is_string($content) || $content === '') {
+			return 'hmac-md5';
+		}
+		if (preg_match('/algorithm\s+(hmac-(?:md5|sha1|sha224|sha256|sha384|sha512))\s*;/i', $content, $m)) {
+			return strtolower($m[1]);
+		}
+		return 'hmac-md5';
+	}
 	/**
 	 * 按 DNS 安全预设渲染 named.conf 内容。
 	 *
@@ -911,7 +930,7 @@ class BindAPI extends API
 
 		$string .= "};\n";
 		$string .= "key \"rndc-key\" {\n";
-		$string .= "\t\talgorithm hmac-md5;\n";
+		$string .= "\t\talgorithm " . $this->rndcAlgorithm() . ";\n";
 		$string .= "\t\t" . $key . "\n";
 		$string .= "};\n";
 		$string .= "controls {\n";
