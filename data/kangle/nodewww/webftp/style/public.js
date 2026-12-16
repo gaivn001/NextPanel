@@ -745,9 +745,65 @@ function functoin_checkon(url,data)
 		}
 	}
 
+	/* ---- 长页面返回顶部：IntersectionObserver 观察顶部哨兵，无滚动监听 ---- */
+	function initBackTop() {
+		if (document.querySelector('.ep-backtop')) {
+			return;
+		}
+		var main = document.querySelector('.ep-content');
+		if (!main || !document.body) {
+			return;
+		}
+		var sentinel = document.createElement('div');
+		sentinel.className = 'ep-top-sentinel';
+		sentinel.setAttribute('aria-hidden', 'true');
+		main.insertBefore(sentinel, main.firstChild);
+		var btn = document.createElement('button');
+		btn.type = 'button';
+		btn.className = 'ep-backtop';
+		btn.tabIndex = -1;
+		btn.setAttribute('aria-hidden', 'true');
+		btn.setAttribute('aria-label', '返回顶部');
+		btn.setAttribute('title', '返回顶部');
+		btn.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>';
+		document.body.appendChild(btn);
+		function setVisible(visible) {
+			btn.classList.toggle('is-visible', visible);
+			btn.tabIndex = visible ? 0 : -1;
+			btn.setAttribute('aria-hidden', visible ? 'false' : 'true');
+		}
+		btn.addEventListener('click', function () {
+			var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+			try {
+				window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+			} catch (e) {
+				window.scrollTo(0, 0);
+			}
+			try {
+				main.focus({ preventScroll: true });
+			} catch (e2) {
+				main.focus();
+			}
+		});
+		if (window.IntersectionObserver) {
+			var io = new IntersectionObserver(function (entries) {
+				setVisible(!entries[0].isIntersecting);
+			}, { threshold: 0 });
+			io.observe(sentinel);
+		} else {
+			// 旧浏览器回退：被动滚动监听只切换显隐，不触发布局读取
+			var sync = function () {
+				setVisible((window.pageYOffset || 0) > 240);
+			};
+			window.addEventListener('scroll', sync, { passive: true });
+			sync();
+		}
+	}
+
 	/* ---- 初始化：DOM 就绪后再挂观察器 ---- */
 	function initInteraction() {
 		initA11y();
+		initBackTop();
 		scanModals();
 		scanTables();
 		if (window.MutationObserver && document.body) {

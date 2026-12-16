@@ -8,19 +8,19 @@
   {{/if}}
 
   <!-- DT04: 系统资源（只读 table，使用率单元格换进度条，语义色由 if 条件判断） -->
-  <div class="ep-card" style="margin-bottom:16px;">
+  <div class="ep-card ep-mb-4">
     <div class="ep-card-header"><h3>系统资源</h3></div>
     <div class="ep-card-body">
       <div class="ep-table-responsive">
         <table class="table" cellpadding="0" cellspacing="0">
         <tbody>
           <tr>
-            <td style="width:200px;font-weight:500;">磁盘使用率</td>
+            <td class="ep-w-200 ep-fw-500">磁盘使用率</td>
             <td>
               <div class="progress-bar">
                 <div class="progress-fill {{if $disk_pct>80}}is-danger{{elseif $disk_pct>60}}is-warning{{else}}is-success{{/if}}" style="width:{{$disk_pct}}%"></div>
               </div>
-              <span style="display:inline-block;margin-top:4px;font-size:12px;color:var(--color-font-secondary);">{{$disk_used}} / {{$disk_total}}（{{$disk_pct}}%）</span>
+              <span class="ep-inline-block ep-mt-1 ep-text-xs ep-text-secondary">{{$disk_used}} / {{$disk_total}}（{{$disk_pct}}%）</span>
             </td>
           </tr>
         </tbody>
@@ -53,7 +53,7 @@
   </div>
         {{/foreach}}
         <div class="ep-flex ep-gap-2 ep-mt-4">
-          <button type='submit' class="btn" style="width:200px;">设置</button>
+          <button type='submit' class="btn ep-w-200">设置</button>
         </div>
       </form>
     </div>

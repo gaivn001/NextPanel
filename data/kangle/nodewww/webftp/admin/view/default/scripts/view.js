@@ -25,14 +25,14 @@ function view_sync()
 				url : '?c=views&a=viewsSync',
 				data: 'step=' + current
 			}).done(function(out) {
-				$(".epdlg-content").append($('<span style="color:var(--color-danger)">').text(out)).append('<br>');
+				$(".epdlg-content").append($('<span class="text-danger">').text(out)).append('<br>');
 				if (out != "成功") {
 					return;
 				}
 				step++;
 				next();
 			}).fail(function() {
-				$(".epdlg-content").append('<span style="color:var(--color-danger)">请求失败</span><br>');
+				$(".epdlg-content").append('<span class="text-danger">请求失败</span><br>');
 			});
 		}
 		next();

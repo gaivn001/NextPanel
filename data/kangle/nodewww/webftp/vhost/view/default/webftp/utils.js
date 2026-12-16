@@ -20,7 +20,7 @@
 		var posturl = "file=" + UrlEncode(files);
 		var msg = '<div class="main webftp"  id="editfile" >';
 		msg += '<textarea name="content" id="content" >正在载入...</textarea>';
-		msg += '<br><input align="center" class="btn btn-warning" value="保存" style="width:160px;height:28px;" data-ep-call="editsave" data-ep-arg0="on" type="button">';
+		msg += '<br><input align="center" class="btn btn-warning ep-w-160 ep-h-28" value="保存" data-ep-call="editsave" data-ep-arg0="on" type="button">';
 		msg += '</div>';
 		var dlog = art.dialog({id:'id22',content:'',title:'编辑'+files+'文件',width:'800px',height:'auto',lock:true,top:'0px'});
 		//dlog.position("200px",0);
@@ -83,7 +83,7 @@
 		msg += '新文件名:<input name="filename" size=46><br><br>';
 		msg += '断点续传:<input name="-c" type="checkbox" value="1"><br><br>';
 		msg += '<input name="dir" id="wgetdir" type="hidden">';
-		msg += '<input type="submit" style="width:100px" value="提交">';
+		msg += '<input type="submit" class="ep-w-100" value="提交">';
 		msg += '</form></div>';
 		var dlog = art.dialog({id:'id22',content:'',title:'下载文件',lock:true});
 		dlog.content(msg);
@@ -97,7 +97,7 @@
 	{
 		var msg = '<form name="mkdir" data-ep-submit="addmkdir">';
 			msg += '目录名: <input name="dir" id="mkdirvalue" size="20">';
-		msg += '<input value="确定" style="width:100px"	data-ep-call="addmkdir" type="button">';
+		msg += '<input value="确定" class="ep-w-100"	data-ep-call="addmkdir" type="button">';
 		msg += '</form>';
 		var dlog = art.dialog({id:'id22',content:'',title:'创建目录',lock:true});
 		dlog.content(msg);
@@ -139,8 +139,8 @@
 		// 文件名走变量传递，避免含单引号时破坏内联 JS（如 it's.txt）
 		rename_target = file;
 		var msg = '<form name="rename" action="?">';
-			msg += '新文件名:<input style="height:32px;line-height:32px;padding:0px;font-size:16px" name="newname" id="renamefile" >';
-			msg += '<input value="确定" style="width:80px;height:32px;" data-ep-call="addrename" type="button">';
+			msg += '新文件名:<input class="ep-input-rename" name="newname" id="renamefile" >';
+			msg += '<input value="确定" class="ep-w-80 ep-h-32" data-ep-call="addrename" type="button">';
 			msg += '</form>';
 		var dlog = art.dialog({id:'id22',content:msg,title:'',lock:true});
 		dlog.title('重命名文件' + file);
@@ -159,14 +159,14 @@
 	 */
 	function upload() 
 	{
-		var msg = '<div id="upload" style="padding:4px 0;">';
-		msg += "<p style='margin-bottom:10px;color:var(--color-font-muted);'><i>可以上传压缩包文件后解压，当前支持格式为<b>.7z</b>和<b>.zip</b></i></p>";
+		var msg = '<div id="upload" class="ep-pad-4-0">';
+		msg += "<p class='ep-mb-10 ep-muted'><i>可以上传压缩包文件后解压，当前支持格式为<b>.7z</b>和<b>.zip</b></i></p>";
 		// 未选择文件时拦截提交，避免后端返回“成功上传文件数:0”
 		msg += '<form name="upform" enctype="multipart/form-data" action="?c=webftp&a=upsave" method="post" data-ep-submit="ep_upload_ok">';
-		msg += '<div style="margin-bottom:8px;display:flex;align-items:center;gap:8px;">';
-		msg += '<label>本地文件：</label><input name="myfile" type="file" style="flex:1;">';
+		msg += '<div class="ep-mb-2 ep-flex ep-items-center ep-gap-2">';
+		msg += '<label>本地文件：</label><input name="myfile" type="file" class="ep-flex-1">';
 		msg += '</div>';
-		msg += '<button type="submit" class="btn btn-primary" style="padding:6px 20px;">上传</button>';
+		msg += '<button type="submit" class="btn btn-primary ep-pad-6-20">上传</button>';
 		msg += '</form></div>';
 		var dlog = art.dialog({id:'id22',content:'',title:'上传文件',lock:true});
 		dlog.content(msg);
@@ -218,7 +218,7 @@
 		var msg = '<form name="compress" action="?">';
 		msg += '文件:<input name="dst" id="compressdst"><br><br>';
 		msg += '密码:<input name="password" id="compresspassword" ><br><br>';
-		msg += '<input style="width:100px;" value="压缩" data-ep-call="addzipfile" type="button">';
+		msg += '<input class="ep-w-100" value="压缩" data-ep-call="addzipfile" type="button">';
 		msg += '</form>';
 		art.dialog({id:'id22',content:msg,title:'压缩文件',lock:true});
 		// 默认包名在弹层渲染后赋值：文件名含空格/引号时不会破坏 HTML 属性
@@ -237,8 +237,8 @@
 		unzip_target = file;
 		var msg = '<form name="decompress" data-ep-submit="addunzipfile">';
 			msg += '<div >解压目录:<input name="dst" id="decompressdst"></div>';
-			msg += '<div style="margin-top:10px;">密&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;码:<input name="password" id="decompresspassword" placeholder="没有请留空"></div>';
-			msg += '<div style="margin-top:10px;"><input value="解压" style="margin-left:60px;width:160px;" data-ep-call="addunzipfile" type="button">';
+			msg += '<div class="ep-mt-10">密&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;码:<input name="password" id="decompresspassword" placeholder="没有请留空"></div>';
+			msg += '<div class="ep-mt-10"><input value="解压" class="ep-ml-60 ep-w-160" data-ep-call="addunzipfile" type="button">';
 			msg += '</form>';
 		art.dialog({id:'id22',content:msg,title:'',lock:true});
 		document.getElementById('decompressdst').value = cwd ? cwd : '/'; 
@@ -275,7 +275,7 @@
 			msg += '<input size=32 name="auth_user"  id="auth_user" data-ep-call="ep_check_radio" data-ep-arg0="act" data-ep-arg1="3">(允许用户,正则)</p>';
 			msg += '<p><input type="radio" name="act" id="ip" value="ip" >允许ip段';
 			msg += '<input size=32 name="ip" id="ip_value" data-ep-call="ep_check_radio" data-ep-arg0="act" data-ep-arg1="4">(cidr格式,多个由,分开)</p>';
-			msg += '<p><input type="submit" value="设置" style="width:100px;"></p>';
+			msg += '<p><input type="submit" value="设置" class="ep-w-100"></p>';
 			msg += '</form>';
 		art.dialog({id:'id22',content:msg,title:'设置文件或目录属性',lock:true});	
 		document.getElementById('accessfile').value = file;

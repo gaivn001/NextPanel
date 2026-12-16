@@ -4540,6 +4540,161 @@ table.table > tbody > tr:hover > td,
 .ep-text-brand { color: var(--color-brand); }
 .connect { overflow-x: auto; }
 .wid_tpl { width: 120px; max-width: 100%; }
+
+/* ---- 30.6b 全站内联样式收口配套工具类 ---- */
+body { font-synthesis: none; }
+.ep-w-32 { width: 32px; }
+.ep-w-48 { width: 48px; }
+.ep-w-60 { width: 60px; }
+.ep-w-70 { width: 70px; }
+.ep-w-90 { width: 90px; }
+.ep-w-100 { width: 100px; }
+.ep-w-180 { width: 180px; }
+.ep-w-240 { width: 240px; }
+.ep-w-260 { width: 260px; }
+.ep-w-300 { width: 300px; }
+.ep-w-320 { width: 320px; }
+.ep-w-420 { width: 420px; }
+.ep-w-auto { width: auto; max-width: 100%; }
+.ep-w-32, .ep-w-48, .ep-w-60, .ep-w-70, .ep-w-80, .ep-w-90,
+.ep-w-100, .ep-w-110, .ep-w-120, .ep-w-150, .ep-w-160, .ep-w-170,
+.ep-w-180, .ep-w-190, .ep-w-200, .ep-w-240, .ep-w-260, .ep-w-300,
+.ep-w-320, .ep-w-420 { max-width: 100%; }
+.ep-h-28 { height: 28px; }
+.ep-h-32 { height: 32px; }
+.ep-min-h-120 { min-height: 120px; }
+.ep-min-h-160 { min-height: 160px; }
+.ep-fw-500 { font-weight: 500; }
+.ep-text-secondary { color: var(--color-font-secondary); }
+.ep-text-xs { font-size: var(--font-size-xs); }
+.ep-text-lg { font-size: 16px; }
+.ep-text-hero { font-size: clamp(32px, 8vw, 48px); line-height: 1.2; }
+.ep-inline { display: inline; }
+.ep-inline-block { display: inline-block; }
+.ep-icon-16 { width: 16px; height: 16px; flex-shrink: 0; }
+.ep-inline-icon-success {
+  width: 16px;
+  height: 16px;
+  margin-left: 4px;
+  vertical-align: middle;
+  color: var(--color-success);
+}
+.ep-file-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: inherit;
+  text-decoration: none;
+}
+.ep-file-link:hover { color: var(--color-brand); text-decoration: none; }
+.ep-input-rename {
+  height: 32px;
+  line-height: 32px;
+  padding: 0;
+  font-size: 16px;
+}
+.ep-pad-6-20 { padding: 6px 20px; }
+.ep-pad-4-0 { padding: 4px 0; }
+.ep-pad-center { padding: 24px; text-align: center; }
+.ep-empty-pad { padding: 48px 24px; text-align: center; }
+.ep-mt-1 { margin-top: 4px; }
+.ep-mt-10 { margin-top: 10px; }
+.ep-mb-10 { margin-bottom: 10px; }
+.ep-ml-0 { margin-left: 0; }
+.ep-ml-2 { margin-left: 8px; }
+.ep-ml-3 { margin-left: 12px; }
+.ep-ml-60 { margin-left: 60px; }
+.ep-m-0 { margin: 0; }
+.ep-grid-full { grid-column: 1 / -1; }
+.ep-max-w-260 { max-width: 260px; }
+.ep-max-w-280 { max-width: 280px; }
+.ep-max-w-320 { max-width: 320px; }
+.ep-max-w-480 { max-width: 480px; }
+.ep-max-w-none { max-width: none; }
+.ep-min-w-180 { min-width: 180px; }
+.ep-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ep-modal-lg {
+  width: min(860px, 100%);
+  max-height: 86vh;
+}
+.ep-code-panel {
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--color-bg-muted);
+  overflow: auto;
+}
+.ep-dashed-panel {
+  margin-bottom: 16px;
+  padding: 12px;
+  border: 1px dashed var(--color-border);
+  border-radius: 6px;
+}
+.ep-log-output {
+  flex: 1;
+  margin: 0;
+  padding: 14px;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.ep-gap-2-4 { gap: 8px 16px; }
+.ep-items-end { align-items: flex-end; }
+@media (max-width: 640px) {
+  .ep-ml-60 { margin-left: 0; }
+  .ep-text-hero { font-size: 32px; }
+}
+
+/* ---- 30.6c 长页面返回顶部：IntersectionObserver 控制显隐，无滚动监听 ---- */
+.ep-top-sentinel {
+  height: 1px;
+  pointer-events: none;
+}
+.ep-backtop {
+  position: fixed;
+  right: max(20px, env(safe-area-inset-right, 0px));
+  bottom: max(24px, env(safe-area-inset-bottom, 0px));
+  z-index: 80;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  background: var(--color-bg-elevated);
+  color: var(--color-font-secondary);
+  box-shadow: var(--shadow-md);
+  opacity: 0;
+  transform: translateY(8px) scale(0.96);
+  pointer-events: none;
+  transition: opacity 0.18s var(--ease-standard), transform 0.18s var(--ease-standard),
+    border-color 0.18s var(--ease-standard), color 0.18s var(--ease-standard);
+}
+.ep-backtop.is-visible {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+.ep-backtop:hover {
+  border-color: color-mix(in oklab, var(--color-brand) 45%, var(--color-border));
+  color: var(--color-brand);
+}
+.ep-backtop:active {
+  transform: scale(0.94);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ep-backtop {
+    transition: none;
+    transform: none;
+  }
+}
 .ep-w-80 { width: 80px; }
 .ep-w-110 { width: 110px; }
 .ep-w-120 { width: 120px; }
@@ -4616,6 +4771,7 @@ input[type="file"]::file-selector-button {
   .ep-skip-link,
   .ep-toast-host,
   .ep-progress,
+  .ep-backtop,
   .modal-overlay,
   .epdlg,
   .no-print,

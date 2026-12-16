@@ -24,17 +24,17 @@
           <div class="form-group">
             <label>ssl证书内容</label>
     <div class="controls">
-    <textarea name='crt' rows=8 class="span7" style="width:100%;max-width:none;">{{$crt|escape}}</textarea>
+    <textarea name='crt' rows=8 class="span7 ep-w-full ep-max-w-none">{{$crt|escape}}</textarea>
   </div>
   </div>
           <div class="form-group">
             <label>ssl证书密钥内容</label>
     <div class="controls">
-    <textarea name='key' cols=80 rows=8 class="span7" style="width:100%;max-width:none;">{{$key|escape}}</textarea>
+    <textarea name='key' cols=80 rows=8 class="span7 ep-w-full ep-max-w-none">{{$key|escape}}</textarea>
   </div>
   </div>
           <div class="ep-flex ep-gap-2 ep-mt-4">
-            <button type='submit' class="btn" style="width:200px;"><i data-lucide="check"></i> 提交</button>
+            <button type='submit' class="btn ep-w-200"><i data-lucide="check"></i> 提交</button>
           </div>
         </div>
       </form>
@@ -106,13 +106,13 @@
       <div class="form-group">
         <label>证书内容</label>
     <div class="controls">
-    <textarea readonly style="width:100%;max-width:none;min-height:160px;font-family:monospace"  >{{$crt|escape}}</textarea>
+    <textarea readonly class="ep-w-full ep-max-w-none ep-min-h-160 ep-mono"  >{{$crt|escape}}</textarea>
   </div>
   </div>
       <div class="form-group">
         <label>证书密钥</label>
     <div class="controls">
-    <textarea readonly style="width:100%;max-width:none;min-height:120px;font-family:monospace"  >{{$key|escape}}</textarea>
+    <textarea readonly class="ep-w-full ep-max-w-none ep-min-h-120 ep-mono"  >{{$key|escape}}</textarea>
   </div>
   </div>
     </div>

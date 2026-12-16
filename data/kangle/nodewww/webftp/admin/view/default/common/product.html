@@ -177,7 +177,7 @@ function check_db(status)
   <div class="form-group cdnpanel">
     <label>空间大小(M):</label>
     <div class="controls">
-      <input name="web_quota" id='web_quota' value="{{if $vhost}}{{$vhost.web_quota}}{{else}}1000{{/if}}" style="width:120px;">
+      <input name="web_quota" id='web_quota' value="{{if $vhost}}{{$vhost.web_quota}}{{else}}1000{{/if}}" class="ep-w-120">
       <span class="help-text danger">*必填</span>
     </div>
   </div>
@@ -185,7 +185,7 @@ function check_db(status)
   <div class="form-group cdnpanel">
     <label>数据库大小(M):</label>
     <div class="controls">
-      <input name="db_quota" id='db_quota' value="{{if $vhost}}{{$vhost.db_quota}}{{else}}0{{/if}}" style="width:120px;" data-ep-change="check_db">
+      <input name="db_quota" id='db_quota' value="{{if $vhost}}{{$vhost.db_quota}}{{else}}0{{/if}}" class="ep-w-120" data-ep-change="check_db">
       <span class="help-text danger">*数据库开通后不能修改为0或留空，否则会清除数据库数据</span>
     </div>
   </div>
@@ -200,21 +200,21 @@ function check_db(status)
   <div class="form-group cdnpanel">
     <label>默认绑定子目录:</label>
     <div class="controls">
-      <input name="subdir" id='subdir' value="{{if $vhost}}{{$vhost.subdir|escape}}{{else}}wwwroot{{/if}}" style="width:160px;">
+      <input name="subdir" id='subdir' value="{{if $vhost}}{{$vhost.subdir|escape}}{{else}}wwwroot{{/if}}" class="ep-w-160">
     </div>
   </div>
   <div class="form-group cdnpanel">
     <label>独立队列:</label>
     <div class="controls">
-      <span class="inline-item"><label>工作数(0不限):</label><input name="max_worker" id='max_worker' style="width:80px;" value="{{if $vhost}}{{$vhost.max_worker}}{{else}}8{{/if}}"></span>
-      <span class="inline-item"><label>队列数(0不限):</label><input name="max_queue" id='max_queue' style="width:80px;" value="{{if $vhost}}{{$vhost.max_queue}}{{else}}0{{/if}}"></span>
+      <span class="inline-item"><label>工作数(0不限):</label><input name="max_worker" id='max_worker' class="ep-w-80" value="{{if $vhost}}{{$vhost.max_worker}}{{else}}8{{/if}}"></span>
+      <span class="inline-item"><label>队列数(0不限):</label><input name="max_queue" id='max_queue' class="ep-w-80" value="{{if $vhost}}{{$vhost.max_queue}}{{else}}0{{/if}}"></span>
     </div>
   </div>
 
   <div class="form-group">
     <label>流量限制:</label>
     <div class="controls">
-      <input name='flow_limit' value='{{if $vhost.flow_limit}}{{$vhost.flow_limit}}{{/if}}' style="width:120px;">
+      <input name='flow_limit' value='{{if $vhost.flow_limit}}{{$vhost.flow_limit}}{{/if}}' class="ep-w-120">
       <span class="help-text">G/每月&nbsp;需商业版支持</span>
     </div>
   </div>
@@ -222,7 +222,7 @@ function check_db(status)
     <label>绑定子目录:</label>
     <div class="controls">
       <label class="ep-checkbox-label"><input type='checkbox' name='subdir_flag' id='subdir_flag' value='1'{{if !$vhost || $vhost.subdir_flag}}checked{{/if}}>允许绑定子目录</label>
-      <span class="inline-item"><label>限制个数(0表示不限):</label><input name='max_subdir' id='max_subdir' value='{{$vhost.max_subdir}}' style="width:60px;"></span>
+      <span class="inline-item"><label>限制个数(0表示不限):</label><input name='max_subdir' id='max_subdir' value='{{$vhost.max_subdir}}' class="ep-w-60"></span>
     </div>
   </div>
   <div class="form-group">
@@ -236,20 +236,20 @@ function check_db(status)
     <div class="form-group" id='envs'>
       <label>独立ip:</label>
     <div class="controls">
-        <input name="ip" id='ip' value="{{$vhost.ip|escape}}" style="width:200px;">
+        <input name="ip" id='ip' value="{{$vhost.ip|escape}}" class="ep-w-200">
       </div>
   </div>
     <div class="form-group">
       <label>端口:</label>
     <div class="controls">
-        <input name="port" id='port' value="{{if $vhost}}{{$vhost.port}}{{else}}80,443s{{/if}}" style="width:200px;">
+        <input name="port" id='port' value="{{if $vhost}}{{$vhost.port}}{{else}}80,443s{{/if}}" class="ep-w-200">
         <span class="help-text">多个端口由,分开,ssl端口请加s，如80,443s</span>
       </div>
   </div>
     <div class="form-group">
       <label>计划任务:</label>
     <div class="controls">
-        <input style="width:60px;" name="cron" value="{{$vhost.cron|escape}}">条
+        <input class="ep-w-60" name="cron" value="{{$vhost.cron|escape}}">条
       </div>
   </div>
     <div class="form-group">
@@ -262,21 +262,21 @@ function check_db(status)
     <div class="form-group">
       <label>域名绑定个数(-1表示无限):</label>
     <div class="controls">
-        <input name="domain" id='domain' value="{{if $vhost}}{{$vhost.domain|escape}}{{else}}-1{{/if}}" style="width:120px;">
+        <input name="domain" id='domain' value="{{if $vhost}}{{$vhost.domain|escape}}{{else}}-1{{/if}}" class="ep-w-120">
       </div>
   </div>
 
     <div class="form-group">
       <label>最大连接数(0无限):</label>
     <div class="controls">
-        <input name="max_connect" style="width:80px;" value="{{if $vhost}}{{$vhost.max_connect}}{{else}}0{{/if}}">
+        <input name="max_connect" class="ep-w-80" value="{{if $vhost}}{{$vhost.max_connect}}{{else}}0{{/if}}">
       </div>
   </div>
 
     <div class="form-group">
       <label>带宽限制(0无限):</label>
     <div class="controls">
-        <input name="speed_limit" style="width:80px;" value="{{if $vhost}}{{$vhost.speed_limit/1024}}{{else}}0{{/if}}">
+        <input name="speed_limit" class="ep-w-80" value="{{if $vhost}}{{$vhost.speed_limit/1024}}{{else}}0{{/if}}">
         <span class="help-text">K/每秒</span>
       </div>
   </div>
@@ -284,7 +284,7 @@ function check_db(status)
     <div class="form-group" id='ftp_connect'>
       <label>ftp连接数(0无限):</label>
     <div class="controls">
-        <input name="ftp_connect" style="width:80px;" value="{{if $vhost.ftp_connect}}{{$vhost.ftp_connect}}{{else}}0{{/if}}">
+        <input name="ftp_connect" class="ep-w-80" value="{{if $vhost.ftp_connect}}{{$vhost.ftp_connect}}{{else}}0{{/if}}">
         <span class="help-text">个</span>
       </div>
   </div>
@@ -292,7 +292,7 @@ function check_db(status)
     <div class="form-group" id='ftp_usl'>
       <label>ftp上传速度(0无限):</label>
     <div class="controls">
-        <input name="ftp_usl" style="width:80px;" value="{{if $vhost}}{{$vhost.ftp_usl}}{{else}}0{{/if}}">
+        <input name="ftp_usl" class="ep-w-80" value="{{if $vhost}}{{$vhost.ftp_usl}}{{else}}0{{/if}}">
         <span class="help-text">K/每秒</span>
       </div>
   </div>
@@ -300,7 +300,7 @@ function check_db(status)
     <div class="form-group" id='ftp_dsl'>
       <label>ftp下载速度(0无限):</label>
     <div class="controls">
-        <input name="ftp_dsl" style="width:80px;" value="{{if $vhost}}{{$vhost.ftp_dsl}}{{else}}0{{/if}}">
+        <input name="ftp_dsl" class="ep-w-80" value="{{if $vhost}}{{$vhost.ftp_dsl}}{{else}}0{{/if}}">
         <span class="help-text">K/每秒</span>
       </div>
   </div>

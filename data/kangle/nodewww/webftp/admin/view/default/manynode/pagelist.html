@@ -13,22 +13,22 @@
       <div class="actions">
         <a href='?c=health&amp;a=index' class="btn btn-sm"><i data-lucide="activity"></i> 健康探测</a>
         <a href='?c=manynode&a=addFrom' class="btn btn-sm"><i data-lucide="plus"></i> + 增加辅节点</a>
-        <form action="?c=manynode&a=syncAll" method="post" style="display:inline;margin-left:8px;"
+        <form action="?c=manynode&a=syncAll" method="post" class="ep-inline ep-ml-2"
               data-ep-confirm="确认立即把全部站点 / 证书 / 缓存策略同步到所有辅节点？节点较多时可能耗时较长。">
           <button type="submit" class="btn btn-sm"><i data-lucide="refresh-cw"></i> 全部同步</button>
         </form>
-        <form action="?c=manynode&a=checkVersions" method="post" style="display:inline;margin-left:8px;">
+        <form action="?c=manynode&a=checkVersions" method="post" class="ep-inline ep-ml-2">
           <button type="submit" class="btn btn-sm"><i data-lucide="search-check"></i> 检查版本</button>
         </form>
-        <form action="?c=manynode&a=checkResolution" method="post" style="display:inline;margin-left:8px;"
+        <form action="?c=manynode&a=checkResolution" method="post" class="ep-inline ep-ml-2"
               data-ep-confirm="确认检查全部 {{$ep_brand_cdn|default:'下一代智能CDN'|escape}} 站点域名的解析？域名较多时可能耗时较长。">
           <button type="submit" class="btn btn-sm"><i data-lucide="globe"></i> 检查解析</button>
         </form>
-        <form action="?c=manynode&a=upgradeNodes" method="post" style="display:inline;margin-left:8px;"
+        <form action="?c=manynode&a=upgradeNodes" method="post" class="ep-inline ep-ml-2"
               data-ep-confirm="确认升级全部辅节点？将触发节点执行数据库结构升级并刷新版本，节点较多时可能耗时较长。">
           <button type="submit" class="btn btn-sm"><i data-lucide="arrow-up-circle"></i> 一键升级</button>
         </form>
-        <form action="?c=manynode&a=autoSync" method="post" style="display:inline;margin-left:8px;"
+        <form action="?c=manynode&a=autoSync" method="post" class="ep-inline ep-ml-2"
               data-ep-confirm="{{if $auto_sync}}确认关闭自动同步？关闭后新增/修改的站点需手动同步到辅节点。{{else}}确认开启自动同步？将每 {{$auto_sync_interval}} 分钟把主节点配置推送到全部辅节点。{{/if}}">
           <input type="hidden" name="status" value="{{if $auto_sync}}0{{else}}1{{/if}}">
           <button type="submit" class="btn btn-sm {{if $auto_sync}}btn-secondary{{else}}btn-success{{/if}}">
@@ -36,7 +36,7 @@
             自动同步：{{if $auto_sync}}已开启（{{$auto_sync_interval}} 分钟）{{if $auto_sync_cron==0}} · 待重建{{/if}}{{else}}已关闭{{/if}}
           </button>
         </form>
-        <form action="?c=manynode&a=toggle" method="post" style="display:inline;margin-left:8px;" data-ep-reauth-title="安全确认 · 停用多节点" data-ep-reauth="确认停用多节点？将移除全部辅节点，此操作不可撤销。请输入面板管理员密码以确认。">
+        <form action="?c=manynode&a=toggle" method="post" class="ep-inline ep-ml-2" data-ep-reauth-title="安全确认 · 停用多节点" data-ep-reauth="确认停用多节点？将移除全部辅节点，此操作不可撤销。请输入面板管理员密码以确认。">
           <button type="submit" class="btn btn-sm btn-danger"><i data-lucide="power"></i> 停用多节点</button>
         </form>
       </div>
@@ -44,8 +44,8 @@
     <div class="ep-card-body">
       <div class="table-toolbar">
         <div class="toolbar-left">
-          <form name='manynode' action="?c=manynode&a=pageList" method="post" style="margin:0;" class="ep-form">
-            <div class="form-group" style="margin-bottom:0;">
+          <form name='manynode' action="?c=manynode&a=pageList" method="post" class="ep-form ep-m-0">
+            <div class="form-group ep-mb-0">
               <label>设置本地节点名称:</label>
               <div class="controls">
                 <input name='local_cdn_name' type='text' value="{{$local_cdn_name|escape}}">
@@ -54,10 +54,10 @@
               </div>
             </div>
           </form>
-          <form action="?c=manynode&a=pageList" method="get" style="margin:0 0 0 16px;" class="ep-form">
+          <form action="?c=manynode&a=pageList" method="get" class="ep-form ep-ml-4">
             <input type="hidden" name="c" value="manynode">
             <input type="hidden" name="a" value="pageList">
-            <div class="form-group" style="margin-bottom:0;">
+            <div class="form-group ep-mb-0">
               <label>区域筛选:</label>
               <div class="controls">
                 <select name="region" data-ep-change="ep_submit_form">
@@ -69,9 +69,9 @@
               </div>
             </div>
           </form>
-          <form action="?c=manynode&a=syncRegion" method="post" style="margin:0 0 0 16px;" class="ep-form"
+          <form action="?c=manynode&a=syncRegion" method="post" class="ep-form ep-ml-4"
                 data-ep-confirm="确认把全部站点同步到所选区域的辅节点？">
-            <div class="form-group" style="margin-bottom:0;">
+            <div class="form-group ep-mb-0">
               <label>按区域同步:</label>
               <div class="controls">
                 <select name="region" required>
@@ -110,12 +110,12 @@
             <tr>
               <td>
                 <div class="btn-group">
-                  <form action="?c=manynode&a=del" method="post" style="display:inline;" data-ep-reauth-title="安全确认 · 删除辅节点" data-ep-reauth="确定删除辅节点 「{{$row.name|escape}}」？此操作不可撤销。请输入面板管理员密码以确认。">
+                  <form action="?c=manynode&a=del" method="post" class="ep-inline" data-ep-reauth-title="安全确认 · 删除辅节点" data-ep-reauth="确定删除辅节点 「{{$row.name|escape}}」？此操作不可撤销。请输入面板管理员密码以确认。">
                     <button type="submit" class="btn btn-sm btn-danger"><i data-lucide="trash"></i> 删除</button>
                   </form>
                   <a href="?c=manynode&a=addFrom&name={{$row.name|escape:'url'}}" class="btn btn-sm"><i data-lucide="edit"></i> 修改</a>
                   <button type="button" class="btn btn-sm" data-ep-post="?c=manynode&amp;a=sync&amp;name={{$row.name|escape:'url'}}"><i data-lucide="refresh-cw"></i> 同步</button>
-                  <form action="?c=manynode&a=upgradeNode&name={{$row.name|escape:'url'}}" method="post" style="display:inline;"
+                  <form action="?c=manynode&a=upgradeNode&name={{$row.name|escape:'url'}}" method="post" class="ep-inline"
                         data-ep-confirm="确认升级节点 「{{$row.name|escape}}」？将执行节点数据库结构升级并刷新版本。">
                     <button type="submit" class="btn btn-sm"><i data-lucide="arrow-up-circle"></i> 升级</button>
                   </form>
@@ -146,7 +146,7 @@
             </tr>
             {{/foreach}}
             <tr>
-              <td colspan="13" style="text-align:right;">
+              <td colspan="13" class="ep-text-right">
                 {{if $page>1}}
                 <a href='?c=manynode&a=pageList&page=1'>首页</a>
                 <a href='?c=manynode&a=pageList&page={{$page-1}}'>上一页</a>

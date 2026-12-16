@@ -1,6 +1,6 @@
 {{include file='common/head.html'}}
 <div class="ep-content">
-  <div class="ep-card" style="margin-bottom:16px;">
+  <div class="ep-card ep-mb-4">
     <div class="ep-card-header"><h3>SSH 服务（宿主机）</h3></div>
     <div class="ep-card-body">
       <div id="msg" class="ep-alert" style="display:none;"></div>
@@ -16,10 +16,10 @@
         <div class="form-group">
           <label>修改 SSH 端口</label>
           <div class="controls">
-            <input type="number" id="sshPort" min="1" max="65535" value="{{$ssh_port|default:22}}" style="width:160px;">
+            <input type="number" id="sshPort" min="1" max="65535" value="{{$ssh_port|default:22}}" class="ep-w-160">
             <button type="button" class="btn btn-sm" id="setPortBtn">应用修改</button>
           </div>
-          <span style="font-size:12px;color:var(--color-font-secondary);">修改后自动重启 sshd 并放行防火墙；请同步在云安全组放行新端口，避免被锁。</span>
+          <span class="ep-text-xs ep-text-secondary">修改后自动重启 sshd 并放行防火墙；请同步在云安全组放行新端口，避免被锁。</span>
         </div>
         <div class="form-group">
           <label>一键开关</label>
@@ -28,7 +28,7 @@
               <input type="checkbox" id="sshToggle" {{if $ssh_running}}checked{{/if}}>
               <span class="track"></span>
             </label>
-            <span style="font-size:12px;color:var(--color-font-secondary);">关闭 SSH 会断开所有远程连接，仅在你有其他登录方式时操作。</span>
+            <span class="ep-text-xs ep-text-secondary">关闭 SSH 会断开所有远程连接，仅在你有其他登录方式时操作。</span>
           </div>
         </div>
       </form>
@@ -41,11 +41,11 @@
       <form id="pwForm" class="ep-form">
         <div class="form-group">
           <label>新密码</label>
-          <div class="controls"><input type="password" id="rootPass" style="width:240px;"></div>
+          <div class="controls"><input type="password" id="rootPass" class="ep-w-240"></div>
         </div>
         <div class="form-group">
           <label>确认新密码</label>
-          <div class="controls"><input type="password" id="rootPass2" style="width:240px;"></div>
+          <div class="controls"><input type="password" id="rootPass2" class="ep-w-240"></div>
         </div>
         <div class="controls">
           <button type="button" class="btn" id="setPwBtn">修改 root 密码</button>

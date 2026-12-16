@@ -7,30 +7,30 @@
       {{if $msg}}
       <div class="ep-alert ep-alert-success ep-mb-4">{{$msg|escape}}</div>
       {{/if}}
-      <div class="ep-flex ep-gap-2 ep-mb-4" style="align-items:center;flex-wrap:wrap;">
+      <div class="ep-flex ep-gap-2 ep-mb-4 ep-items-center ep-flex-wrap">
         <a href="?c=admincron&amp;a=addForm" class="btn btn-sm btn-success"><i data-lucide="plus"></i> 添加任务</a>
         <button id="syncBtn" class="btn btn-sm"><i data-lucide="refresh-cw"></i> 重建 cron.d</button>
-        <form method="get" action="index.php" class="ep-flex ep-gap-2" style="margin-left:auto;">
+        <form method="get" action="index.php" class="ep-flex ep-gap-2 ep-ml-auto">
           <input type="hidden" name="c" value="admincron">
-          <input type="text" name="keyword" value="{{$keyword|escape}}" placeholder="搜索名称/命令/周期" style="min-width:180px;">
+          <input type="text" name="keyword" value="{{$keyword|escape}}" placeholder="搜索名称/命令/周期" class="ep-min-w-180">
           <button type="submit" class="btn btn-sm"><i data-lucide="search"></i> 搜索</button>
         </form>
       </div>
-      <p style="font-size:12px;color:var(--color-font-secondary);margin-bottom:12px;">
+      <p class="ep-text-xs ep-text-secondary ep-mb-3">
         任务以 root 身份在{{$ep_brand_core|escape|default:'下一代智能引擎核心'}}容器内执行，写入单一系统文件 <code>/etc/cron.d/ep_admincron</code>；容器重建后由启动钩子自动恢复。勾选“防重叠”的任务用 flock -n 保证同一任务不并发。
       </p>
       <div class="ep-table-responsive">
         <table class="table">
           <thead>
             <tr>
-              <th style="width:48px;">ID</th>
+              <th class="ep-w-48">ID</th>
               <th>名称</th>
-              <th style="width:70px;">类型</th>
+              <th class="ep-w-70">类型</th>
               <th>命令 / URL</th>
-              <th style="width:170px;">周期</th>
-              <th style="width:70px;">状态</th>
-              <th style="width:160px;">最后执行</th>
-              <th style="width:300px;">操作</th>
+              <th class="ep-w-170">周期</th>
+              <th class="ep-w-70">状态</th>
+              <th class="ep-w-160">最后执行</th>
+              <th class="ep-w-300">操作</th>
             </tr>
           </thead>
           <tbody>
@@ -40,10 +40,10 @@
               <td>{{$task.id}}</td>
               <td>{{$task.name|escape}}</td>
               <td>{{if $task.type == 'url'}}URL{{else}}Shell{{/if}}</td>
-              <td style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="{{$task.cmd|escape}}"><code style="font-size:12px;">{{$task.cmd|truncate:80:'…':true|escape}}</code></td>
-              <td><code style="font-size:12px;">{{$task.cron|escape}}</code><br><span style="font-size:12px;color:var(--color-font-secondary);">{{$task.cron_desc|escape}}</span></td>
-              <td>{{if $task.enabled == 1}}<span style="color:var(--color-success);">启用</span>{{else}}<span style="color:var(--color-font-secondary);">停用</span>{{/if}}</td>
-              <td style="font-size:12px;">{{$task.last_run_text|escape}}<br><span style="color:{{if $task.last_status == 1}}var(--color-success){{else}}{{if $task.last_status == 2}}var(--color-danger){{else}}var(--color-font-secondary){{/if}}{{/if}};">{{$task.status_text|escape}}</span></td>
+              <td class="ep-ellipsis ep-max-w-280" title="{{$task.cmd|escape}}"><code class="ep-text-xs">{{$task.cmd|truncate:80:'…':true|escape}}</code></td>
+              <td><code class="ep-text-xs">{{$task.cron|escape}}</code><br><span class="ep-text-xs ep-text-secondary">{{$task.cron_desc|escape}}</span></td>
+              <td>{{if $task.enabled == 1}}<span class="text-success">启用</span>{{else}}<span class="ep-text-secondary">停用</span>{{/if}}</td>
+              <td class="ep-text-xs">{{$task.last_run_text|escape}}<br><span class="{{if $task.last_status == 1}}text-success{{elseif $task.last_status == 2}}text-danger{{else}}ep-text-secondary{{/if}}">{{$task.status_text|escape}}</span></td>
               <td>
                 <div class="btn-group">
                   <a href="?c=admincron&amp;a=editForm&amp;id={{$task.id}}" class="btn btn-sm"><i data-lucide="pencil"></i> 编辑</a>
@@ -72,9 +72,9 @@
         </table>
       </div>
       {{if $total_page > 1}}
-      <div class="ep-flex ep-gap-2 ep-mt-4" style="align-items:center;">
+      <div class="ep-flex ep-gap-2 ep-mt-4 ep-items-center">
         {{if $page > 1}}<a class="btn btn-sm" href="?c=admincron&page={{$page-1}}{{if $keyword}}&amp;keyword={{$keyword|escape:url}}{{/if}}">上一页</a>{{/if}}
-        <span style="font-size:12px;color:var(--color-font-secondary);">{{$page}}/{{$total_page}} 页 · 共 {{$count}} 条</span>
+        <span class="ep-text-xs ep-text-secondary">{{$page}}/{{$total_page}} 页 · 共 {{$count}} 条</span>
         {{if $page < $total_page}}<a class="btn btn-sm" href="?c=admincron&page={{$page+1}}{{if $keyword}}&amp;keyword={{$keyword|escape:url}}{{/if}}">下一页</a>{{/if}}
       </div>
       {{/if}}
@@ -84,16 +84,16 @@
 
 {{* 日志查看弹层（自实现，便于精确控制轮询与滚动） *}}
 <div class="modal-overlay" id="logModal" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="logTitle">
-  <div class="modal-content" style="width:min(860px,100%);max-height:86vh;">
+  <div class="modal-content ep-modal-lg">
     <div class="modal-header">
       <b id="logTitle">任务日志</b>
-      <span style="margin-left:auto;"></span>
+      <span class="ep-ml-auto"></span>
       <button type="button" id="logReloadBtn" class="btn btn-sm"><i data-lucide="refresh-cw"></i> 刷新</button>
       <button type="button" id="logClearBtn" class="btn btn-sm btn-warning">清空</button>
       <button type="button" id="logRunBtn" class="btn btn-sm btn-success"><i data-lucide="play"></i> 立即执行</button>
       <button type="button" id="logCloseBtn" class="btn btn-sm">关闭</button>
     </div>
-    <pre id="logBody" style="flex:1;margin:0;padding:14px;overflow:auto;font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-all;"></pre>
+    <pre id="logBody" class="ep-log-output"></pre>
   </div>
 </div>
 

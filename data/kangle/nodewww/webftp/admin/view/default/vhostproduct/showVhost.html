@@ -15,8 +15,8 @@
 
   {{if $msg}}
   <div class="ep-card">
-    <div class="ep-card-body" style="text-align:center;">
-      <span style="color:var(--color-danger);">{{$msg|escape}}</span>
+    <div class="ep-card-body ep-text-center">
+      <span class="text-danger">{{$msg|escape}}</span>
     </div>
   </div>
   {{/if}}
@@ -37,15 +37,15 @@
       <div class="ep-table-responsive">
       <table class="table" cellpadding="0" cellspacing="0">
         <tbody>
-          <tr><td style="width:200px;font-weight:500;">UID：</td><td>{{$row.uid}}</td></tr>
-          <tr><td style="width:200px;font-weight:500;">服务器IP</td><td>{{gethostbyname($smarty.server.SERVER_NAME)}}</td></tr>
-          <tr><td style="width:200px;font-weight:500;">模板</td><td>{{$row.templete|escape}}:{{$row.subtemplete|escape}}</td></tr>
-          <tr><td style="width:200px;font-weight:500;">服务器路径</td><td>{{$row.doc_root|escape}}</td></tr>
-          <tr><td style="width:200px;font-weight:500;">创建时间</td><td>{{date("Y-m-d H:i:s",$row.create_time)}}</td></tr>
-          <tr><td style="width:200px;font-weight:500;">状态</td>
+          <tr><td class="ep-w-200 ep-fw-500">UID：</td><td>{{$row.uid}}</td></tr>
+          <tr><td class="ep-w-200 ep-fw-500">服务器IP</td><td>{{gethostbyname($smarty.server.SERVER_NAME)}}</td></tr>
+          <tr><td class="ep-w-200 ep-fw-500">模板</td><td>{{$row.templete|escape}}:{{$row.subtemplete|escape}}</td></tr>
+          <tr><td class="ep-w-200 ep-fw-500">服务器路径</td><td>{{$row.doc_root|escape}}</td></tr>
+          <tr><td class="ep-w-200 ep-fw-500">创建时间</td><td>{{date("Y-m-d H:i:s",$row.create_time)}}</td></tr>
+          <tr><td class="ep-w-200 ep-fw-500">状态</td>
             <td>
               <form action='?c={{$smarty.request.c|escape:'url'}}&a=setStatus&name={{$row.name|escape:'url'}}' method='post' name='status_form' class="ep-form">
-                <select name='status' data-ep-change="ep_form_submit" data-ep-arg0="status_form" style="width:auto;">
+                <select name='status' data-ep-change="ep_form_submit" data-ep-arg0="status_form" class="ep-w-auto">
                   {{for $i=0; $i<2; $i++}}
                   <option value='{{$i}}' {{if $i==$row.status}} selected {{/if}}>
                   {{if $i==0}}正常{{else}}暂停{{/if}}
@@ -69,30 +69,30 @@
       <table class="table" cellpadding="0" cellspacing="0">
         <tbody>
           <tr>
-            <td style="width:200px;font-weight:500;">空间使用率</td>
+            <td class="ep-w-200 ep-fw-500">空间使用率</td>
             <td>
               <div class="progress-bar">
                 <div class="progress-fill {{if $row.space_pct>80}}is-danger{{elseif $row.space_pct>60}}is-warning{{else}}is-success{{/if}}" style="width:{{$row.space_pct}}%"></div>
               </div>
-              <span style="display:inline-block;margin-top:4px;font-size:12px;color:var(--color-font-secondary);">{{$row.space_used}} / {{$row.space_total}}（{{$row.space_pct}}%）</span>
+              <span class="ep-inline-block ep-mt-1 ep-text-xs ep-text-secondary">{{$row.space_used}} / {{$row.space_total}}（{{$row.space_pct}}%）</span>
             </td>
           </tr>
           <tr>
-            <td style="width:200px;font-weight:500;">流量使用率</td>
+            <td class="ep-w-200 ep-fw-500">流量使用率</td>
             <td>
               <div class="progress-bar">
                 <div class="progress-fill {{if $row.flow_pct>80}}is-danger{{elseif $row.flow_pct>60}}is-warning{{else}}is-success{{/if}}" style="width:{{$row.flow_pct}}%"></div>
               </div>
-              <span style="display:inline-block;margin-top:4px;font-size:12px;color:var(--color-font-secondary);">{{$row.flow_used}} / {{$row.flow_total}}（{{$row.flow_pct}}%）</span>
+              <span class="ep-inline-block ep-mt-1 ep-text-xs ep-text-secondary">{{$row.flow_used}} / {{$row.flow_total}}（{{$row.flow_pct}}%）</span>
             </td>
           </tr>
           <tr>
-            <td style="width:200px;font-weight:500;">磁盘使用率</td>
+            <td class="ep-w-200 ep-fw-500">磁盘使用率</td>
             <td>
               <div class="progress-bar">
                 <div class="progress-fill {{if $row.disk_pct>80}}is-danger{{elseif $row.disk_pct>60}}is-warning{{else}}is-success{{/if}}" style="width:{{$row.disk_pct}}%"></div>
               </div>
-              <span style="display:inline-block;margin-top:4px;font-size:12px;color:var(--color-font-secondary);">{{$row.disk_used}} / {{$row.disk_total}}（{{$row.disk_pct}}%）</span>
+              <span class="ep-inline-block ep-mt-1 ep-text-xs ep-text-secondary">{{$row.disk_used}} / {{$row.disk_total}}（{{$row.disk_pct}}%）</span>
             </td>
           </tr>
         </tbody>

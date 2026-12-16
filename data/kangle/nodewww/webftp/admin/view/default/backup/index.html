@@ -21,7 +21,7 @@ function check_binlog()
 		if(msg =='success'){
 			return;
 		}else{
-			$("#logbin").html("<span style='color:var(--color-danger);'>请注意：mysql bin-log未开启，无法使用增量备份");
+			$("#logbin").html("<span class='text-danger'>请注意：mysql bin-log未开启，无法使用增量备份");
 		}
 	});
 }

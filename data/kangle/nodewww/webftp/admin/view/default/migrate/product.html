@@ -29,7 +29,7 @@ function migrate_product()
     <div class="ep-card-header"><h3>数据迁移 — 请选择要迁移的虚拟主机产品</h3></div>
     <div class="ep-card-body">
       <div class="ep-table-responsive">
-        <table class="table" style="margin-bottom:16px;">
+        <table class="table ep-mb-4">
         {{foreach from=$products item=row}}
         <tr><td><input name='vh' type='checkbox' value="{{$row.id}}">{{$row.product_name|escape}}</td></tr>
         {{foreachelse}}
@@ -43,7 +43,7 @@ function migrate_product()
         {{/foreach}}
       </table>
       </div>
-      <div style="margin-bottom:12px;">
+      <div class="ep-mb-3">
         <button type='button' class="btn btn-sm btn-secondary" data-ep-call="all_check"><i data-lucide="check-square"></i> 全选/反选</button>
         <button type='button' class="btn btn-sm" data-ep-call="migrate_product"><i data-lucide="play"></i> 开始迁移</button>
       </div>

@@ -146,7 +146,7 @@
 		var list = r.list || [];
 
 		if (!list.length) {
-			body.append($('<tr><td colspan="6" class="ep-muted" style="text-align:center;padding:24px;">（空目录）</td></tr>'));
+			body.append($('<tr><td colspan="6" class="ep-muted ep-pad-center">（空目录）</td></tr>'));
 			refreshSelInfo();
 			return;
 		}
@@ -175,8 +175,8 @@
 
 			// 名称（目录可进入；文件可下载/编辑）
 			var nameCell = $('<td></td>');
-			var nameLink = $('<a href="#" style="display:inline-flex;align-items:center;gap:6px;color:inherit;text-decoration:none;"></a>');
-			nameLink.append($('<i data-lucide="' + icon + '" style="width:16px;height:16px;color:var(--color-font-secondary,#94a3b8);"></i>'));
+			var nameLink = $('<a href="#" class="ep-file-link"></a>');
+			nameLink.append($('<i data-lucide="' + icon + '" class="ep-icon-16 ep-text-secondary"></i>'));
 			nameLink.append($('<span></span>').text(name));
 
 			if (isDir) {

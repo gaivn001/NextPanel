@@ -4,11 +4,11 @@
     <div class="ep-card-header">
       <h3><i data-lucide="scroll-text"></i> 分发任务 #{{$task.id}} 执行日志</h3>
       <div class="actions">
-        <form action="?c=certdeploy&amp;a=retry" method="post" style="display:inline;">
+        <form action="?c=certdeploy&amp;a=retry" method="post" class="ep-inline">
           <input type="hidden" name="id" value="{{$task.id}}" />
           <button type="submit" class="btn btn-sm"><i data-lucide="refresh-cw"></i> 立即重试</button>
         </form>
-        <a href="?c=certdeploy&amp;a=pageList" class="btn btn-sm btn-secondary" style="margin-left:8px;"><i data-lucide="arrow-left"></i> 返回任务列表</a>
+        <a href="?c=certdeploy&amp;a=pageList" class="btn btn-sm btn-secondary ep-ml-2"><i data-lucide="arrow-left"></i> 返回任务列表</a>
       </div>
     </div>
     <div class="ep-card-body">
@@ -36,8 +36,8 @@
         <table class="table" cellpadding="0" cellspacing="0">
           <thead>
             <tr>
-              <th style="width:180px;">时间</th>
-              <th style="width:90px;">级别</th>
+              <th class="ep-w-180">时间</th>
+              <th class="ep-w-90">级别</th>
               <th>内容</th>
             </tr>
           </thead>
@@ -50,7 +50,7 @@
                 {{elseif $line.level=='success'}}<span class="badge badge-success">success</span>
                 {{else}}<span class="badge badge-info">info</span>{{/if}}
               </td>
-              <td style="word-break:break-all;font-family:monospace;font-size:12px;">{{$line.msg|escape}}</td>
+              <td class="ep-break-all ep-mono ep-text-xs">{{$line.msg|escape}}</td>
             </tr>
             {{foreachelse}}
             <tr>

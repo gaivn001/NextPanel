@@ -30,8 +30,8 @@
         <div class="form-group">
           <label for="cmd">命令 / URL</label>
           <div class="controls">
-            <textarea id="cmd" name="cmd" rows="3" style="width:100%;font-family:monospace;" placeholder="http://127.0.0.1/wp-cron.php">{{$task.cmd|escape}}</textarea>
-            <div id="cmd_tip" style="font-size:12px;color:var(--color-font-secondary);margin-top:6px;"></div>
+            <textarea id="cmd" name="cmd" rows="3" class="ep-w-full ep-mono" placeholder="http://127.0.0.1/wp-cron.php">{{$task.cmd|escape}}</textarea>
+            <div id="cmd_tip" class="ep-text-xs ep-text-secondary ep-mt-1"></div>
           </div>
         </div>
 
@@ -50,7 +50,7 @@
               <option value="yearly">每年</option>
               <option value="custom">自定义 crontab</option>
             </select>
-            <div id="pf_row" class="ep-flex ep-gap-2 ep-mt-2" style="flex-wrap:wrap;">
+            <div id="pf_row" class="ep-flex ep-gap-2 ep-mt-2 ep-flex-wrap">
               <span id="w_n_minutes" style="display:none;">每 <input type="text" id="p_n_minutes" value="5" size="3"> 分钟</span>
               <span id="w_minute" style="display:none;">第 <input type="text" id="p_minute" value="0" size="3"> 分钟</span>
               <span id="w_n_hours" style="display:none;">每 <input type="text" id="p_n_hours" value="2" size="3"> 小时</span>
@@ -61,7 +61,7 @@
               <span id="w_month" style="display:none;">月份 <select id="p_month" class="ep-select"></select></span>
               <span id="w_custom" style="display:none;"><input type="text" id="p_custom" size="24" placeholder="分 时 日 月 周"> <button type="button" class="ep-linklike" data-ep-call="ep_copy_value" data-ep-arg0="cron" data-ep-arg1="p_custom">使用当前表达式</button></span>
             </div>
-            <div style="font-size:12px;color:var(--color-font-secondary);margin-top:8px;">
+            <div class="ep-text-xs ep-text-secondary ep-mt-2">
               生成表达式：<code id="cron_preview">* * * * *</code>　<span id="cron_desc"></span>
             </div>
           </div>
@@ -74,7 +74,7 @@
               <span class="track"></span>
               <input type="checkbox" id="flock" name="flock" value="1" {{if $task.flock != 0}}checked{{/if}} style="position:absolute;opacity:0;">
             </label>
-            <span style="margin-left:12px;font-size:12px;color:var(--color-font-secondary);">勾选后同一任务上一次未跑完时本次自动跳过（flock -n）。</span>
+            <span class="ep-ml-3 ep-text-xs ep-text-secondary">勾选后同一任务上一次未跑完时本次自动跳过（flock -n）。</span>
           </div>
         </div>
 

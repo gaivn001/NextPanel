@@ -37,10 +37,10 @@
           </div>
   </div>
         {{if $dig}}
-        <div class="form-group" style="grid-column:1/-1;">
+        <div class="form-group ep-grid-full">
           <label>查询结果</label>
     <div class="controls">
-            <pre style="background:var(--color-bg-muted);padding:12px;border-radius:8px;overflow:auto;">{{$dig|escape}}</pre>
+            <pre class="ep-code-panel">{{$dig|escape}}</pre>
           </div>
   </div>
         {{/if}}

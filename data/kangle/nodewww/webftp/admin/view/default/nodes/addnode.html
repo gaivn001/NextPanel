@@ -85,7 +85,7 @@ function testDnsdun()
           <div class="form-group">
             <label>日志保存时间:</label>
     <div class="controls">
-              <input name="logs_day" style="width:60px;" value="{{if $setting.logs_day}}{{$setting.logs_day}}{{else}}60{{/if}}">&nbsp;天
+              <input name="logs_day" class="ep-w-60" value="{{if $setting.logs_day}}{{$setting.logs_day}}{{else}}60{{/if}}">&nbsp;天
               <label class="ep-checkbox-label"><input name="webalizer" id="webalizer" type="checkbox" value='1' {{if $setting.webalizer==1}}checked{{/if}}>开启日志分析</label>
               <label class="ep-checkbox-label"><input name="no_del_data" id="no_del_data" type="checkbox" value='1' {{if $setting.no_del_data!=0}}checked{{/if}}>删除网站保留数据</label>
             </div>
@@ -104,7 +104,7 @@ function testDnsdun()
           <div class="form-group">
             <label>引擎核心端口设置</label>
     <div class="controls">
-              <input name='port' value="{{if $node.port}}{{$node.port}}{{else}}3311{{/if}}" style="width:80px;">
+              <input name='port' value="{{if $node.port}}{{$node.port}}{{else}}3311{{/if}}" class="ep-w-80">
             </div>
   </div>
           <div class="form-group">
@@ -132,10 +132,10 @@ function testDnsdun()
           <div class="form-group">
             <label>mysql数据库:</label>
     <div class="controls">
-              账号:<input name="db_user" id='db_user' value="{{if $node.db_user}}{{$node.db_user|escape}}{{/if}}" style="width:100px;">
-              密码:<input name="db_passwd" type="password" id='db_passwd' value="" autoComplete='off' placeholder="{{if $node.db_passwd}}已保存（留空表示不修改）{{else}}请输入密码{{/if}}" style="width:100px;">
-              端口:<input name="db_port" id='db_port' value="{{$node.db_port|escape}}" style="width:60px;">
-              主机:<input name="db_host" id='db_host' value="{{$node.db_host|escape}}" style="width:120px;">
+              账号:<input name="db_user" id='db_user' value="{{if $node.db_user}}{{$node.db_user|escape}}{{/if}}" class="ep-w-100">
+              密码:<input name="db_passwd" type="password" id='db_passwd' value="" autoComplete='off' placeholder="{{if $node.db_passwd}}已保存（留空表示不修改）{{else}}请输入密码{{/if}}" class="ep-w-100">
+              端口:<input name="db_port" id='db_port' value="{{$node.db_port|escape}}" class="ep-w-60">
+              主机:<input name="db_host" id='db_host' value="{{$node.db_host|escape}}" class="ep-w-120">
               <label class="ep-checkbox-label"><input name="del_test_database" type='checkbox' value=1 {{if !$node.db_user&&!$node.db_passwd}}checked{{/if}}>删除test数据库</label>
             </div>
   </div>
@@ -143,9 +143,9 @@ function testDnsdun()
           <div class="form-group">
             <label>sqlserver数据库:</label>
     <div class="controls">
-              账号:<input name="sqlsrv_user" id='sqlsrv_user' value="" style="width:100px;">
-              密码:<input name="sqlsrv_passwd" type="password" id='sqlsrv_passwd' value="" autoComplete='off' style="width:100px;">
-              端口:<input name="sqlsrv_port" id='sqlsrv_port' value="" autoComplete='off' style="width:60px;">
+              账号:<input name="sqlsrv_user" id='sqlsrv_user' value="" class="ep-w-100">
+              密码:<input name="sqlsrv_passwd" type="password" id='sqlsrv_passwd' value="" autoComplete='off' class="ep-w-100">
+              端口:<input name="sqlsrv_port" id='sqlsrv_port' value="" autoComplete='off' class="ep-w-60">
             </div>
   </div>
           *}}
@@ -156,8 +156,8 @@ function testDnsdun()
           <div class="form-group">
             <label>域名绑定设置:</label>
     <div class="controls">
-              赠送域名:<input name='vhost_domain' id="vhost_domain" value="{{$setting.vhost_domain|escape}}" style="width:160px;" title='用于开通空间后，自动给空间绑定一个二级域名'/>
-              域名绑定CNAME记录:<input name='cname_host' id="cname_host" value="{{$setting.cname_host|escape}}" style="width:160px;" placeholder="*会自动替换成用户名" title='该CNAME域名需要先解析到服务器IP'/>
+              赠送域名:<input name='vhost_domain' id="vhost_domain" value="{{$setting.vhost_domain|escape}}" class="ep-w-160" title='用于开通空间后，自动给空间绑定一个二级域名'/>
+              域名绑定CNAME记录:<input name='cname_host' id="cname_host" value="{{$setting.cname_host|escape}}" class="ep-w-160" placeholder="*会自动替换成用户名" title='该CNAME域名需要先解析到服务器IP'/>
               <span id="cname_host_msg"></span>
               <label class="ep-checkbox-label"><input name="domain_bind" id="domain_bind" type="checkbox" value='1' {{if $setting.domain_bind==1}}checked{{/if}}>允许泛绑定域名</label>
             </div>
@@ -203,7 +203,7 @@ function testDnsdun()
           <div class="form-group">
             <label>中文文件名编码:</label>
     <div class="controls">
-              <select name='file_encoding' style="width:160px;">
+              <select name='file_encoding' class="ep-w-160">
                 <option value="utf8" {{if $setting.file_encoding=='utf8'}}selected{{/if}}>UTF-8</option><option value="gbk" {{if $setting.file_encoding=='gbk'}}selected{{/if}}>GBK</option>
               </select>
               <span class="help-text">在线文件管理器中文文件名默认编码</span>
@@ -216,8 +216,8 @@ function testDnsdun()
           <div class="form-group">
             <label>FTP相关设置:</label>
     <div class="controls">
-              ftp端口<input name='ftp_port' value="{{if $setting.ftp_port}}{{$setting.ftp_port}}{{else}}21{{/if}}" style="width:60px;">
-              pasv端口范围(最小端口:最大端口)<input name='ftp_pasv_port' value="{{$setting.ftp_pasv_port|escape}}" placeholder="默认为30000:50000" style="width:200px;">
+              ftp端口<input name='ftp_port' value="{{if $setting.ftp_port}}{{$setting.ftp_port}}{{else}}21{{/if}}" class="ep-w-60">
+              pasv端口范围(最小端口:最大端口)<input name='ftp_pasv_port' value="{{$setting.ftp_pasv_port|escape}}" placeholder="默认为30000:50000" class="ep-w-200">
             </div>
   </div>
         </div>

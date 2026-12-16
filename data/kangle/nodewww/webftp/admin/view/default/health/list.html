@@ -1,9 +1,9 @@
 {{include file='common/head.html'}}
 <div class="ep-content">
   {{if $msg}}
-  <div class="ep-alert ep-alert-success" style="margin-bottom:12px;">{{$msg|escape}}</div>
+  <div class="ep-alert ep-alert-success ep-mb-3">{{$msg|escape}}</div>
   {{/if}}
-  <div class="ep-card" style="margin-bottom:16px;">
+  <div class="ep-card ep-mb-4">
     <div class="ep-card-header">
       <h3>健康探测总控</h3>
       <div class="actions">
@@ -12,7 +12,7 @@
     </div>
     <div class="ep-card-body">
       <div id="hpMsg" class="ep-alert" style="display:none;"></div>
-      <form action="?c=health&amp;a=setEnabled" method="post" class="ep-form" style="margin-bottom:12px;" data-ep-confirm="{{if $hp_enabled}}确认禁用健康探测？将删除 /etc/cron.d/ep_healthprobe，停止全部自动探测。{{else}}确认开启健康探测？将安装 /etc/cron.d/ep_healthprobe，每分钟自动探测一次。{{/if}}">
+      <form action="?c=health&amp;a=setEnabled" method="post" class="ep-form ep-mb-3" data-ep-confirm="{{if $hp_enabled}}确认禁用健康探测？将删除 /etc/cron.d/ep_healthprobe，停止全部自动探测。{{else}}确认开启健康探测？将安装 /etc/cron.d/ep_healthprobe，每分钟自动探测一次。{{/if}}">
         <div class="form-group">
           <label>自动探测（1 分钟 cron）</label>
           <div class="controls">
@@ -44,7 +44,7 @@
     </div>
   </div>
 
-  <div class="ep-card" style="margin-bottom:16px;">
+  <div class="ep-card ep-mb-4">
     <div class="ep-card-header">
       <h3>探测目标</h3>
       <div class="actions">
@@ -53,7 +53,7 @@
     </div>
     <div class="ep-card-body">
       <div id="targetFormWrap" style="display:none;">
-        <form id="targetForm" action="?c=health&amp;a=add" method="post" class="ep-form" style="border:1px dashed var(--color-border);padding:12px;margin-bottom:16px;border-radius:6px;">
+        <form id="targetForm" action="?c=health&amp;a=add" method="post" class="ep-form ep-dashed-panel">
           <input type="hidden" name="editflag" id="editflag" value="0">
           <div class="form-group">
             <label>名称:</label>
@@ -75,15 +75,15 @@
           </div>
           <div class="form-group">
             <label>端口:</label>
-            <div class="controls"><input name="port" id="f_port" type="number" min="1" max="65535" value="80" style="width:120px;"></div>
+            <div class="controls"><input name="port" id="f_port" type="number" min="1" max="65535" value="80" class="ep-w-120"></div>
           </div>
           <div class="form-group">
             <label>URL（http 类型可填，留空用 http://主机:端口/）:</label>
-            <div class="controls"><input name="url" id="f_url" type="text" maxlength="512" style="width:420px;"></div>
+            <div class="controls"><input name="url" id="f_url" type="text" maxlength="512" class="ep-w-420"></div>
           </div>
           <div class="form-group">
             <label>期望内容（http 响应正文须包含）:</label>
-            <div class="controls"><input name="expect" id="f_expect" type="text" maxlength="128" style="width:420px;"></div>
+            <div class="controls"><input name="expect" id="f_expect" type="text" maxlength="128" class="ep-w-420"></div>
           </div>
           <div class="form-group">
             <label>关联辅节点:</label>
@@ -99,11 +99,11 @@
           </div>
           <div class="form-group">
             <label>连续失败/成功次数（判抖阈值）:</label>
-            <div class="controls"><input name="cycle" id="f_cycle" type="number" min="1" max="10" value="1" style="width:100px;"></div>
+            <div class="controls"><input name="cycle" id="f_cycle" type="number" min="1" max="10" value="1" class="ep-w-100"></div>
           </div>
           <div class="form-group">
             <label>超时（秒）:</label>
-            <div class="controls"><input name="timeout" id="f_timeout" type="number" min="1" max="15" value="3" style="width:100px;"></div>
+            <div class="controls"><input name="timeout" id="f_timeout" type="number" min="1" max="15" value="3" class="ep-w-100"></div>
           </div>
           <div class="form-group">
             <label>启用:</label>
@@ -154,7 +154,7 @@
               <td>{{$row.errcount}}</td>
               <td>{{$row.latency}}</td>
               <td>{{if $row.lastcheck}}{{date('Y-m-d H:i:s',$row.lastcheck)}}{{else}}-{{/if}}</td>
-              <td style="max-width:260px;word-break:break-all;">{{$row.lasterr|escape}}</td>
+              <td class="ep-max-w-260 ep-break-all">{{$row.lasterr|escape}}</td>
             </tr>
             {{foreachelse}}
             <tr>
@@ -194,8 +194,8 @@
               <td>{{date('Y-m-d H:i:s',$ev.ts)}}</td>
               <td>{{$ev.node|escape}}</td>
               <td>{{if $ev.action=='down'}}<span class="badge badge-danger">down</span>{{else}}<span class="badge badge-success">up</span>{{/if}}</td>
-              <td style="max-width:280px;word-break:break-all;">{{$ev.reason|escape}}</td>
-              <td style="max-width:280px;word-break:break-all;">{{$ev.detail|escape}}</td>
+              <td class="ep-max-w-280 ep-break-all">{{$ev.reason|escape}}</td>
+              <td class="ep-max-w-280 ep-break-all">{{$ev.detail|escape}}</td>
               <td>{{if $ev.ejected==3}}已移除辅节点{{elseif $ev.ejected==2}}已回补同步{{elseif $ev.ejected==1}}已通知摘除{{else}}未执行{{/if}}</td>
             </tr>
             {{foreachelse}}

@@ -11,7 +11,7 @@ function updateDomainHint(){
 			if (vhosts[i].domains && vhosts[i].domains.length > 0){
 				hint.textContent = '该网站已绑定域名：' + vhosts[i].domains.join('， ');
 			}else{
-				hint.innerHTML = '<span style="color:var(--color-danger);">该网站尚未绑定域名，请先绑定域名。</span>';
+				hint.innerHTML = '<span class="text-danger">该网站尚未绑定域名，请先绑定域名。</span>';
 			}
 			return;
 		}

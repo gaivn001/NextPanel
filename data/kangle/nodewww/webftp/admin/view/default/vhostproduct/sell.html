@@ -54,15 +54,15 @@ function display_product(va)
         <div class="form-group">
           <label>网站名:</label>
     <div class="controls">
-      <input name="name" type="text" id="name" {{if $edit}}readonly{{/if}} data-ep-blur="check_user" value="{{$vhost.name|escape}}" style="width:260px;" required>
-            <span style="color:var(--color-danger);" id='check_user_result'>{{if !$edit}}*必填,不支持中文{{/if}}</span>
+      <input name="name" type="text" id="name" {{if $edit}}readonly{{/if}} data-ep-blur="check_user" value="{{$vhost.name|escape}}" class="ep-w-260" required>
+            <span class="text-danger" id='check_user_result'>{{if !$edit}}*必填,不支持中文{{/if}}</span>
     </div>
   </div>
         {{if !$edit}}
         <div class="form-group">
           <label>密码:</label>
     <div class="controls">
-      <input name="passwd" type="password" id="passwd" style="width:260px;" required><span style="color:var(--color-danger);">*必填</span>
+      <input name="passwd" type="password" id="passwd" class="ep-w-260" required><span class="text-danger">*必填</span>
     </div>
   </div>
         <div class="form-group" id='expire_time'>
@@ -82,16 +82,16 @@ function display_product(va)
     <div class="controls">
       [<button type="button" class="ep-linklike" id='advance_link' data-ep-call="open_advance">展开</button>]
             <div style='display:none' id='advance'>
-            运行用户:<input type='text' name='uid' value='{{$vhost.uid}}' style="width:120px;"><br>
-            组/密码:<input type='text' name='gid' value='{{$vhost.gid}}' style="width:120px;"><br>
-            网站路径:<input type='text' name='doc_root' value='{{$vhost.doc_root|escape}}' style="width:320px;">
+            运行用户:<input type='text' name='uid' value='{{$vhost.uid}}' class="ep-w-120"><br>
+            组/密码:<input type='text' name='gid' value='{{$vhost.gid}}' class="ep-w-120"><br>
+            网站路径:<input type='text' name='doc_root' value='{{$vhost.doc_root|escape}}' class="ep-w-320">
             </div>
     </div>
   </div>
         <div class="form-group">
           <label>产品名称:</label>
     <div class="controls">
-      <select name="product_id" id='product_ids' data-ep-change="display_product" style="width:260px;">
+      <select name="product_id" id='product_ids' data-ep-change="display_product" class="ep-w-260">
               <option value="null">自由类型</option>
               {{foreach from=$products item=product}}
               <option value="{{$product.id}}" {{if $product_id==$product.id}} selected {{/if}}>
@@ -102,7 +102,7 @@ function display_product(va)
   </div>
         {{include file="common/product.html"}}
         <div class="ep-flex ep-gap-2 ep-mt-4">
-          <button type="submit" class="btn" style="width:200px;">确定</button>
+          <button type="submit" class="btn ep-w-200">确定</button>
         </div>
       </form>
     </div>

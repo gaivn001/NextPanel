@@ -185,6 +185,19 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- UI/渲染：全站内联样式清零、首屏防闪烁与长页面返回顶部收口：
+  - 231 处模板/页面脚本内联样式迁移为主题工具类（宽度、字号、颜色、间距、截断、弹层、
+    日志面板、文件管理路径/按钮等），补齐 `.ep-w-32…420`、`.ep-max-w-*`、`.ep-text-xs`、
+    `.ep-text-secondary`、`.ep-ellipsis`、`.ep-modal-lg`、`.ep-log-output`、`.ep-code-panel`、
+    `.ep-file-link` 等工具类；模板内联样式仅保留 `display:none`、Smarty 动态显隐与进度条
+    动态宽度等功能性用法，通知/ACME/配额/上传弹层等 JS 拼接的 HTML 也统一走主题类。
+  - 管理端 / 用户端头部增加首屏内联背景（`html{background:…}` + 深色媒体查询），在外部
+    主题 CSS 到达前即按明暗上底色，消除深色模式首屏白屏闪烁；全局 `font-synthesis: none`
+    避免系统字体缺失字重时浏览器伪粗体渲染抖动。
+  - 长页面新增返回顶部按钮：`public.js` 使用 `IntersectionObserver` 观察 `.ep-content`
+    顶部哨兵控制显隐（无高频 scroll 监听），兼容旧浏览器回退被动滚动监听；点击平滑
+    回到顶部并聚焦主内容区，支持 `prefers-reduced-motion` 与打印隐藏。
+  - 回归：`tests/ui-test.sh` 457 PASS、`tests/php/*` 1321 PASS、`smoke.sh --static` 34 PASS。
 - UI/渲染：全站界面与渲染链路深度优化：
   - 图标按模板实际引用裁剪为 `style/lucide-subset.js`（106 个图标，23.6KB，原全量包
     523KB 降低约 95%），保持 `createIcons`/`createElement` 接口与模板 `data-lucide`

@@ -2104,6 +2104,68 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 python3，跳过 ep-* 类定义扫描\n'
 fi
 
+# ═══════════════════════════════════════════════════════════════════
+# 5) 全站 UI 收口：内联样式清零、首屏防闪烁、返回顶部与工具类
+# ═══════════════════════════════════════════════════════════════════
+if command -v python3 >/dev/null 2>&1; then
+  nonfunc_style="$(python3 - "$WEB" <<'PY'
+import re, os, sys
+web = sys.argv[1]
+out = []
+pat = re.compile(r'\sstyle=(["\'])(.*?)\1', re.S | re.I)
+allowed = re.compile(r'^(display\s*:\s*none\s*;?|position\s*:\s*absolute\s*;\s*opacity\s*:\s*0\s*;?)$', re.I)
+for base in ('admin/view/default', 'vhost/view/default'):
+    for dp, dn, fn in os.walk(os.path.join(web, base)):
+        for f in fn:
+            if not f.endswith(('.html', '.js')):
+                continue
+            p = os.path.join(dp, f)
+            text = open(p, encoding='utf-8', errors='replace').read()
+            for m in pat.finditer(text):
+                val = m.group(2).strip()
+                if '{{' in val or allowed.match(val):
+                    continue
+                ln = text.count('\n', 0, m.start()) + 1
+                out.append('%s:%d style=%r' % (os.path.relpath(p, web), ln, val[:80]))
+print('\n'.join(out))
+PY
+)"
+  if [[ -z "$nonfunc_style" ]]; then
+    ok "模板/页面脚本内联样式已清零（仅保留动态与显隐）"
+  else
+    bad "仍存在非功能性内联样式"
+    printf '%s\n' "$nonfunc_style" | head -8
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 python3，跳过内联样式扫描\n'
+fi
+for f in admin/view/default/common/head.html vhost/view/default/common/head.html; do
+  grep -Fq 'html{background:' "$WEB/$f" \
+    && grep -Fq 'html[data-theme="dark"]{background:' "$WEB/$f" \
+    && grep -Fq 'color-scheme: light dark' "$WEB/$f" \
+    && ok "$f 首屏内联背景避免深色主题白屏闪烁" \
+    || bad "$f 缺少首屏防闪烁内联背景"
+done
+has style/public.js 'function initBackTop(' \
+  && has style/public.js 'IntersectionObserver' \
+  && has style/public.js 'ep-backtop' \
+  && has style/public.js 'initBackTop();' \
+  && ok "长页面返回顶部按钮使用 IntersectionObserver（无滚动监听）" \
+  || bad "缺少低开销返回顶部交互"
+grep -q '^\.ep-backtop {' "$WEB/style/ep-theme.css" \
+  && grep -q '^\.ep-backtop\.is-visible' "$WEB/style/ep-theme.css" \
+  && ok "返回顶部按钮主题样式已定义" || bad "缺少返回顶部按钮样式"
+util_ok=1
+for c in '\.ep-w-260 {' '\.ep-max-w-none {' '\.ep-text-secondary {' '\.ep-text-xs {' \
+         '\.ep-inline {' '\.ep-grid-full {' '\.ep-ellipsis {' '\.ep-modal-lg {' \
+         '\.ep-log-output {' '\.ep-code-panel {' '\.ep-dashed-panel {' '\.ep-text-hero {'; do
+  grep -q "^$c" "$WEB/style/ep-theme.css" || util_ok=0
+done
+[[ "$util_ok" -eq 1 ]] \
+  && ok "内联样式替代工具类已全部定义" || bad "缺少内联样式替代工具类"
+grep -q 'font-synthesis: none' "$WEB/style/ep-theme.css" \
+  && ok "关闭字体合成避免伪粗体渲染" || bad "未关闭字体合成"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

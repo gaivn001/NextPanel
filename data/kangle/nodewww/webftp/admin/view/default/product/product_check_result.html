@@ -1,9 +1,9 @@
 {{include file='common/head.html'}}
 <div class="ep-content">
   <div class="ep-card">
-    <div class="ep-card-body" style="text-align:center;padding:48px 24px;">
-      <div style="font-size:48px;margin-bottom:16px;">{{if $result==1}}<i data-lucide="x-circle"></i>{{else}}<i data-lucide="check-circle"></i>{{/if}}</div>
-      <div style="font-size:16px;margin-bottom:16px;">
+    <div class="ep-card-body ep-empty-pad">
+      <div class="ep-text-hero ep-mb-4">{{if $result==1}}<i data-lucide="x-circle"></i>{{else}}<i data-lucide="check-circle"></i>{{/if}}</div>
+      <div class="ep-text-lg ep-mb-4">
         {{if $result==1}}
         {{$param|escape}}已经被别人注册了!请选过一个吧.
         {{else}}

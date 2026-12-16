@@ -3,7 +3,7 @@
   <div class="ep-card">
     <div class="ep-card-header"><h3>禁止IP访问</h3></div>
     <div class="ep-card-body">
-      <form action='?c=access&a=addip' method='post' style="margin-bottom:16px;" class="ep-form">
+      <form action='?c=access&a=addip' method='post' class="ep-form ep-mb-4">
         <div class="form-group">
           <label>ip地址(如:192.168.0.1,192.168.0.1/24):</label>
           <div class="controls">
@@ -30,8 +30,8 @@
         <tbody>
           {{foreach from=$ips item=row}}
           <tr>
-            <td style="width:200px;">{{$row.ip|escape}}</td>
-            <td style="width:200px;">{{if $row.expire==0}}永久{{else}}{{ceil(($row.expire-time())/60)}}分钟{{/if}}</td>
+            <td class="ep-w-200">{{$row.ip|escape}}</td>
+            <td class="ep-w-200">{{if $row.expire==0}}永久{{else}}{{ceil(($row.expire-time())/60)}}分钟{{/if}}</td>
             <td><button type="button" class="ep-linklike" data-ep-post="?c=access&amp;a=delip&amp;id={{$row.id}}">删除</button></td>
           </tr>
           {{foreachelse}}

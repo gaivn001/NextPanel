@@ -125,7 +125,7 @@ function backup_now_remote()
     </div>
     <div class="ep-card-body">
       {{if $msg}}<div class="ep-alert ep-alert-success">{{$msg|escape}}</div>{{/if}}
-      <div class="form-hint" style="margin-bottom:12px;">
+      <div class="form-hint ep-mb-3">
         远程类型对「备份恢复」页中保存位置为 <b>远程 / 本地和远程</b> 时生效；FTP 账号配置仍由「备份恢复」页维护，本页只做类型选择、SFTP/WebDAV/S3 凭据与连通测试。
         容器内访问宿主自建靶服务请使用 <code>http://host.docker.internal:端口</code>。
       </div>
@@ -133,9 +133,9 @@ function backup_now_remote()
         <label>计划任务状态</label>
         <div class="controls">
           {{if $cron_installed}}
-            <span style="color:var(--color-success,#16a34a);">/etc/cron.d/ep_backup_remote 已注册（每小时检查一次备份计划）</span>
+            <span class="text-success">/etc/cron.d/ep_backup_remote 已注册（每小时检查一次备份计划）</span>
           {{else}}
-            <span style="color:var(--color-danger);">/etc/cron.d/ep_backup_remote 未注册，保存本表单后将自动写入</span>
+            <span class="text-danger">/etc/cron.d/ep_backup_remote 未注册，保存本表单后将自动写入</span>
           {{/if}}
         </div>
       </div>

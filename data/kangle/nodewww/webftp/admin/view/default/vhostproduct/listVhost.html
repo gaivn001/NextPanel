@@ -18,8 +18,8 @@
       <h3><i data-lucide="globe"></i> 所有网站</h3>
     </div>
     <div class="ep-card-body">
-      <div class="ep-flex ep-justify-between ep-items-center ep-gap-2 ep-mb-4" style="flex-wrap:wrap;">
-        <div class="ep-flex ep-items-center ep-gap-2" style="flex-wrap:wrap;">
+      <div class="ep-flex ep-justify-between ep-items-center ep-gap-2 ep-mb-4 ep-flex-wrap">
+        <div class="ep-flex ep-items-center ep-gap-2 ep-flex-wrap">
           <form name='form1' action='?c=vhost&a=pageVhost' method='post' class="ep-search-form">
             <label>用户名或域名:</label>
             <input name='name' value='{{$name|escape}}' placeholder="输入用户名或域名">
@@ -27,7 +27,7 @@
           </form>
           <div class="ep-search-form">
             <label>选择显示:</label>
-            <select name='pagecount' data-ep-change="set_pagecount" style="width:70px;">
+            <select name='pagecount' data-ep-change="set_pagecount" class="ep-w-70">
               {{for $i=10;$i <= 60;$i++}} {{if $i%5==0}}
               <option value='{{$i}}' {{if $page_count==$i}}selected{{/if}}>{{$i}}</option>
               {{/if}} {{/for}}
@@ -35,7 +35,7 @@
             <span>行</span>
           </div>
         </div>
-        <div class="ep-flex ep-items-center ep-gap-1" style="flex-wrap:wrap;">
+        <div class="ep-flex ep-items-center ep-gap-1 ep-flex-wrap">
           <button type="button" class="btn btn-sm btn-secondary" data-ep-call="select_all" data-ep-arg0="1">全选</button>
           <button type="button" class="btn btn-sm btn-secondary" data-ep-call="select_all" data-ep-arg0="0">反选</button>
           <button type="button" class="btn btn-sm btn-danger" data-ep-call="del_checked"><i data-lucide="trash"></i> 删除</button>
@@ -100,7 +100,7 @@
               <td title="{{if $row.expire_time2 > 0}}{{date('Y-m-d H:i:s',$row.expire_time2)}}{{else}}不限{{/if}}">{{if $row.expire_time2 > 0}}{{date("Y-m-d",$row.expire_time2)}}{{else}}不限{{/if}}</td>
               <td>{{if $row.product_id == '0' || $row.product_id==0}}自由类型{{else}}{{$product[$row.product_id]['product_name']|escape}}{{/if}}</td>
               <td>
-                <select id='{{$row.uid}}' data-ep-change="setStatus" data-ep-arg0="{{$row.name|escape}}" style="width:auto;">
+                <select id='{{$row.uid}}' data-ep-change="setStatus" data-ep-arg0="{{$row.name|escape}}" class="ep-w-auto">
                   {{for $i=0; $i<4; $i++}}
                   <option value='{{$i}}' {{if $i==$row.status}}selected{{/if}}>
                     {{if $i==3}}超数据库{{elseif $i==1}}暂停{{elseif $i==2}}超流量{{else}}正常{{/if}}</option>

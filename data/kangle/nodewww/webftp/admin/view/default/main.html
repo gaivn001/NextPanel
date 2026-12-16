@@ -85,7 +85,7 @@
       <div class="stat-icon-box"><i data-lucide="layers"></i></div>
       <div class="ep-stat-info">
         <div class="stat-label">{{$lang.main_stat_cdn|default:'Intelligent CDN Nodes'}}</div>
-        <div class="stat-value">{{$cdn_nodes}}{{if $cdn_failed>0}} <span class="text-danger" style="font-size:13px">/ {{$cdn_failed}} {{$lang.main_cdn_failed|default:'failed'}}</span>{{/if}}</div>
+        <div class="stat-value">{{$cdn_nodes}}{{if $cdn_failed>0}} <span class="text-danger ep-text-sm">/ {{$cdn_failed}} {{$lang.main_cdn_failed|default:'failed'}}</span>{{/if}}</div>
         <div class="ep-stat-hint">{{if $cdn_nodes>0}}{{$lang.main_stat_cdn_synced|default:'Auto-sync enabled'}}{{else}}{{$lang.main_stat_cdn_single|default:'Single-node mode'}}{{/if}}</div>
       </div>
     </div>

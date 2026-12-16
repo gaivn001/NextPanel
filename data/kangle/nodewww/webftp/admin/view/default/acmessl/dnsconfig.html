@@ -64,9 +64,9 @@ function epSaveCred() {
   $.post('?c=acmessl&a=dnsconfigSave', data, function (r) {
     btn.disabled = false;
     if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) { r = {code: 1, msg: '返回解析失败'}; } }
-    msg.innerHTML = '<span style="color:' + (r.code == 0 ? 'var(--color-success, #16a34a)' : 'var(--color-danger, #dc2626)') + '">' + epHtml(r.msg) + '</span>';
+    msg.innerHTML = '<span class="' + (r.code == 0 ? 'text-success' : 'text-danger') + '">' + epHtml(r.msg) + '</span>';
     if (r.code == 0) setTimeout(function () { location.reload(); }, 600);
-  }, 'json').fail(function () { btn.disabled = false; msg.innerHTML = '<span style="color:var(--color-danger,#dc2626)">请求失败</span>'; });
+  }, 'json').fail(function () { btn.disabled = false; msg.innerHTML = '<span class="text-danger">请求失败</span>'; });
 }
 
 function epDelCred(id, name) {
@@ -104,8 +104,8 @@ function epTestCred(id) {
   $.post('?c=acmessl&a=dnsconfigTest', {id: id}, function (r) {
     btn.disabled = false;
     if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) { r = {code: 1, msg: '返回解析失败'}; } }
-    out.innerHTML = '<span style="color:' + (r.code == 0 ? 'var(--color-success, #16a34a)' : 'var(--color-danger, #dc2626)') + '">' + (r.code == 0 ? '✔ ' : '✘ ') + epHtml(r.msg) + '</span>';
-  }, 'json').fail(function () { btn.disabled = false; out.innerHTML = '<span style="color:var(--color-danger,#dc2626)">请求失败</span>'; });
+    out.innerHTML = '<span class="' + (r.code == 0 ? 'text-success' : 'text-danger') + '">' + (r.code == 0 ? '✔ ' : '✘ ') + epHtml(r.msg) + '</span>';
+  }, 'json').fail(function () { btn.disabled = false; out.innerHTML = '<span class="text-danger">请求失败</span>'; });
 }
 
 function epHtml(s) {
@@ -125,7 +125,7 @@ function epApply() {
     email: document.getElementById('applyEmail').value,
     no_root: document.getElementById('applyRoot').checked ? '0' : '1'
   };
-  if (!data.domain) { msg.innerHTML = '<span style="color:var(--color-danger,#dc2626)">请填写域名</span>'; return; }
+  if (!data.domain) { msg.innerHTML = '<span class="text-danger">请填写域名</span>'; return; }
   msg.innerHTML = '签发中：DNS-01 验证 + CA 签发通常需要 30~120 秒，请勿关闭页面…';
   btn.disabled = true;
   $.ajax({
@@ -137,20 +137,20 @@ function epApply() {
     success: function (r) {
       btn.disabled = false;
       if (r.code === 'throttle') {
-        msg.innerHTML = '<span style="color:var(--color-danger,#dc2626)">⛔ 已节流：' + epHtml(r.msg) + '</span>';
+        msg.innerHTML = '<span class="text-danger">⛔ 已节流：' + epHtml(r.msg) + '</span>';
         return;
       }
       if (r.code == 0) {
-        msg.innerHTML = '<span style="color:var(--color-success,#16a34a)">✔ ' + epHtml(r.msg) + '</span>';
+        msg.innerHTML = '<span class="text-success">✔ ' + epHtml(r.msg) + '</span>';
         setTimeout(function () { location.href = '?c=acmessl&a=index'; }, 1200);
       } else {
         var extra = (r.fail_count !== undefined) ? '（本轮失败 ' + r.fail_count + '/' + (r.limit || 3) + '，连错 ' + (r.limit || 3) + ' 次将节流 1 小时）' : '';
-        msg.innerHTML = '<span style="color:var(--color-danger,#dc2626)">✘ ' + epHtml(r.msg) + ' ' + epHtml(extra) + '</span>';
+        msg.innerHTML = '<span class="text-danger">✘ ' + epHtml(r.msg) + ' ' + epHtml(extra) + '</span>';
       }
     },
     error: function (x) {
       btn.disabled = false;
-      msg.innerHTML = '<span style="color:var(--color-danger,#dc2626)">请求失败：' + epHtml(x.statusText || '网络错误') + '</span>';
+      msg.innerHTML = '<span class="text-danger">请求失败：' + epHtml(x.statusText || '网络错误') + '</span>';
     }
   });
 }
@@ -184,7 +184,7 @@ document.addEventListener('DOMContentLoaded', function () {
       <div class="ep-table-responsive">
         <table class="table" cellpadding="0" cellspacing="0">
           <thead>
-            <tr><th>平台</th><th>名称</th><th>主域名</th><th>凭据（打码）</th><th>更新</th><th style="width:320px;">操作</th></tr>
+            <tr><th>平台</th><th>名称</th><th>主域名</th><th>凭据（打码）</th><th>更新</th><th class="ep-w-320">操作</th></tr>
           </thead>
           <tbody>
             {{foreach from=$creds item=c}}
@@ -192,7 +192,7 @@ document.addEventListener('DOMContentLoaded', function () {
               <td><strong>{{$c.label}}</strong>{{if $c.is_default}} <span class="badge">默认</span>{{/if}}</td>
               <td>{{$c.name|escape}}</td>
               <td>{{$c.domain|escape}}</td>
-              <td>{{foreach from=$c.preview item=pv}}<div style="font-size:12px;">{{$pv|escape}}</div>{{/foreach}}<div id="testResult-{{$c.id}}" style="margin-top:4px;font-size:12px;"></div></td>
+              <td>{{foreach from=$c.preview item=pv}}<div class="ep-text-xs">{{$pv|escape}}</div>{{/foreach}}<div id="testResult-{{$c.id}}" class="ep-mt-1 ep-text-xs"></div></td>
               <td>{{if $c.upd_time}}{{$c.upd_time|date_format:"%Y-%m-%d %H:%M"}}{{/if}}</td>
               <td>
                 <div class="ep-flex ep-gap-2 ep-flex-wrap">
@@ -261,7 +261,7 @@ document.addEventListener('DOMContentLoaded', function () {
             <div class="provider-fields" data-provider="{{$pk}}" style="display:none;">
               {{foreach from=$pd.fields item=f}}
               <div class="form-group">
-                <label>{{$f.label}}{{if $f.required}}<span style="color:var(--color-danger,#dc2626);"> *</span>{{/if}}</label>
+                <label>{{$f.label}}{{if $f.required}}<span class="text-danger"> *</span>{{/if}}</label>
                 <div class="controls">
                   <input type="{{if $f.secret}}password{{else}}text{{/if}}" name="fields[{{$f.key}}]"
                     autocomplete="new-password"
@@ -357,7 +357,7 @@ document.addEventListener('DOMContentLoaded', function () {
     <div class="ep-card-body">
       <div class="ep-table-responsive">
         <table class="table" cellpadding="0" cellspacing="0">
-          <thead><tr><th>域名</th><th>失败次数</th><th>剩余冷却</th><th>最后错误</th><th>平台/CA</th><th style="width:120px;">操作</th></tr></thead>
+          <thead><tr><th>域名</th><th>失败次数</th><th>剩余冷却</th><th>最后错误</th><th>平台/CA</th><th class="ep-w-120">操作</th></tr></thead>
           <tbody>
             {{foreach from=$blocked item=b}}
             <tr>

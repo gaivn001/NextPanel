@@ -17,7 +17,7 @@ function epLoad() {
   $.get('?c=acmessl&a=dnsList', {cred: cred, domain: domain, host: host}, function (r) {
     if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) { r = {code: 1, msg: '返回解析失败', rows: []}; } }
     if (r.code != 0) {
-      box.innerHTML = '<tr><td colspan="6"><span style="color:var(--color-danger,#dc2626)">✘ ' + epHtml(r.msg) + '</span></td></tr>';
+      box.innerHTML = '<tr><td colspan="6"><span class="text-danger">✘ ' + epHtml(r.msg) + '</span></td></tr>';
       return;
     }
     if (!r.rows || !r.rows.length) {
@@ -28,10 +28,10 @@ function epLoad() {
     for (var i = 0; i < r.rows.length; i++) {
       var x = r.rows[i];
       var isAcme = String(x.name).indexOf('_acme-challenge') === 0;
-      html += '<tr' + (isAcme ? ' style="background:var(--color-brand-subtle);"' : '') + '>'
+      html += '<tr' + (isAcme ? ' class="ep-row-highlight"' : '') + '>'
         + '<td><code>' + epHtml(x.name) + '</code>' + (isAcme ? ' <span class="badge">ACME</span>' : '') + '</td>'
         + '<td>' + epHtml(x.type) + '</td>'
-        + '<td style="word-break:break-all;">' + epHtml(x.value) + '</td>'
+        + '<td class="ep-break-all">' + epHtml(x.value) + '</td>'
         + '<td>' + epHtml(x.ttl) + '</td>'
         + '<td>' + epHtml(x.id) + '</td>'
         + '<td><button type="button" class="btn btn-sm btn-danger" data-ep-call="epDel" data-rid="' + epHtml(x.id) + '" data-zone="' + epHtml(r.zone_id || r.zone || domain) + '">删除</button></td>'
@@ -40,7 +40,7 @@ function epLoad() {
     box.innerHTML = html;
     if (window.lucide) lucide.createIcons();
   }, 'json').fail(function () {
-    box.innerHTML = '<tr><td colspan="6"><span style="color:var(--color-danger,#dc2626)">请求失败</span></td></tr>';
+    box.innerHTML = '<tr><td colspan="6"><span class="text-danger">请求失败</span></td></tr>';
   });
 }
 
@@ -114,7 +114,7 @@ function epDel(btn) {
       <div class="ep-table-responsive ep-mt-4">
         <table class="table" cellpadding="0" cellspacing="0">
           <thead>
-            <tr><th>名称</th><th>类型</th><th>值</th><th>TTL</th><th>记录 ID</th><th style="width:110px;">操作</th></tr>
+            <tr><th>名称</th><th>类型</th><th>值</th><th>TTL</th><th>记录 ID</th><th class="ep-w-110">操作</th></tr>
           </thead>
           <tbody id="dnsRows">
             <tr><td colspan="6">选择凭据并填写域名后点击「查询记录」。</td></tr>

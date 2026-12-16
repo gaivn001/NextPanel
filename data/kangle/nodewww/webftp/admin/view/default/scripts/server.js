@@ -162,7 +162,7 @@ function server_init()
 					}
 					next();
 				}).fail(function() {
-					$(".epdlg-content").append('<span style="color:var(--color-danger)">请求失败</span><br>');
+					$(".epdlg-content").append('<span class="text-danger">请求失败</span><br>');
 				});
 			}
 			next();

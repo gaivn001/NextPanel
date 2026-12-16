@@ -48,7 +48,7 @@
             </tr>
             {{/foreach}}
             <tr>
-              <td colspan="9" style="text-align:right;">
+              <td colspan="9" class="ep-text-right">
                 {{if $page>1}}<a href='?c=record&a=recordPageList&page=0&order={{$order}}'>首页</a>
                 <a href='?c=record&a=recordPageList&page={{$page-1}}&order={{$order}}'>上一页</a>{{else}}首页 上一页{{/if}}
                 {{if $page!=$total_page}}<a href='?c=record&a=recordPageList&page={{$page+1}}&order={{$order}}'>下一页</a>
