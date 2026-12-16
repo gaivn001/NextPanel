@@ -149,6 +149,11 @@ class SessionControl extends Control
 
 	public function upgrade()
 	{
+		/* 禁止匿名 GET 触发库结构升级：登录流程（login()）会在口令验证通过后
+		 * 自动执行 upgrade_sql()；该动作只保留给已登录管理员的显式 POST，
+		 * 匿名请求不得进入写库/装计划任务路径。 */
+		$this->require_post();
+		needRole('admin');
 		$config_file = dirname(dirname(dirname(__FILE__))) . '/config.php';
 
 		if (!file_exists($config_file)) {
@@ -383,7 +388,18 @@ class SessionControl extends Control
 		$this->require_post();
 		ep_session_start();
 		session_unset();
-		session_destroy();
+		/* 清空数据并轮换会话 ID（旧会话文件被删除），而不是仅 session_destroy()：
+		 * 销毁后会话状态为 PHP_SESSION_NONE，紧接着渲染登录页时 csrf_token() 生成的
+		 * 隐藏域 token 只写进内存数组、不会落盘；用户提交登录表单时新会话里没有
+		 * 该 token，会被 CSRF 守卫 403 拒绝。保持 ACTIVE 让登录页 token 可持久化，
+		 * 旧角色/数据已清空且旧会话 ID 失效，退出登录语义不变。 */
+		if (session_status() === PHP_SESSION_ACTIVE && !headers_sent()) {
+			@session_regenerate_id(true);
+		}
+		else {
+			@session_destroy();
+		}
+
 		return $this->loginForm();
 	}
 

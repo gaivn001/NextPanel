@@ -232,6 +232,8 @@ class ShellControl extends Control
 	 */
 	public function query()
 	{
+		// 长任务执行期间每 2s 轮询一次；只读会话，先释放文件会话锁再查询 WHM。
+		ep_session_release_lock();
 		$vh = getRole('vhost');
 		$session = filterParam(ep_request_str('session', '', null, false));
 		$result = apicall('shell', 'query', array($session, $vh));

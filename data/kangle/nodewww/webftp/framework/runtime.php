@@ -3376,6 +3376,34 @@ function ep_log_dir()
 	return is_dir($dir) ? $dir : null;
 }
 
+/**
+ * 低负载优化：仅在目录权限与期望值不一致时才执行 chmod。
+ *
+ * 目录刚 is_dir() 过时 fileperms() 命中 PHP stat 缓存，不产生新 syscall；
+ * 权限已正确时跳过 chmod，避免每请求刷新计划目录 ctime/inode 元数据。
+ * 外部把权限放宽后仍会在下一次调用收紧回来，安全语义不变。
+ *
+ * @param string $dir  目录路径
+ * @param int    $mode 期望权限位（含 sticky，如 0700 / 01777）
+ * @return bool chmod 后（或本来就）满足期望权限返回 true
+ */
+function ep_ensure_dir_mode($dir, $mode)
+{
+	$mode = intval($mode) & 07777;
+	$perms = @fileperms($dir);
+
+	if ($perms !== false && ($perms & 07777) === $mode) {
+		return true;
+	}
+
+	if (!@chmod($dir, $mode)) {
+		return false;
+	}
+
+	$perms = @fileperms($dir);
+	return $perms !== false && ($perms & 07777) === $mode;
+}
+
 function ep_log_error($message)
 {
 	$line = '[' . date('Y-m-d H:i:s') . '][' . ep_request_id() . '] ' . $message . PHP_EOL;
@@ -3509,13 +3537,11 @@ if (!is_dir($__ep_session_dir)) {
 /* 面板以 root 运行时把会话目录收紧到 0700：01777 允许同机站点用户预置
  * sess_<id> 文件，use_strict_mode 会把“已存在”的文件当成合法会话，进而
  * 伪造管理员会话。非 root 部署保持 1777 以兼容多用户 php-fpm，sticky 位
- * 至少阻止其他用户删除/替换已有会话文件。 */
-if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
-	@chmod($__ep_session_dir, 0700);
-}
-else {
-	@chmod($__ep_session_dir, 01777);
-}
+ * 至少阻止其他用户删除/替换已有会话文件。
+ * 低负载：仅在权限不一致时才 chmod（见 ep_ensure_dir_mode）。 */
+$__ep_session_mode = (function_exists('posix_geteuid') && posix_geteuid() === 0) ? 0700 : 01777;
+ep_ensure_dir_mode($__ep_session_dir, $__ep_session_mode);
+unset($__ep_session_mode);
 session_save_path($__ep_session_dir . '/');
 /* T05-M1：会话 Cookie 安全属性。secure 跟随 is_https()（已识别代理的
  * X-Forwarded-Proto / X-Client-Scheme）HTTPS 终止于反向代理时也能正确标记；

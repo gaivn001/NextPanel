@@ -24,6 +24,9 @@ class CapabilityControl extends Control
 
 	public function capabilityGet()
 	{
+		// 高频轮询（5s）：构造期已完成鉴权，后续只读会话。先释放文件会话锁，
+		// 避免等待 WHM 返回期间阻塞同浏览器其它标签页的并发请求。
+		ep_session_release_lock();
 		header('Content-Type: application/json; charset=utf-8');
 
 		if (!$this->whm) {

@@ -24,17 +24,14 @@ class SettingDAO extends DAO
 
 	public function get($name)
 	{
-		if (self::$all_cache !== null) {
-			return isset(self::$all_cache[$name]) ? self::$all_cache[$name] : null;
+		/* 低负载优化：首次 get() 就把整张小表读入请求级缓存，后续同请求内
+		 * view_dir / title / geo 缓存 / 登录开关等多次 get() 不再逐条 SELECT。
+		 * 设置表规模很小（数十行以内），一次全表读取比多次单行查询更省。 */
+		if (self::$all_cache === null) {
+			$this->getAll();
 		}
 
-		$ret = $this->getData2(array('value'), $this->getFieldValue2('name', $name), 'row');
-
-		if (!$ret) {
-			return null;
-		}
-
-		return $ret['value'];
+		return isset(self::$all_cache[$name]) ? self::$all_cache[$name] : null;
 	}
 
 	/**

@@ -1,0 +1,89 @@
+<?php
+/**
+ * 高频 AJAX 轮询接口的会话锁释放回归（高并发）。
+ *
+ * 这些接口被前端定时轮询（1s-5s 一次），且会在请求内同步等待 WHM 远端响应：
+ *   - vhost capability::capabilityGet (5s)
+ *   - vhost shell::query (2s，长任务执行期间)
+ *   - vhost webapp::ajaxCheckAppinstall (2-3s，卸载/安装状态)
+ *   - admin migrate::whmQuery (1s，迁移任务执行期间)
+ * 它们只读取会话做鉴权，之后不再写会话；若一直持有文件会话的独占锁，
+ * 同一浏览器的其它标签页/请求都会被串行阻塞。必须在慢调用之前释放锁。
+ *
+ * 反例：webapp::ajaxCheckDownload 完成时会 unset $_SESSION['webapp_download']，
+ * 释放过早会把这次写入丢掉，因此明确不应在该动作内释放。
+ */
+$root = dirname(__DIR__, 2);
+$web = $root . '/data/kangle/nodewww/webftp';
+
+function polling_extract_body($src, $method)
+{
+	$needle = 'function ' . $method . '(';
+	$pos = strpos($src, $needle);
+	if ($pos === false) {
+		return null;
+	}
+	$start = strpos($src, '{', $pos);
+	if ($start === false) {
+		return null;
+	}
+	$depth = 0;
+	$len = strlen($src);
+	for ($i = $start; $i < $len; $i++) {
+		if ($src[$i] === '{') {
+			$depth++;
+		}
+		else if ($src[$i] === '}') {
+			$depth--;
+			if ($depth === 0) {
+				return substr($src, $start, $i - $start + 1);
+			}
+		}
+	}
+	return null;
+}
+
+$cases = array(
+	array('vhost/control/capability.ctl.php', 'capabilityGet', '$this->whm->call'),
+	array('vhost/control/shell.ctl.php', 'query', "apicall('shell'"),
+	array('vhost/control/webapp.ctl.php', 'ajaxCheckAppinstall', '$whm->call'),
+	array('admin/control/migrate.ctl.php', 'whmQuery', '$this->callWhm'),
+);
+
+$pass = 0;
+$fail = 0;
+function polling_check($label, $actual, $expected = true)
+{
+	global $pass, $fail;
+	if ($actual === $expected) {
+		++$pass;
+		echo "[PASS] $label\n";
+	}
+	else {
+		++$fail;
+		echo '[FAIL] ' . $label . ' expected=' . var_export($expected, true)
+			. ' actual=' . var_export($actual, true) . "\n";
+	}
+}
+
+foreach ($cases as $case) {
+	list($rel, $method, $slow_marker) = $case;
+	$src = (string) @file_get_contents($web . '/' . $rel);
+	$body = polling_extract_body($src, $method);
+
+	$has_release = $body !== null && strpos($body, 'ep_session_release_lock()') !== false;
+	$release_pos = $has_release ? strpos($body, 'ep_session_release_lock()') : -1;
+	$slow_pos = ($body !== null) ? strpos($body, $slow_marker) : false;
+
+	polling_check($rel . '::' . $method . ' 调用 ep_session_release_lock()', $has_release);
+	polling_check($rel . '::' . $method . ' 在慢调用之前释放会话锁',
+		$release_pos !== -1 && $slow_pos !== false && $release_pos < $slow_pos);
+}
+
+$dl_src = (string) @file_get_contents($web . '/vhost/control/webapp.ctl.php');
+$dl_body = polling_extract_body($dl_src, 'ajaxCheckDownload');
+polling_check('webapp::ajaxCheckDownload 不提前释放（完成后仍需写会话）',
+	$dl_body !== null && strpos($dl_body, 'ep_session_release_lock()') === false);
+
+printf("\nPHP polling_session_lock_test: PASS=%d FAIL=%d\n", $pass, $fail);
+exit($fail === 0 ? 0 : 1);

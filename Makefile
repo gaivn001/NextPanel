@@ -154,6 +154,9 @@ php-test: ## PHP 纯函数单元测试（pathguard / urlguard / process 等零�
 		php tests/php/mysqlcnf_test.php && php tests/php/safe_cron_test.php && \
 		php tests/php/safe_webapp_test.php && php tests/php/da_api_test.php && php tests/php/session_logout_test.php && php tests/php/sso_session_test.php && php tests/php/acme_output_test.php && \
 		php tests/php/phpset_ini_test.php && php tests/php/session_lock_test.php && \
+		php tests/php/logout_csrf_test.php && php tests/php/upgrade_guard_test.php && \
+		php tests/php/setting_cache_test.php && php tests/php/session_dir_mode_test.php && \
+		php tests/php/polling_session_lock_test.php && \
 		php tests/php/isolate_test.php && php tests/php/assetver_test.php && \
 		php tests/php/smarty_test.php && \
 		if command -v timeout >/dev/null 2>&1; then timeout 60 php tests/php/process_test.php; \

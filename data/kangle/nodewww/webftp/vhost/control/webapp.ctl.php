@@ -333,6 +333,8 @@ class WebappControl extends Control
 
 	public function ajaxCheckAppinstall()
 	{
+		// 安装/卸载状态轮询（2-3s）：只读会话，先释放文件会话锁再等远端 WHM 返回。
+		ep_session_release_lock();
 		$node_name = apicall('vhost', 'getNode', array(getRole('vhost')));
 		$whm = apicall('nodes', 'makeWhm', array($node_name));
 

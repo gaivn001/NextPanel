@@ -185,8 +185,18 @@ class SessionControl extends Control
 	public function logout()
 	{
 		$this->require_post();
+		ep_session_start();
 		session_unset();
-		session_destroy();
+		/* 与 admin 端一致：清空数据并轮换会话 ID，保持会话 ACTIVE，让随后
+		 * 登录页现场生成的 CSRF token 能够落盘并被下一次 POST 登录校验接受
+		 * （仅 session_destroy() 会让 token 只留在内存、登录表单提交即 403）。 */
+		if (session_status() === PHP_SESSION_ACTIVE && !headers_sent()) {
+			@session_regenerate_id(true);
+		}
+		else {
+			@session_destroy();
+		}
+
 		return $this->loginForm();
 	}
 

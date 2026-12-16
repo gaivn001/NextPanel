@@ -543,6 +543,9 @@ class MigrateControl extends Control
 
 	public function whmQuery()
 	{
+		// 迁移任务执行期间每 1s 轮询一次；构造函数已把会话默认值写完，
+		// 本动作后续只读迁移参数，先释放文件会话锁避免阻塞同浏览器其它请求。
+		ep_session_release_lock();
 		// trim() 参数加 is_scalar 守卫：PHP 8 下 $_* 可能为数组，trim(array) 抛 TypeError，未定义或数组时降级为空串。
 		$arr['session'] = $session = ep_request_str('session');
 		/* B5（上游 :375 对齐）：$vh 进 callWhm 参数与 shell query，白名单化 */

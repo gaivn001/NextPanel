@@ -26,6 +26,21 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 高并发：新增高频 AJAX 轮询接口的会话锁提前释放——`vhost capability::capabilityGet`
+  （5s）、`vhost shell::query`（2s，长任务期间）、`vhost webapp::ajaxCheckAppinstall`
+  （2-3s）、`admin migrate::whmQuery`（1s）。这些动作只读会话完成鉴权，释放文件型
+  会话锁后等待远端 WHM 返回，不再阻塞同浏览器其它标签页/请求；会写
+  `$_SESSION['webapp_download']` 的 `ajaxCheckDownload` 明确不释放。
+  `polling_session_lock_test` 为 `PASS=9 FAIL=0`。
+- 低负载：`SettingDAO::get()` 首次读取即用一次全表 SELECT 填充请求级 `all_cache`，
+  同一请求内后续 `view_dir` / `title` / geo 缓存 / 登录开关等多次 `get()` 直接命中
+  内存，不再逐条查询 SQLite；`add()` / `_setStackValue()` 仍清空缓存保证写后读一致。
+  探针用计数子类证明旧实现 3 次 `get()` 发 3 次 SELECT，修复后仅 1 次，
+  `setting_cache_test` 为 `PASS=12 FAIL=0`。
+- 低负载：会话目录权限收敛改走 `ep_ensure_dir_mode()`，先读 `fileperms()`
+  （命中 stat 缓存）判断，权限已正确（root 0700 / 非 root 01777）时跳过 `chmod`，
+  不再每请求刷新目录 ctime/inode 元数据；外部放宽权限仍会被下一次请求收紧回来。
+  `session_dir_mode_test` 为 `PASS=6 FAIL=0`。
 - 高并发：新增幂等原语 `ep_session_release_lock()`，站点大文件下载
   （`vhost webftp downfile`）与后台日志轮询（`admincron logdata`）在读完会话
   后提前释放文件型会话锁，避免同一浏览器的多标签页 / AJAX 请求被串行排队。
@@ -38,6 +53,19 @@
   避免每请求 `file()` 读盘，文件变更后自动刷新。
 
 ### Fixed
+- 退出登录后首次提交登录表单被 CSRF 守卫 403 拒绝。两端 `logout()` 原先在
+  `session_unset()` 后调用 `session_destroy()`，随即渲染登录页——此时会话状态
+  已是 `PHP_SESSION_NONE`，登录页 `csrf_token()` 现场生成的隐藏域 token 只写进
+  内存数组、请求结束不会落盘；下一次 POST 登录携带该 token，而新会话里没有它，
+  校验失败。现改为清空数据并把会话 ID 轮换（旧会话文件删除）且保持会话 ACTIVE，
+  旧角色/数据清零、旧 ID 失效的退出语义不变，登录页 token 可持久化通过校验。
+  `logout_csrf_test` 旧实现 RED 为 `PASS=6 FAIL=6`，修复后 `PASS=12 FAIL=0`。
+- 管理端 `SessionControl::upgrade()` 可被匿名 GET 直接触发库结构升级：
+  `upgrade.php` 虽已收敛为跳转登录页，控制器动作仍可经
+  `admin/?c=session&a=upgrade` 调用，模块版本不一致时会执行 `upgrade_sql()`、
+  写版本号并安装计划任务（登录流程本就会在口令验证通过后自动升级）。该动作
+  现要求 `require_post()` + `needRole('admin')`；`upgrade_guard_test` 旧实现 RED
+  为 `PASS=1 FAIL=4`，修复后 `PASS=5 FAIL=0`（已登录管理员 POST 路径保留）。
 - 站点 PHP 设置页读取当前 ini 值时，配置键直接拼进正则
   （`preg_match("/$name = (.*)/", ...)`）未做 `preg_quote`：含 `.` 的键
   会把 `.` 当通配误匹配其它行（`opcache.enable` 中 `opcacheXenable`），含
