@@ -1389,6 +1389,7 @@ function ep_probe_extract($src, $needle)
 }
 class EpProbeExit extends Exception {}
 function ep_probe_exit($msg = '') { throw new EpProbeExit(strval($msg)); }
+function ep_session_release_lock() { return true; }
 function ep_request_str($key, $default = '')
 {
     return isset($_REQUEST[$key]) && is_scalar($_REQUEST[$key]) ? trim(strval($_REQUEST[$key])) : $default;
@@ -1633,6 +1634,7 @@ function ep_probe_extract($src, $needle)
 }
 class EpProbeExit extends Exception {}
 function ep_probe_exit($msg = '') { throw new EpProbeExit(strval($msg)); }
+function ep_session_release_lock() { return true; }
 function getRole($role)
 {
     return $role === 'admin' ? $GLOBALS['admin'] : 'tenant-a';
