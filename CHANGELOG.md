@@ -65,6 +65,18 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全：预设安全保护新增「防污染攻击」防护层：
+  - **Host 头白名单**：`SecpresetAPI` 读取站点 vhostinfo 已绑定域名生成 `Host` 允许正则
+    （支持 `*.domain` 与 `:port`，忽略 `server://` 非域名行；无域名/通配 `*` 时跳过或自动
+    移除旧链），在 `!sec_preset_deny` 写入 `secpreset_host_guard_v1`（revers deny），阻止
+    未绑定 Host 命中默认站点导致 Host 头缓存污染/域名投毒；域名绑定/解绑后由
+    `domain.ctl` 调用新增 `secpreset::refreshHostGuard()` 原子 `editChain`/删除刷新并同步。
+  - **污染型重写头拦截**：拒绝携带 `X-Original-URL`、`X-Rewrite-URL` 的请求（Web 预设
+    与 CDN 边缘防护表同步覆盖），阻断借重写头污染路由/缓存的常见攻击。
+  - **响应防缓存污染**：新增站点级 response 访问链 `secpreset_resp_nocache_v1`，
+    对带 `Set-Cookie` 的响应打 `nocache,nodiskcache`，防止共享缓存保存个性化/会话
+    响应（缓存投毒与用户数据泄露）。
+  - 回归：`security_preset_test` 63 PASS、`security_preset_ext_test` 41 PASS。
 - 安全 + 可靠性：预设安全保护支持档位切换并补强制裁绕过面：
   - 修复 balanced→strict / strict→balanced 切换不生效：旧实现预设链使用固定名称且
     `applyToVhost()` 只判断链是否存在，切换档位时已存在的防 CC 50/10、IP 频控

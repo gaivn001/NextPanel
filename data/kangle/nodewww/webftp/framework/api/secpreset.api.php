@@ -39,6 +39,10 @@ class SecpresetAPI extends API
 	const CHAIN_SCANNER = 'secpreset_scanner_v1';
 	const CHAIN_METHOD_PREFIX = 'secpreset_method_';
 	const CHAIN_CC_PATHINFO = 'secpreset_cc_pathinfo_v1';
+	const CHAIN_HOST_GUARD = 'secpreset_host_guard_v1';
+	const CHAIN_POISON_XORIG = 'secpreset_poison_xorig_v1';
+	const CHAIN_POISON_XREWRITE = 'secpreset_poison_xrewrite_v1';
+	const CHAIN_CACHE_GUARD = 'secpreset_resp_nocache_v1';
 	const META_STRICT = 'secpreset_mode_strict_v1';
 	const META_BALANCED = 'secpreset_mode_balanced_v1';
 
@@ -275,6 +279,181 @@ class SecpresetAPI extends API
 	}
 
 	/**
+	 * 依据站点已绑定域名生成 Host 白名单正则（防 Host 头缓存污染）。
+	 *
+	 * 无域名、通配 '*' 或超大规模域名列表返回空串（跳过 Host 限制，
+	 * 避免误封）；普通域名与 *.example.com 泛域名转为精确/子域正则，
+	 * 允许带 :port 后缀，大小写不敏感由链模型 nc=1 控制。
+	 */
+	private function hostAllowPattern($vhost)
+	{
+		if (!function_exists('daocall')) {
+			return '';
+		}
+
+		$rows = daocall('vhostinfo', 'getInfo', array($vhost, 0));
+
+		if (!is_array($rows)) {
+			return '';
+		}
+
+		$alts = array();
+		$seen = array();
+
+		foreach ($rows as $row) {
+			if (!is_array($row) || !isset($row['name']) || !is_scalar($row['name'])) {
+				continue;
+			}
+
+			if (isset($row['type']) && intval($row['type']) !== 0) {
+				continue;
+			}
+
+			$name = strtolower(trim(strval($row['name'])));
+
+			if ($name === '' || $name === '*' || $name === '*.' || strlen($name) > 253
+				|| !preg_match('/^[a-z0-9*._-]+$/', $name)) {
+				if ($name === '*' || $name === '*.') {
+					return '';
+				}
+				continue;
+			}
+
+			if (strpos($name, '*') !== false && strpos($name, '*.') !== 0) {
+				continue;
+			}
+
+			if (strpos($name, '*.') === 0) {
+				$base = substr($name, 2);
+
+				if ($base === '' || strpos($base, '*') !== false) {
+					continue;
+				}
+
+				$pat = '[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?\.' . preg_quote($base, '/');
+			}
+			else {
+				$pat = preg_quote($name, '/');
+			}
+
+			if (!isset($seen[$pat])) {
+				$seen[$pat] = true;
+				$alts[] = $pat;
+			}
+		}
+
+		if (empty($alts) || count($alts) > 200) {
+			return '';
+		}
+
+		return '^(?:' . implode('|', $alts) . ')(?::[0-9]{1,5})?$';
+	}
+
+	/**
+	 * 域名绑定/解绑后刷新站点 Host 白名单链（仅当 Web 预设启用时生效）。
+	 * 通过与 applyToVhost 相同的 !sec_preset_deny 表写入，并同步 CDN。
+	 */
+	public function refreshHostGuard($vhost)
+	{
+		$vhost = is_string($vhost) ? trim($vhost) : '';
+
+		if (!$this->validVhost($vhost)) {
+			return array('ok' => false, 'skipped' => false, 'changed' => false, 'vhost' => $vhost, 'errors' => array('非法站点名'));
+		}
+
+		$mode = function_exists('daocall') ? daocall('setting', 'get', array('security_preset_mode')) : '';
+		$mode = strtolower(trim(is_scalar($mode) ? strval($mode) : ''));
+
+		if (!in_array($mode, array(self::MODE_STRICT, self::MODE_BALANCED), true)) {
+			// 仅启用 CDN 预设时也会向站点下发 Web 防护，域名变化同样需要刷新 Host 白名单。
+			$mode = function_exists('daocall') ? daocall('setting', 'get', array('cdn_preset_mode')) : '';
+			$mode = strtolower(trim(is_scalar($mode) ? strval($mode) : ''));
+		}
+
+		if (!in_array($mode, array(self::MODE_STRICT, self::MODE_BALANCED), true)) {
+			return array('ok' => true, 'skipped' => true, 'changed' => false, 'vhost' => $vhost, 'errors' => array());
+		}
+
+		$pattern = $this->hostAllowPattern($vhost);
+		load_lib('pub:access');
+		$access = new Access($vhost);
+		$tables = $access->listTable();
+		$tableMap = array();
+
+		if (is_array($tables)) {
+			foreach ($tables as $t) {
+				if (is_scalar($t)) {
+					$tableMap[strval($t)] = true;
+				}
+			}
+		}
+
+		$errors = array();
+		$changed = false;
+		$exists = isset($tableMap[self::TABLE_DENY]) && $access->findChain(self::TABLE_DENY, self::CHAIN_HOST_GUARD);
+
+		if ($pattern === '') {
+			/* 通配域名/无绑定域名：移除旧 Host 白名单，避免后续绑定泛域名被误封。 */
+			if ($exists) {
+				if ($access->delChainByName(self::TABLE_DENY, self::CHAIN_HOST_GUARD)) {
+					$changed = true;
+				}
+				else {
+					$errors[] = '移除 Host 白名单失败';
+				}
+			}
+		}
+		else if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $errors)) {
+			$arr = array('action' => 'deny', 'name' => self::CHAIN_HOST_GUARD);
+			$models = array('acl_header' => array(
+				'header' => 'Host',
+				'revers' => 1,
+				'regex' => 1,
+				'nc' => 1,
+				'val' => $pattern,
+			));
+
+			if ($exists) {
+				if ($access->editChain(self::TABLE_DENY, $arr, $models)) {
+					$changed = true;
+				}
+				else {
+					$errors[] = '更新 Host 白名单失败';
+				}
+			}
+			else {
+				if ($access->addChain(self::TABLE_DENY, $arr, $models)) {
+					$changed = true;
+				}
+				else {
+					$errors[] = '写入 Host 白名单失败';
+				}
+			}
+
+			if (empty($errors)) {
+				$mount = $this->ensureMount($access, self::TABLE_DENY, $errors);
+
+				if ($mount === 'added') {
+					$changed = true;
+				}
+				else if ($mount === false && empty($errors)) {
+					$errors[] = '挂载 Host 白名单表失败';
+				}
+			}
+		}
+
+		if (!empty($errors)) {
+			return array('ok' => false, 'skipped' => false, 'changed' => $changed, 'vhost' => $vhost, 'errors' => $errors);
+		}
+
+		if ($changed) {
+			apicall('vhost', 'updateVhostSyncseq', array($vhost));
+		}
+
+		return array('ok' => true, 'skipped' => false, 'changed' => $changed, 'vhost' => $vhost, 'errors' => array());
+	}
+
+	/**
 	 * 为单个站点应用安全预设（幂等）。
 	 *
 	 * @param string $vhost 站点名
@@ -326,6 +505,7 @@ class SecpresetAPI extends API
 		// 避免首次应用覆盖站点既有的自定义 CC 配置。
 		$updateManaged = $modeChanged;
 		$updateCC = ($currentMarker !== '' && $currentMarker !== $mode);
+		$hostPattern = $this->hostAllowPattern($vhost);
 
 		/* ── 1. 防 CC ─────────────────────────────────────────── */
 		$ccErrors = array();
@@ -770,6 +950,143 @@ class SecpresetAPI extends API
 		}
 		else {
 			$this->applyFeatureState($res, 'scanners', $scanAdded ? 'applied' : 'skipped');
+		}
+
+		/* ── 8. Host 头白名单（防 Host 头缓存污染/域名投毒）──────── */
+		$hostErrors = array();
+		$hostAdded = false;
+		$hostExists = $access->findChain(self::TABLE_DENY, self::CHAIN_HOST_GUARD);
+
+		if ($hostPattern !== '') {
+			if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $hostErrors)) {
+				if (!$hostExists) {
+					if ($access->addChain(self::TABLE_DENY, array(
+						'action' => 'deny',
+						'name' => self::CHAIN_HOST_GUARD,
+					), array('acl_header' => array(
+						'header' => 'Host',
+						'revers' => 1,
+						'regex' => 1,
+						'nc' => 1,
+						'val' => $hostPattern,
+					)))) {
+						$hostAdded = true;
+					}
+					else {
+						$hostErrors[] = 'Host 白名单规则写入失败';
+					}
+				}
+
+				if (empty($hostErrors)) {
+					$mount = $this->ensureMount($access, self::TABLE_DENY, $hostErrors);
+
+					if ($mount === false) {
+						$hostErrors[] = '挂载 Host 白名单表失败';
+					}
+					else if ($mount === 'added') {
+						$hostAdded = true;
+					}
+				}
+			}
+		}
+		else if ($hostExists) {
+			if ($access->delChainByName(self::TABLE_DENY, self::CHAIN_HOST_GUARD)) {
+				$res['changed'] = true;
+			}
+			else {
+				$hostErrors[] = '移除旧 Host 白名单失败';
+			}
+		}
+
+		if (!empty($hostErrors)) {
+			$res['errors'] = array_merge($res['errors'], $hostErrors);
+			$this->applyFeatureState($res, 'host_guard', 'failed');
+		}
+		else {
+			$this->applyFeatureState($res, 'host_guard', $hostAdded ? 'applied' : 'skipped');
+		}
+
+		/* ── 9. 污染型重写头拦截（X-Original-URL / X-Rewrite-URL）── */
+		$poisonErrors = array();
+		$poisonAdded = false;
+		$poisonRules = array(
+			self::CHAIN_POISON_XORIG => 'X-Original-URL',
+			self::CHAIN_POISON_XREWRITE => 'X-Rewrite-URL',
+		);
+
+		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $poisonErrors)) {
+			foreach ($poisonRules as $chainName => $headerName) {
+				if (!$access->findChain(self::TABLE_DENY, $chainName)) {
+					if ($access->addChain(self::TABLE_DENY, array(
+						'action' => 'deny',
+						'name' => $chainName,
+					), array('acl_header' => array(
+						'header' => $headerName,
+						'regex' => 1,
+						'nc' => 1,
+						'val' => '.*',
+					)))) {
+						$poisonAdded = true;
+					}
+					else {
+						$poisonErrors[] = '污染头拦截规则写入失败: ' . $headerName;
+					}
+				}
+			}
+
+			if (empty($poisonErrors)) {
+				$mount = $this->ensureMount($access, self::TABLE_DENY, $poisonErrors);
+
+				if ($mount === false) {
+					$poisonErrors[] = '挂载污染头拦截表失败';
+				}
+				else if ($mount === 'added') {
+					$poisonAdded = true;
+				}
+			}
+		}
+
+		if (!empty($poisonErrors)) {
+			$res['errors'] = array_merge($res['errors'], $poisonErrors);
+			$this->applyFeatureState($res, 'poison_headers', 'failed');
+		}
+		else {
+			$this->applyFeatureState($res, 'poison_headers', $poisonAdded ? 'applied' : 'skipped');
+		}
+
+		/* ── 10. 响应缓存防污染：Set-Cookie 响应禁止共享缓存 ─────── */
+		$cacheErrors = array();
+		$cacheAdded = false;
+		$respAccess = new Access($vhost, 'response');
+
+		if (!$respAccess->findChain('BEGIN', self::CHAIN_CACHE_GUARD)) {
+			$cacheModels = array(
+				'acl_header' => array(
+					'header' => 'Set-Cookie',
+					'regex' => 1,
+					'nc' => 1,
+					'val' => '.*',
+				),
+				'mark_response_flag' => array('flagvalue' => 'nocache,nodiskcache,'),
+			);
+
+			if ($respAccess->addChain('BEGIN', array(
+				'action' => 'continue',
+				'name' => self::CHAIN_CACHE_GUARD,
+			), $cacheModels)) {
+				$cacheAdded = true;
+			}
+			else {
+				$cacheErrors[] = 'Set-Cookie 防缓存响应链写入失败';
+			}
+		}
+
+		if (!empty($cacheErrors)) {
+			$res['errors'] = array_merge($res['errors'], $cacheErrors);
+			$this->applyFeatureState($res, 'cache_guard', 'failed');
+		}
+		else {
+			$this->applyFeatureState($res, 'cache_guard', $cacheAdded ? 'applied' : 'skipped');
 		}
 
 		if ($res['ok']) {

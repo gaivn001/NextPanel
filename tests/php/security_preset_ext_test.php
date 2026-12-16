@@ -292,7 +292,7 @@ if (class_exists('CdnpresetAPI')) {
 		is_array($r) && !empty($r['ok']) && !empty($r['changed'])
 		&& intval($r['sites_ok']) === 2 && intval($r['sites_failed']) === 0);
 	ext_check('CDN 预设聚合站点 features + 边缘防护 features',
-		intval($r['features_applied']) === 14 && intval($r['features_skipped']) === 9);
+		intval($r['features_applied']) === 16 && intval($r['features_skipped']) === 9);
 	$siteCalls = 0;
 	foreach ($GLOBALS['ext_api_calls'] as $c) {
 		if ($c[0] === 'secpreset' && $c[1] === 'applyToVhost' && is_array($c[2]) && count($c[2]) === 2 && $c[2][1] === 'strict') {
@@ -337,6 +337,10 @@ if (class_exists('CdnpresetAPI')) {
 		&& strpos($edgeChains['secpreset_cdn_scanner_v1']['models']['acl_header']['val'], 'sqlmap') !== false
 		&& strpos($edgeChains['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'], '.git') !== false
 		&& strpos($edgeChains['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'], '.env') !== false);
+	ext_check('CDN 边缘防护拒绝污染型重写头 X-Original-URL / X-Rewrite-URL',
+		isset($edgeChains['secpreset_cdn_poison_xorig_v1'], $edgeChains['secpreset_cdn_poison_xrewrite_v1'])
+		&& $edgeChains['secpreset_cdn_poison_xorig_v1']['models']['acl_header']['header'] === 'X-Original-URL'
+		&& $edgeChains['secpreset_cdn_poison_xrewrite_v1']['models']['acl_header']['header'] === 'X-Rewrite-URL');
 
 	/* 幂等重复：站点全 skipped、边缘链已存在、无新同步 */
 	$GLOBALS['ext_api_calls'] = array();
@@ -429,6 +433,10 @@ ext_check('BIND 生成器接入预设渲染与在线应用（含校验/重载）
 	&& strpos($bindApi, 'named-checkconf') !== false
 	&& strpos($bindApi, 'reconfig') !== false
 	&& strpos($bindApi, 'rate-limit') !== false);
+
+$domainCtl = (string) @file_get_contents($web . '/vhost/control/domain.ctl.php');
+ext_check('域名绑定/解绑后触发 Host 白名单刷新',
+	substr_count($domainCtl, "'secpreset', 'refreshHostGuard'") >= 2);
 
 $hostcdn = (string) @file_get_contents($web . '/admin/control/hostcdn.ctl.php');
 ext_check('CDN 反向代理入口校验域名/目标/端口并清理 HTML 危险字符',

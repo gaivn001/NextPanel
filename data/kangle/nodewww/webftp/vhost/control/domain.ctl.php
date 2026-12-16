@@ -471,6 +471,9 @@ class DomainControl extends Control
 			apicall('vhost', 'copyIndexForUser', array($vhost, $subdir));
 		}
 
+		// 若 Web 安全预设已启用，立即刷新 Host 白名单链，防 Host 头缓存污染。
+		apicall('secpreset', 'refreshHostGuard', array($vhost));
+
 		notice_cdn_changed();
 		exit('成功');
 	}
@@ -520,6 +523,9 @@ class DomainControl extends Control
 				unlink($keyfile);
 			}
 		}
+
+		// 解绑域名后刷新 Host 白名单（无域名/仅通配时自动移除旧链避免误封）。
+		apicall('secpreset', 'refreshHostGuard', array($vhost));
 
 		notice_cdn_changed();
 		exit('成功');

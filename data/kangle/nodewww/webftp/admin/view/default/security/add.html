@@ -24,7 +24,7 @@
     <div class="ep-card-header"><h3><i data-lucide="shield-check"></i> 预设安全保护（一键默认严格防御）</h3></div>
     <div class="ep-card-body">
       <div class="ep-alert ep-alert-info ep-mb-4">
-        一键为全部非 CDN 站点启用严格防御：防 CC 频率限制（20 次/10 秒 + JS 跳转挑战 + 静态资源白名单）、连接层 IP 频率上限（严格 600 次/10 秒，排除静态资源）、危险 HTTP 方法（TRACE/TRACK/CONNECT）与扫描器 User-Agent 拦截、SQL 注入参数拦截、危险脚本上传拦截、敏感路径（.git/.svn/.hg/.env/备份后缀）封禁。策略保存后，后续新建站点自动套用；不覆盖既有自定义防护链。站点数量较多时会逐个下发，请耐心等待，切勿重复点击。
+        一键为全部非 CDN 站点启用严格防御：防 CC 频率限制（20 次/10 秒 + JS 跳转挑战 + 静态资源白名单 + PATH_INFO 绕过补丁）、连接层 IP 频率上限（严格 600 次/10 秒，排除静态资源）、危险 HTTP 方法（TRACE/TRACK/CONNECT）与扫描器 User-Agent 拦截、SQL 注入参数拦截、危险脚本上传拦截、敏感路径（.git/.svn/.hg/.env/备份后缀）封禁，并启用防污染攻击：已绑定域名 Host 白名单（随域名绑定自动更新）、X-Original-URL / X-Rewrite-URL 污染头拦截、Set-Cookie 响应禁止共享缓存。策略保存后，后续新建站点自动套用；不覆盖既有自定义防护链。站点数量较多时会逐个下发，请耐心等待，切勿重复点击。
       </div>
       {{if $preset_applied}}
       <div class="ep-alert ep-alert-success ep-mb-4">
@@ -56,7 +56,7 @@
     <div class="ep-card-header"><h3><i data-lucide="globe"></i> CDN 预设安全保护</h3></div>
     <div class="ep-card-body">
       <div class="ep-alert ep-alert-info ep-mb-4">
-        对全部 CDN 同步站点套用对应档位 Web 防护并触发节点全量同步，同时写入本机 CDN 边缘防护表（拒绝 TRACE/TRACK/CONNECT、扫描器 User-Agent、.git/.svn/.hg/.env 等敏感路径）。
+        对全部 CDN 同步站点套用对应档位 Web 防护（含 Host 白名单/污染头/Set-Cookie 防缓存）并触发节点全量同步，同时写入本机 CDN 边缘防护表（拒绝 TRACE/TRACK/CONNECT、X-Original-URL/X-Rewrite-URL、扫描器 User-Agent、.git/.svn/.hg/.env 等敏感路径）。
       </div>
       {{if $cdn_preset_applied}}
       <div class="ep-alert ep-alert-success ep-mb-4">当前 CDN 预设：<strong>{{$cdn_preset_label|escape}}</strong>{{if $cdn_preset_time>0}}，应用时间 {{$cdn_preset_time_text|escape}}{{/if}}；新建站点将自动套用。</div>

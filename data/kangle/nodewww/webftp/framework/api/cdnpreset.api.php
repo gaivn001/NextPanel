@@ -123,7 +123,7 @@ class CdnpresetAPI extends API
 		$errors = array();
 
 		if (!$this->ensureTable($access, $tableMap, self::TABLE_EDGE, $errors)) {
-			foreach (array('trace', 'track', 'connect', 'scanner', 'paths') as $f) {
+			foreach (array('trace', 'track', 'connect', 'scanner', 'paths', 'xorig', 'xrewrite') as $f) {
 				$out['features'][$f] = 'failed';
 			}
 			$out['ok'] = false;
@@ -158,6 +158,24 @@ class CdnpresetAPI extends API
 		$rules['paths'] = array(
 			'chain' => self::CHAIN_PATHS,
 			'models' => array('acl_reg_path' => array('path' => $cfg['paths'], 'nc' => 1)),
+		);
+		$rules['xorig'] = array(
+			'chain' => 'secpreset_cdn_poison_xorig_v1',
+			'models' => array('acl_header' => array(
+				'header' => 'X-Original-URL',
+				'regex' => 1,
+				'nc' => 1,
+				'val' => '.*',
+			)),
+		);
+		$rules['xrewrite'] = array(
+			'chain' => 'secpreset_cdn_poison_xrewrite_v1',
+			'models' => array('acl_header' => array(
+				'header' => 'X-Rewrite-URL',
+				'regex' => 1,
+				'nc' => 1,
+				'val' => '.*',
+			)),
 		);
 
 		$states = array();

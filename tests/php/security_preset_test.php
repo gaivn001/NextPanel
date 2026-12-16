@@ -39,6 +39,12 @@ if (!function_exists('daocall')) {
 	function daocall($module, $method, $args = null)
 	{
 		if ($module === 'setting' && $method === 'get') {
+			$key = is_array($args) && isset($args[0]) ? strval($args[0]) : 'security_preset_mode';
+
+			if ($key === 'cdn_preset_mode') {
+				return isset($GLOBALS['pf_cdn_mode']) ? $GLOBALS['pf_cdn_mode'] : '';
+			}
+
 			return isset($GLOBALS['pf_setting_mode']) ? $GLOBALS['pf_setting_mode'] : '';
 		}
 
@@ -46,20 +52,31 @@ if (!function_exists('daocall')) {
 			return isset($GLOBALS['pf_vhosts']) ? $GLOBALS['pf_vhosts'] : array();
 		}
 
+		if ($module === 'vhostinfo' && $method === 'getInfo') {
+			return isset($GLOBALS['pf_domains']) ? $GLOBALS['pf_domains'] : array();
+		}
+
 		return true;
 	}
 }
 
+$GLOBALS['pf_domains'] = array(array('name' => 'example.com'), array('name' => 'www.example.com'));
+$GLOBALS['pf_setting_mode'] = '';
+
 class PresetFakeAccess
 {
 	public $vhost;
+	public $access;
+	private $stateKey;
 
-	public function __construct($vh)
+	public function __construct($vh, $access = 'request')
 	{
 		$this->vhost = strval($vh);
+		$this->access = strval($access);
+		$this->stateKey = ($this->access === 'response') ? $this->vhost . '|response' : $this->vhost;
 
-		if (!isset($GLOBALS['pf_state'][$this->vhost])) {
-			$GLOBALS['pf_state'][$this->vhost] = array(
+		if (!isset($GLOBALS['pf_state'][$this->stateKey])) {
+			$GLOBALS['pf_state'][$this->stateKey] = array(
 				'tables' => array(),
 				'chains' => array(),
 				'fail_tables' => array(),
@@ -70,7 +87,7 @@ class PresetFakeAccess
 
 	private function &st()
 	{
-		return $GLOBALS['pf_state'][$this->vhost];
+		return $GLOBALS['pf_state'][$this->stateKey];
 	}
 
 	private function record($method, $args)
@@ -210,9 +227,9 @@ if (class_exists('SecpresetAPI')) {
 	$res = $api->applyToVhost('site1', 'strict');
 	preset_check('首次严格应用成功', is_array($res) && !empty($res['ok']));
 	preset_check('首次严格应用标记 changed', !empty($res['changed']));
-	preset_check('首次严格应用 9 项功能全部 applied',
-		isset($res['features']) && count($res['features']) === 9
-		&& count(array_keys($res['features'], 'applied', true)) === 9);
+	preset_check('首次严格应用 12 项功能全部 applied',
+		isset($res['features']) && count($res['features']) === 12
+		&& count(array_keys($res['features'], 'applied', true)) === 12);
 
 	$chains = array();
 	$mounts = array();
@@ -317,6 +334,38 @@ if (class_exists('SecpresetAPI')) {
 		&& strpos($scanChain['models']['acl_header']['val'], 'sqlmap') !== false
 		&& strpos($scanChain['models']['acl_header']['val'], 'nikto') !== false);
 
+	/* 新增：Host 白名单 / 污染重写头 / Set-Cookie 防缓存 */
+	$hostGuard = isset($chains['secpreset_host_guard_v1']) ? $chains['secpreset_host_guard_v1'] : null;
+	preset_check('Host 白名单链拒绝未绑定 Host（含端口/泛域名）',
+		is_array($hostGuard) && $hostGuard['table'] === '!sec_preset_deny'
+		&& $hostGuard['arr']['action'] === 'deny'
+		&& $hostGuard['models']['acl_header']['header'] === 'Host'
+		&& intval($hostGuard['models']['acl_header']['revers']) === 1
+		&& intval($hostGuard['models']['acl_header']['regex']) === 1
+		&& intval($hostGuard['models']['acl_header']['nc']) === 1
+		&& strpos($hostGuard['models']['acl_header']['val'], 'example\.com') !== false
+		&& strpos($hostGuard['models']['acl_header']['val'], 'www\.example\.com') !== false
+		&& strpos($hostGuard['models']['acl_header']['val'], '(?::[0-9]{1,5})?') !== false);
+	preset_check('污染型重写头 X-Original-URL / X-Rewrite-URL 被拒绝',
+		isset($chains['secpreset_poison_xorig_v1'], $chains['secpreset_poison_xrewrite_v1'])
+		&& $chains['secpreset_poison_xorig_v1']['arr']['action'] === 'deny'
+		&& $chains['secpreset_poison_xorig_v1']['models']['acl_header']['header'] === 'X-Original-URL'
+		&& $chains['secpreset_poison_xrewrite_v1']['models']['acl_header']['header'] === 'X-Rewrite-URL'
+		&& $chains['secpreset_poison_xorig_v1']['models']['acl_header']['regex'] === 1);
+	$cacheGuard = null;
+	foreach ($GLOBALS['pf_calls'] as $call) {
+		if ($call['method'] === 'addChain' && $call['args'][0] === 'BEGIN'
+			&& isset($call['args'][1]['name']) && $call['args'][1]['name'] === 'secpreset_resp_nocache_v1') {
+			$cacheGuard = $call['args'][2];
+		}
+	}
+	preset_check('Set-Cookie 响应写入 nocache/nodiskcache 防缓存污染链',
+		is_array($cacheGuard) && isset($cacheGuard['acl_header'], $cacheGuard['mark_response_flag'])
+		&& $cacheGuard['acl_header']['header'] === 'Set-Cookie'
+		&& intval($cacheGuard['acl_header']['regex']) === 1
+		&& strpos($cacheGuard['mark_response_flag']['flagvalue'], 'nocache') !== false
+		&& strpos($cacheGuard['mark_response_flag']['flagvalue'], 'nodiskcache') !== false);
+
 	$syncCalls = 0;
 	foreach ($GLOBALS['pf_apicalls'] as $a) {
 		if ($a[0] === 'vhost' && $a[1] === 'updateVhostSyncseq' && $a[2] === array('site1')) {
@@ -330,8 +379,8 @@ if (class_exists('SecpresetAPI')) {
 	$GLOBALS['pf_apicalls'] = array();
 	$res2 = $api->applyToVhost('site1', 'strict');
 	preset_check('重复应用成功且 changed=false', is_array($res2) && !empty($res2['ok']) && empty($res2['changed']));
-	preset_check('重复应用 9 项全部 skipped',
-		isset($res2['features']) && count(array_keys($res2['features'], 'skipped', true)) === 9);
+	preset_check('重复应用 12 项全部 skipped',
+		isset($res2['features']) && count(array_keys($res2['features'], 'skipped', true)) === 12);
 	$newAdds = 0;
 	for ($i = $callsBefore; $i < count($GLOBALS['pf_calls']); ++$i) {
 		if ($GLOBALS['pf_calls'][$i]['method'] === 'addChain') {
@@ -346,10 +395,10 @@ if (class_exists('SecpresetAPI')) {
 	$GLOBALS['pf_calls'] = array();
 	$GLOBALS['pf_apicalls'] = array();
 	$mb = $api->applyToVhost('sitemode', 'balanced');
-	preset_check('均衡档首次应用 8 项 applied',
+	preset_check('均衡档首次应用 11 项 applied',
 		is_array($mb) && !empty($mb['ok']) && !empty($mb['changed'])
-		&& count($mb['features']) === 8
-		&& count(array_keys($mb['features'], 'applied', true)) === 8);
+		&& count($mb['features']) === 11
+		&& count(array_keys($mb['features'], 'applied', true)) === 11);
 	$state = $GLOBALS['pf_state']['sitemode']['chains'];
 	preset_check('均衡档防 CC/IP 频控使用均衡阈值且不写备份后缀链',
 		intval($state['!anticc']['!anticc']['models']['mark_anti_cc']['request']) === 50
@@ -364,13 +413,13 @@ if (class_exists('SecpresetAPI')) {
 	$state = $GLOBALS['pf_state']['sitemode']['chains'];
 	preset_check('均衡→严格升级成功且 changed=true',
 		is_array($ms) && !empty($ms['ok']) && !empty($ms['changed']));
-	preset_check('均衡→严格升级 4 项更新/新增 + 5 项 skipped',
+	preset_check('均衡→严格升级 4 项更新/新增 + 8 项 skipped',
 		isset($ms['features']['anticc'], $ms['features']['upload'], $ms['features']['ip_rate'], $ms['features']['backup'])
 		&& $ms['features']['anticc'] === 'applied'
 		&& $ms['features']['upload'] === 'applied'
 		&& $ms['features']['ip_rate'] === 'applied'
 		&& $ms['features']['backup'] === 'applied'
-		&& count(array_keys($ms['features'], 'skipped', true)) === 5);
+		&& count(array_keys($ms['features'], 'skipped', true)) === 8);
 	$strictUpload = isset($state['!anti_up_inject']['secpreset_upload_v1'])
 		? $state['!anti_up_inject']['secpreset_upload_v1']['models']['mark_post_file']['filename'] : '';
 	preset_check('严格档阈值/上传后缀/备份链实际更新到访问控制链',
@@ -401,9 +450,9 @@ if (class_exists('SecpresetAPI')) {
 			++$writes;
 		}
 	}
-	preset_check('升级后重复严格应用零写入/零同步且 9 项 skipped',
+	preset_check('升级后重复严格应用零写入/零同步且 12 项 skipped',
 		is_array($ms2) && !empty($ms2['ok']) && empty($ms2['changed'])
-		&& count(array_keys($ms2['features'], 'skipped', true)) === 9
+		&& count(array_keys($ms2['features'], 'skipped', true)) === 12
 		&& $writes === 0 && count($GLOBALS['pf_apicalls']) === 0);
 
 	/* 严格→均衡降级：阈值回落、备份后缀链清理、标记切换 */
@@ -415,7 +464,7 @@ if (class_exists('SecpresetAPI')) {
 		? $state['!anti_up_inject']['secpreset_upload_v1']['models']['mark_post_file']['filename'] : '';
 	preset_check('严格→均衡降级更新阈值与上传后缀并清理备份后缀链',
 		is_array($md) && !empty($md['ok']) && !empty($md['changed'])
-		&& count($md['features']) === 8
+		&& count($md['features']) === 11
 		&& intval($state['!anticc']['!anticc']['models']['mark_anti_cc']['request']) === 50
 		&& intval($state['!anticc']['secpreset_cc_pathinfo_v1']['models']['mark_anti_cc']['request']) === 50
 		&& intval($state['!sec_preset_limit']['secpreset_ip_rate_v1']['models']['acl_ip_rate']['request']) === 1200
@@ -430,6 +479,68 @@ if (class_exists('SecpresetAPI')) {
 		}
 	}
 	preset_check('档位切换触发一次站点同步', $syncCount === 1);
+
+	/* ── 域名绑定变化刷新 Host 白名单 ── */
+	$GLOBALS['pf_state'] = array();
+	$GLOBALS['pf_calls'] = array();
+	$GLOBALS['pf_apicalls'] = array();
+	$GLOBALS['pf_setting_mode'] = 'strict';
+	$GLOBALS['pf_domains'] = array(array('name' => 'new.example.com'), array('name' => '*.sub.example.com'));
+	$rh = $api->refreshHostGuard('sitehost');
+	$rstate = $GLOBALS['pf_state']['sitehost']['chains'];
+	preset_check('域名变更刷新 Host 白名单新增链并同步',
+		is_array($rh) && !empty($rh['ok']) && !empty($rh['changed'])
+		&& isset($rstate['!sec_preset_deny']['secpreset_host_guard_v1'])
+		&& strpos($rstate['!sec_preset_deny']['secpreset_host_guard_v1']['models']['acl_header']['val'], 'new\.example\.com') !== false
+		&& strpos($rstate['!sec_preset_deny']['secpreset_host_guard_v1']['models']['acl_header']['val'], 'sub\.example\.com') !== false
+		&& isset($GLOBALS['pf_state']['sitehost']['chains']['BEGIN']['!sec_preset_deny'])
+		&& count($GLOBALS['pf_apicalls']) === 1);
+
+	$GLOBALS['pf_calls'] = array();
+	$GLOBALS['pf_apicalls'] = array();
+	$GLOBALS['pf_domains'] = array(array('name' => 'only.example.com'));
+	$rh2 = $api->refreshHostGuard('sitehost');
+	$rstate = $GLOBALS['pf_state']['sitehost']['chains'];
+	$hasEdit = false;
+	foreach ($GLOBALS['pf_calls'] as $call) {
+		if ($call['method'] === 'editChain') {
+			$hasEdit = true;
+		}
+	}
+	preset_check('域名变化通过 editChain 更新 Host 白名单',
+		is_array($rh2) && !empty($rh2['ok']) && !empty($rh2['changed']) && $hasEdit
+		&& strpos($rstate['!sec_preset_deny']['secpreset_host_guard_v1']['models']['acl_header']['val'], 'only\.example\.com') !== false
+		&& count($GLOBALS['pf_apicalls']) === 1);
+
+	$GLOBALS['pf_calls'] = array();
+	$GLOBALS['pf_apicalls'] = array();
+	$GLOBALS['pf_domains'] = array(array('name' => '*'));
+	$rh3 = $api->refreshHostGuard('sitehost');
+	$rstate = $GLOBALS['pf_state']['sitehost']['chains'];
+	preset_check('绑定通配域名后移除 Host 白名单避免误封',
+		is_array($rh3) && !empty($rh3['ok']) && !empty($rh3['changed'])
+		&& !isset($rstate['!sec_preset_deny']['secpreset_host_guard_v1'])
+		&& count($GLOBALS['pf_apicalls']) === 1);
+
+	$GLOBALS['pf_setting_mode'] = 'off';
+	$GLOBALS['pf_calls'] = array();
+	$GLOBALS['pf_apicalls'] = array();
+	$GLOBALS['pf_cdn_mode'] = '';
+	$rh4 = $api->refreshHostGuard('sitehost');
+	preset_check('Web/CDN 预设均未启用时域名变更不写访问链',
+		is_array($rh4) && !empty($rh4['skipped']) && empty($rh4['changed'])
+		&& count($GLOBALS['pf_calls']) === 0 && count($GLOBALS['pf_apicalls']) === 0);
+	$GLOBALS['pf_setting_mode'] = 'off';
+	$GLOBALS['pf_cdn_mode'] = 'strict';
+	$GLOBALS['pf_domains'] = array(array('name' => 'cdn.example.com'));
+	$rh5 = $api->refreshHostGuard('sitehost');
+	$rstate = $GLOBALS['pf_state']['sitehost']['chains'];
+	preset_check('仅启用 CDN 预设时域名变更仍刷新 Host 白名单',
+		is_array($rh5) && !empty($rh5['ok']) && !empty($rh5['changed'])
+		&& strpos($rstate['!sec_preset_deny']['secpreset_host_guard_v1']['models']['acl_header']['val'], 'cdn\.example\.com') !== false);
+	$GLOBALS['pf_setting_mode'] = '';
+	$GLOBALS['pf_cdn_mode'] = '';
+	$GLOBALS['pf_domains'] = array(array('name' => 'example.com'), array('name' => 'www.example.com'));
 
 	/* ── 部分失败如实报告 ── */
 	$GLOBALS['pf_state'] = array();
@@ -464,12 +575,12 @@ if (class_exists('SecpresetAPI')) {
 	preset_check('applyAll 忽略 CDN/空名并去重，2 个站点全部成功',
 		is_array($all) && !empty($all['success']) && intval($all['total']) === 2
 		&& intval($all['sites_ok']) === 2 && intval($all['sites_failed']) === 0);
-	preset_check('applyAll 汇总 18 项新应用',
-		intval($all['features_applied']) === 18 && intval($all['features_skipped']) === 0);
+	preset_check('applyAll 汇总 24 项新应用',
+		intval($all['features_applied']) === 24 && intval($all['features_skipped']) === 0);
 	$all2 = $api->applyAll('strict');
-	preset_check('applyAll 再次执行幂等 18 项 skipped',
+	preset_check('applyAll 再次执行幂等 24 项 skipped',
 		is_array($all2) && !empty($all2['success'])
-		&& intval($all2['features_applied']) === 0 && intval($all2['features_skipped']) === 18);
+		&& intval($all2['features_applied']) === 0 && intval($all2['features_skipped']) === 24);
 
 	$GLOBALS['pf_vhosts'] = false;
 	$allBad = $api->applyAll('strict');
