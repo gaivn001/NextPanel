@@ -252,6 +252,17 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($sqlRe, 'case when 1=1 then 1 end') === 1
 		&& preg_match($sqlRe, 'or 0x1=0x1') === 1
 		&& preg_match($sqlRe, 'hello world') === 0);
+	preset_check('SQL 注入正则扩展覆盖 COPY PROGRAM/dblink/数据库文件与注册表函数',
+		is_string($sql) && stripos($sql, 'copy[[:space:]]') !== false
+		&& stripos($sql, 'dblink') !== false
+		&& stripos($sql, 'xp_dirtree') !== false
+		&& stripos($sql, 'sp_oacreate') !== false
+		&& stripos($sql, 'utl_file') !== false
+		&& stripos($sql, 'utl_inaddr') !== false
+		&& preg_match($sqlRe, 'copy users from program') === 1
+		&& preg_match($sqlRe, 'dblink(host=x)') === 1
+		&& preg_match($sqlRe, 'xp_dirtree x') === 1
+		&& preg_match($sqlRe, 'select user_id') === 0);
 	$exploit = $api->exploitPattern();
 	preset_check('漏洞利用载荷正则覆盖 JNDI/混淆/封装器/命令注入/LFI 且 XML 安全',
 		is_string($exploit)
@@ -284,7 +295,7 @@ if (class_exists('SecpresetAPI')) {
 		&& strpos($exploit, 'metadata\.google\.internal') !== false
 		&& strpos($exploit, 'WEB-INF/web\.xml') !== false
 		&& strpos($exploit, '\.ssh/id_rsa') !== false
-		&& strpos($exploit, 'proc/self/(?:environ|cmdline|fd)') !== false
+		&& strpos($exploit, 'proc/self/(?:environ|cmdline|fd|maps|root|status)') !== false
 		&& strpos($exploit, 'php://(?:filter|input|expect|fd)') !== false
 		&& !preg_match('/[\'"<>&]|]]>/', $exploit)
 		&& preg_match($exploitRe, 'class.module.classLoader.URLs[0]=x') === 1
@@ -314,6 +325,22 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exploitRe, '\\${T(java.lang.Runtime)}') === 1
 		&& preg_match($exploitRe, '{{config.__class__.__init__}}') === 1
 		&& preg_match($exploitRe, 'file:///etc/passwd') === 1
+		&& preg_match($exploitRe, 'hello world') === 0);
+	preset_check('漏洞利用正则扩展覆盖直接命令/反向连接/编码管道/其他敏感文件',
+		is_string($exploit)
+		&& strpos($exploit, 'base64[[:space:]]+') !== false
+		&& strpos($exploit, '/dev/(?:tcp|udp)/') !== false
+		&& strpos($exploit, '169\.254\.170\.2') !== false
+		&& strpos($exploit, 'boot\.ini') !== false
+		&& strpos($exploit, 'proc/self/(?:environ|cmdline|fd|maps|root|status)') !== false
+		&& !preg_match('/[\'"<>&]|]]>/', $exploit)
+		&& preg_match($exploitRe, '/a;id') === 1
+		&& preg_match($exploitRe, '/a;whoami') === 1
+		&& preg_match($exploitRe, 'bash -c /dev/tcp/1.2.3.4/80') === 1
+		&& preg_match($exploitRe, 'base64 -d | sh') === 1
+		&& preg_match($exploitRe, 'http://169.254.170.2/v2/credentials') === 1
+		&& preg_match($exploitRe, '/proc/self/maps') === 1
+		&& preg_match($exploitRe, 'C:/boot.ini') === 1
 		&& preg_match($exploitRe, 'hello world') === 0);
 	preset_check('防 CC 挑战页包含引擎占位符与 HTTP 头',
 		strpos($api->challengeHtml(), 'HTTP/1.1 200 OK') === 0
@@ -470,6 +497,8 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($upPat, 'shell.cer') === 1
 		&& preg_match($upPat, 'php.ini') === 1
 		&& preg_match($upPat, '.vimrc') === 1
+		&& preg_match($upPat, '.env') === 1
+		&& preg_match($upPat, '.env.production') === 1
 		&& preg_match($upPat, 'shell.php.jpg') === 1);
 
 	preset_check('敏感路径链包含 VCS/.env/备份后缀并动作 deny',
@@ -523,6 +552,8 @@ if (class_exists('SecpresetAPI')) {
 		&& strpos($pathGuardPath, '%c1%9c') !== false
 		&& strpos($pathGuardPath, '%e0%80%af') !== false
 		&& preg_match($pathGuardRe, '/%c1%9c') === 1
+		&& strpos($pathGuardPath, '%c0%af') !== false
+		&& preg_match($pathGuardRe, '/%c0%af') === 1
 		&& preg_match($pathGuardRe, '/%e0%80%af') === 1);
 	preset_check('路径污染规则拦截编码换行/回车注入',
 		$pathGuardRe !== ''
@@ -567,6 +598,23 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exposeRe, '/.github/workflows/ci.yml') === 1
 		&& preg_match($exposeRe, '/phpinfo.php') === 1
 		&& preg_match($exposeRe, '/robots.txt') === 0);
+	preset_check('暴露拦截扩展 SSH 密钥/凭据文件/CI 配置/Docker Compose/lock 文件',
+		$exposeRe !== ''
+		&& preg_match($exposeRe, '/id_ed25519') === 1
+		&& preg_match($exposeRe, '/id_ecdsa') === 1
+		&& preg_match($exposeRe, '/id_dsa') === 1
+		&& preg_match($exposeRe, '/.git-credentials') === 1
+		&& preg_match($exposeRe, '/.netrc') === 1
+		&& preg_match($exposeRe, '/.pgpass') === 1
+		&& preg_match($exposeRe, '/.my.cnf') === 1
+		&& preg_match($exposeRe, '/Jenkinsfile') === 1
+		&& preg_match($exposeRe, '/.gitlab-ci.yml') === 1
+		&& preg_match($exposeRe, '/.travis.yml') === 1
+		&& preg_match($exposeRe, '/Dockerfile.dev') === 1
+		&& preg_match($exposeRe, '/compose.yml') === 1
+		&& preg_match($exposeRe, '/pnpm-lock.yaml') === 1
+		&& preg_match($exposeRe, '/bun.lockb') === 1
+		&& preg_match($exposeRe, '/normal/file.txt') === 0);
 	$exploitParamChain = isset($chains['secpreset_exploit_param_v1']) ? $chains['secpreset_exploit_param_v1'] : null;
 	$exploitNameChain = isset($chains['secpreset_exploit_name_v1']) ? $chains['secpreset_exploit_name_v1'] : null;
 	$exploitPathChain = isset($chains['secpreset_exploit_path_v1']) ? $chains['secpreset_exploit_path_v1'] : null;
@@ -711,6 +759,25 @@ if (class_exists('SecpresetAPI')) {
 		&& intval($xfwdHost['models']['acl_header#allow']['nc']) === 1
 		&& strpos($xfwdHost['models']['acl_header#allow']['val'], 'example\.com') !== false
 		&& $xfwdHost['models']['acl_header#allow']['val'] === $hostGuard['models']['acl_header']['val']);
+	$xfwdProto = isset($chains['secpreset_poison_xfwdproto_v1']) ? $chains['secpreset_poison_xfwdproto_v1'] : null;
+	$protoRe = is_array($xfwdProto) && isset($xfwdProto['models']['acl_header#allow']['val'])
+		? '~' . $xfwdProto['models']['acl_header#allow']['val'] . '~i' : '';
+	preset_check('X-Forwarded-Proto 非法协议值污染请求被拒绝（缺头放行）',
+		is_array($xfwdProto) && $xfwdProto['table'] === '!sec_preset_deny'
+		&& $xfwdProto['arr']['action'] === 'deny'
+		&& isset($xfwdProto['models']['acl_header#present'], $xfwdProto['models']['acl_header#allow'])
+		&& $xfwdProto['models']['acl_header#present']['header'] === 'X-Forwarded-Proto'
+		&& intval($xfwdProto['models']['acl_header#present']['regex']) === 1
+		&& $xfwdProto['models']['acl_header#present']['val'] === '.*'
+		&& $xfwdProto['models']['acl_header#allow']['header'] === 'X-Forwarded-Proto'
+		&& intval($xfwdProto['models']['acl_header#allow']['revers']) === 1
+		&& intval($xfwdProto['models']['acl_header#allow']['regex']) === 1
+		&& $protoRe !== ''
+		&& preg_match($protoRe, 'https') === 1
+		&& preg_match($protoRe, 'https,http') === 1
+		&& preg_match($protoRe, 'wss') === 1
+		&& preg_match($protoRe, 'javascript') === 0
+		&& preg_match($protoRe, 'http://evil') === 0);
 	$cacheGuard = null;
 	foreach ($GLOBALS['pf_calls'] as $call) {
 		if ($call['method'] === 'addChain' && $call['args'][0] === 'BEGIN'
@@ -797,7 +864,7 @@ if (class_exists('SecpresetAPI')) {
 	preset_check('未启用 SSL 端口时不写入 HTTP→HTTPS 强制跳转链',
 		!isset($GLOBALS['pf_state']['site1']['chains']['BEGIN']['secpreset_https_redirect_v1']));
 	preset_check('首次应用写入预设版本标记用于后续升级迁移',
-		isset($GLOBALS['pf_state']['site1']['chains']['!sec_preset_meta']['secpreset_version_v6']));
+		isset($GLOBALS['pf_state']['site1']['chains']['!sec_preset_meta']['secpreset_version_v7']));
 
 	$syncCalls = 0;
 	foreach ($GLOBALS['pf_apicalls'] as $a) {
@@ -1073,7 +1140,7 @@ if (class_exists('SecpresetAPI')) {
 	$GLOBALS['pf_apicalls'] = array();
 	$GLOBALS['pf_port'] = '';
 	$up1 = $api->applyToVhost('siteup', 'strict');
-	unset($GLOBALS['pf_state']['siteup']['chains']['!sec_preset_meta']['secpreset_version_v6']);
+	unset($GLOBALS['pf_state']['siteup']['chains']['!sec_preset_meta']['secpreset_version_v7']);
 	$GLOBALS['pf_state']['siteup|response']['chains']['BEGIN']['secpreset_resp_hardening_v1']['models'] = array(
 		'mark_remove_header#server' => array('attr' => 'Server', 'val' => '.*'),
 	);
@@ -1104,7 +1171,7 @@ if (class_exists('SecpresetAPI')) {
 		&& in_array('!sec_preset_deny:secpreset_path_guard_v1', $upEdits, true)
 		&& isset($upHard['mark_remove_header#aspnet'], $upHard['mark_remove_header#generator'])
 		&& strpos($upPath, '%2e%2e') !== false
-		&& isset($GLOBALS['pf_state']['siteup']['chains']['!sec_preset_meta']['secpreset_version_v6'])
+		&& isset($GLOBALS['pf_state']['siteup']['chains']['!sec_preset_meta']['secpreset_version_v7'])
 		&& $upSync === 1);
 	$GLOBALS['pf_calls'] = array();
 	$GLOBALS['pf_apicalls'] = array();
@@ -1155,6 +1222,9 @@ preset_check('安全页文案说明漏洞利用载荷扫描与点击劫持防护
 preset_check('安全页文案说明 Authorization 缓存绕过与 allow-new-zones 加固',
 	strpos($tpl, 'Authorization') !== false
 	&& strpos($tpl, 'allow-new-zones') !== false);
+preset_check('安全页文案说明 X-Forwarded-Proto 校验与 DNS server-id 隐藏',
+	strpos($tpl, 'X-Forwarded-Proto') !== false
+	&& strpos($tpl, 'server-id') !== false);
 preset_check('安全页文案说明本轮扩展利用载荷/污染头/新响应头与 DNS 抗污染',
 	strpos($tpl, 'Spring4Shell') !== false
 	&& strpos($tpl, 'Shellshock') !== false

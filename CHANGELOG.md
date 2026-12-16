@@ -185,6 +185,23 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：命令/编码管道/SQL 数据库函数/凭据与 CI 暴露/协议头污染与 CDN HSTS/DNS server-id 加固：
+  - Web 与 CDN `exploitPattern()` 同步扩展：直接命令分隔（`;id`/`;whoami` 等）、
+    `/dev/tcp|udp` 反向连接、`base64 -d |` / `xxd -r |` 编码管道、ECS 元数据
+    `169.254.170.2`、`boot.ini`，以及 `/proc/self/(maps|root|status)`；保持 XML 属性安全。
+  - SQL 注入正则扩展 PostgreSQL `COPY ... FROM|TO PROGRAM`、`dblink()`、`xp_dirtree`、
+    `sp_oacreate`、`utl_file`、`utl_inaddr`。
+  - 上传拦截新增 `.env` / `.env.*`（Web 档位与 CDN 边缘同步），防止环境配置被上传覆盖或泄露。
+  - 暴露拦截扩展 SSH 密钥 `id_dsa/id_ecdsa/id_ed25519`、凭据文件 `.git-credentials/.netrc/.pgpass/.my.cnf`、
+    CI 配置 `Jenkinsfile/.gitlab-ci.yml/.travis.yml/azure-pipelines.yml/bitbucket-pipelines.yml`、
+    `Dockerfile.*`、`docker-compose.override.yml`/`compose.yml` 与 `pnpm-lock.yaml`/`bun.lockb`；
+    CDN 路径规则同步扩展，路径污染补充 UTF-8 Overlong 斜杠 `%c0%af`。
+  - 污染头新增 `X-Forwarded-Proto` 协议校验链（缺头放行，仅允许 http/https/ws/wss 及代理逗号列表），
+    防止伪造协议污染绝对 URL、Secure Cookie、HTTPS 跳转或缓存键。
+  - CDN 全局响应链新增 HSTS `Strict-Transport-Security: max-age=31536000`，边缘层统一防明文降级劫持。
+  - BIND 严格/均衡档新增 `server-id none;` 隐藏 hostname.bind/id.server 主机指纹；
+    Web/CDN 预设版本标记升级为 v7，旧版再应用自动 editChain 刷新既有链；安全页文案同步更新。
+  - 回归：`security_preset_test` 119 PASS、`security_preset_ext_test` 71 PASS。
 - 安全保护：利用载荷/缓存键/备份路径/DNS 与宿主抗污染再加固：
   - Web 与 CDN `exploitPattern()` 同步扩展：XXE（`<!ENTITY ... SYSTEM file|expect|php://`、`SYSTEM` 外部实体）、
     Java 反序列化（`rO0AB`）、PHP 序列化对象（`O:8:"class":N:{...}`）、SSTI

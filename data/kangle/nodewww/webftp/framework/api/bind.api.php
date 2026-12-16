@@ -886,6 +886,7 @@ class BindAPI extends API
 			$string .= "\t\tallow-notify { none; };\n";
 			$string .= "\t\tempty-zones-enable yes;\n";
 			$string .= "\t\tversion none;\n";
+			$string .= "\t\tserver-id none;\n";
 			$string .= "\t\tminimal-responses yes;\n";
 			$string .= "\t\tadditional-from-auth no;\n";
 			$string .= "\t\tadditional-from-cache no;\n";

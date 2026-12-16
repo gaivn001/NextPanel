@@ -22,7 +22,7 @@ class CdnpresetAPI extends API
 	const TABLE_EDGE = '!sec_cdn_edge';
 	const TABLE_EDGE_RESP = '!sec_cdn_edge_resp';
 	const TABLE_EDGE_META = '!sec_cdn_edge_meta';
-	const META_VERSION = 'secpreset_cdn_version_v6';
+	const META_VERSION = 'secpreset_cdn_version_v7';
 	const CHAIN_METHOD_PREFIX = 'secpreset_cdn_method_';
 	const CHAIN_SCANNER = 'secpreset_cdn_scanner_v1';
 	const CHAIN_PATHS = 'secpreset_cdn_paths_v1';
@@ -45,14 +45,14 @@ class CdnpresetAPI extends API
 				'web_mode' => 'strict',
 				'block_methods' => array('TRACE', 'TRACK', 'CONNECT'),
 				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun|xray|burp|zaproxy|netsparker|appscan|dirsearch|wfuzz|subfinder|amass|shodan|censys|zoomeye|httrack',
-				'paths' => '^/(\\.git|\\.svn|\\.hg|\\.bzr|CVS)(/|$)|(^|/)\\.env(\\.|$)|(^|/)(?:\\.|%2e){2}(/|$)|(?:\\.|%2e){2}%2f|(?:\\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%5c|%252f|%255c|%c0%ae|%e0%80%ae|%c1%9c|%e0%80%af|%u002e|%uff0e|(^|/)(\\.DS_Store|Thumbs\\.db|\\.htaccess|\\.htpasswd|\\.user\\.ini|\\.dockerignore|\\.editorconfig|\.gitignore|\.gitattributes|\\.npmrc|\\.pypirc|\\.bash_history|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|composer\\.(?:json|lock|phar)|package(?:-lock)?\\.json|yarn\\.lock|web\\.config|Dockerfile|docker-compose\\.ya?ml|id_rsa)$|(^|/)(\\.idea|\\.vscode|__pycache__|\\.ssh|\\.github|\\.gitlab|\\.circleci)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)',
+				'paths' => '^/(\\.git|\\.svn|\\.hg|\\.bzr|CVS)(/|$)|(^|/)\\.env(\\.|$)|(^|/)(?:\\.|%2e){2}(/|$)|(?:\\.|%2e){2}%2f|(?:\\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%5c|%252f|%255c|%c0%ae|%c0%af|%e0%80%ae|%c1%9c|%e0%80%af|%u002e|%uff0e|(^|/)(\\.DS_Store|Thumbs\\.db|\\.htaccess|\\.htpasswd|\\.user\\.ini|\\.dockerignore|\\.editorconfig|\.gitignore|\.gitattributes|\\.npmrc|\\.pypirc|\\.bash_history|\\.git-credentials|\\.netrc|\\.pgpass|\\.my\\.cnf|id_dsa|id_ecdsa|id_ed25519|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|composer\\.(?:json|lock|phar)|package(?:-lock)?\\.json|pnpm-lock\\.yaml|bun\\.lockb|Jenkinsfile|\\.gitlab-ci\\.yml|\\.travis\\.yml|azure-pipelines\\.yml|bitbucket-pipelines\\.yml|yarn\\.lock|web\\.config|Dockerfile(?:\\..*)?|docker-compose(?:\\.override)?\\.ya?ml|compose\\.ya?ml|id_rsa)$|(^|/)(\\.idea|\\.vscode|__pycache__|\\.ssh|\\.github|\\.gitlab|\\.circleci)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)',
 			),
 			self::MODE_BALANCED => array(
 				'label' => '均衡防护',
 				'web_mode' => 'balanced',
 				'block_methods' => array('TRACE', 'TRACK', 'CONNECT'),
 				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun|xray|burp|zaproxy|netsparker|appscan|dirsearch|wfuzz|subfinder|amass|shodan|censys|zoomeye|httrack',
-				'paths' => '^/(\\.git|\\.svn|\\.hg|\\.bzr|CVS)(/|$)|(^|/)\\.env(\\.|$)|(^|/)(?:\\.|%2e){2}(/|$)|(?:\\.|%2e){2}%2f|(?:\\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%5c|%252f|%255c|%c0%ae|%e0%80%ae|%c1%9c|%e0%80%af|%u002e|%uff0e|(^|/)(\\.DS_Store|Thumbs\\.db|\\.htaccess|\\.htpasswd|\\.user\\.ini|\\.dockerignore|\\.editorconfig|\.gitignore|\.gitattributes|\\.npmrc|\\.pypirc|\\.bash_history|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|composer\\.(?:json|lock|phar)|package(?:-lock)?\\.json|yarn\\.lock|web\\.config|Dockerfile|docker-compose\\.ya?ml|id_rsa)$|(^|/)(\\.idea|\\.vscode|__pycache__|\\.ssh|\\.github|\\.gitlab|\\.circleci)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)',
+				'paths' => '^/(\\.git|\\.svn|\\.hg|\\.bzr|CVS)(/|$)|(^|/)\\.env(\\.|$)|(^|/)(?:\\.|%2e){2}(/|$)|(?:\\.|%2e){2}%2f|(?:\\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%5c|%252f|%255c|%c0%ae|%c0%af|%e0%80%ae|%c1%9c|%e0%80%af|%u002e|%uff0e|(^|/)(\\.DS_Store|Thumbs\\.db|\\.htaccess|\\.htpasswd|\\.user\\.ini|\\.dockerignore|\\.editorconfig|\.gitignore|\.gitattributes|\\.npmrc|\\.pypirc|\\.bash_history|\\.git-credentials|\\.netrc|\\.pgpass|\\.my\\.cnf|id_dsa|id_ecdsa|id_ed25519|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|composer\\.(?:json|lock|phar)|package(?:-lock)?\\.json|pnpm-lock\\.yaml|bun\\.lockb|Jenkinsfile|\\.gitlab-ci\\.yml|\\.travis\\.yml|azure-pipelines\\.yml|bitbucket-pipelines\\.yml|yarn\\.lock|web\\.config|Dockerfile(?:\\..*)?|docker-compose(?:\\.override)?\\.ya?ml|compose\\.ya?ml|id_rsa)$|(^|/)(\\.idea|\\.vscode|__pycache__|\\.ssh|\\.github|\\.gitlab|\\.circleci)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)',
 			),
 		);
 	}
@@ -123,7 +123,7 @@ class CdnpresetAPI extends API
 			'shtml', 'shtm', 'cgi', 'sh', 'bash', 'pl', 'py', 'exe', 'bat', 'cmd', 'ps1', 'war',
 		);
 
-		return '\\.(' . implode('|', $exts) . ')(?:[. %;:].*)?$|\\.(?:htaccess|htpasswd|user\\.ini|vimrc|bashrc|profile)(?:[. %;:].*)?$|php\\.ini(?:[. %;:].*)?$|web\\.config$';
+		return '\\.(' . implode('|', $exts) . ')(?:[. %;:].*)?$|\\.(?:htaccess|htpasswd|user\\.ini|vimrc|bashrc|profile|env)(?:[. %;:].*)?$|php\\.ini(?:[. %;:].*)?$|web\\.config$';
 	}
 
 	public function exploitPattern()
@@ -134,7 +134,6 @@ class CdnpresetAPI extends API
 			'php://(?:filter|input|expect|fd)',
 			'(?:expect|phar|zip|data)://[^/]',
 			'(?:^|/)etc/(?:passwd|shadow|hosts)',
-			'proc/self/(?:environ|cmdline|fd)',
 			'win\.ini',
 			'WEB-INF/web\.xml',
 			'META-INF/context\.xml',
@@ -161,6 +160,12 @@ class CdnpresetAPI extends API
 			'#\s*\([^)]{0,40}(?:exec|getRuntime|class|forName)',
 			'\{\{[^}]{0,80}__class__',
 			'file:///(?:etc|proc|var|home|root|www)',
+			'(?:;|\|\|?)[[:space:]]*(?:id|whoami|uname|hostname|cat|ls|pwd)(?:[[:space:];|]|$)',
+			'(?:base64[[:space:]]+(?:-d|--decode)|xxd[[:space:]]+-r)[^|]{0,40}\|',
+			'/dev/(?:tcp|udp)/',
+			'169\.254\.170\.2',
+			'boot\.ini',
+			'proc/self/(?:environ|cmdline|fd|maps|root|status)',
 		);
 
 		return '.*(' . implode('|', $alts) . ').*';
@@ -495,6 +500,11 @@ class CdnpresetAPI extends API
 						'mark_add_header#crossdomain' => array(
 							'attr' => 'X-Permitted-Cross-Domain-Policies',
 							'val' => 'none',
+							'force' => 0,
+						),
+						'mark_add_header#hsts' => array(
+							'attr' => 'Strict-Transport-Security',
+							'val' => 'max-age=31536000',
 							'force' => 0,
 						),
 					),

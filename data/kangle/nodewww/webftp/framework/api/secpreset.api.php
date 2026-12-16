@@ -48,6 +48,7 @@ class SecpresetAPI extends API
 	const CHAIN_POISON_XHTTPMETHOD = 'secpreset_poison_xhttpmethod_v1';
 	const CHAIN_POISON_XORIGHOST = 'secpreset_poison_xorighost_v1';
 	const CHAIN_POISON_XORIGURI = 'secpreset_poison_xoriguri_v1';
+	const CHAIN_POISON_XFWDPROTO = 'secpreset_poison_xfwdproto_v1';
 	const CHAIN_POISON_XFWDHOST = 'secpreset_poison_xfwdhost_v1';
 	const CHAIN_PARAM_COUNT = 'secpreset_param_count_v1';
 	const CHAIN_PARAM_NAME = 'secpreset_sql_name_v1';
@@ -73,7 +74,7 @@ class SecpresetAPI extends API
 	const CHAIN_HTTPS_REDIRECT = 'secpreset_https_redirect_v1';
 	const META_STRICT = 'secpreset_mode_strict_v1';
 	const META_BALANCED = 'secpreset_mode_balanced_v1';
-	const META_VERSION = 'secpreset_version_v6';
+	const META_VERSION = 'secpreset_version_v7';
 
 	const STATIC_EXTS = 'css|js|jpg|jpeg|png|gif|ico|svg|webp|woff|woff2|ttf|eot|map';
 
@@ -172,6 +173,12 @@ class SecpresetAPI extends API
 			'if[[:space:]]*\([[:space:]]*[0-9]+[[:space:]]*=[[:space:]]*[0-9]+',
 			'case[[:space:]]+when[[:space:]].{0,80}[[:space:]]+then',
 			'(or|and)[[:space:]]+0x[0-9a-f]+[[:space:]]*=[[:space:]]*0x[0-9a-f]+',
+			'copy[[:space:]].{0,80}[[:space:]]+(?:from|to)[[:space:]]+program',
+			'dblink[[:space:]]*\(',
+			'xp_dirtree',
+			'sp_oacreate',
+			'utl_file',
+			'utl_inaddr',
 		);
 
 		return '.*(' . implode('|', $alts) . ').*';
@@ -192,7 +199,6 @@ class SecpresetAPI extends API
 			'php://(?:filter|input|expect|fd)',
 			'(?:expect|phar|zip|data)://[^/]',
 			'(?:^|/)etc/(?:passwd|shadow|hosts)',
-			'proc/self/(?:environ|cmdline|fd)',
 			'win\.ini',
 			'WEB-INF/web\.xml',
 			'META-INF/context\.xml',
@@ -219,6 +225,12 @@ class SecpresetAPI extends API
 			'#\s*\([^)]{0,40}(?:exec|getRuntime|class|forName)',
 			'\{\{[^}]{0,80}__class__',
 			'file:///(?:etc|proc|var|home|root|www)',
+			'(?:;|\|\|?)[[:space:]]*(?:id|whoami|uname|hostname|cat|ls|pwd)(?:[[:space:];|]|$)',
+			'(?:base64[[:space:]]+(?:-d|--decode)|xxd[[:space:]]+-r)[^|]{0,40}\|',
+			'/dev/(?:tcp|udp)/',
+			'169\.254\.170\.2',
+			'boot\.ini',
+			'proc/self/(?:environ|cmdline|fd|maps|root|status)',
 		);
 
 		return '.*(' . implode('|', $alts) . ').*';
@@ -1003,7 +1015,7 @@ class SecpresetAPI extends API
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_UPLOAD, $upErrors)) {
 			$exts = isset($cfg['upload']) && is_array($cfg['upload']) ? $cfg['upload'] : array();
-			$pattern = '\\.(' . implode('|', array_map('strval', $exts)) . ')(?:[. %;:].*)?$|\\.(?:htaccess|htpasswd|user\\.ini|vimrc|bashrc|profile)(?:[. %;:].*)?$|php\\.ini(?:[. %;:].*)?$|web\\.config$';
+			$pattern = '\\.(' . implode('|', array_map('strval', $exts)) . ')(?:[. %;:].*)?$|\\.(?:htaccess|htpasswd|user\\.ini|vimrc|bashrc|profile|env)(?:[. %;:].*)?$|php\\.ini(?:[. %;:].*)?$|web\\.config$';
 			$upModels = array('mark_post_file' => array('filename' => $pattern, 'icase' => 1));
 			$upExists = $access->findChain(self::TABLE_UPLOAD, self::CHAIN_UPLOAD);
 
@@ -1148,7 +1160,7 @@ class SecpresetAPI extends API
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $pathErrors)) {
 			$passModels = array('acl_reg_path' => array(
-				'path' => '(^|/)(?:\.|%2e){2}(/|$)|(?:\.|%2e){2}%2f|(?:\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%5c|%252f|%255c|%c0%ae|%e0%80%ae|%c1%9c|%e0%80%af|%u002e|%uff0e',
+				'path' => '(^|/)(?:\.|%2e){2}(/|$)|(?:\.|%2e){2}%2f|(?:\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%5c|%252f|%255c|%c0%ae|%c0%af|%e0%80%ae|%c1%9c|%e0%80%af|%u002e|%uff0e',
 				'nc' => 1,
 			));
 
@@ -1203,7 +1215,7 @@ class SecpresetAPI extends API
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $exposeErrors)) {
 			$exposeModels = array('acl_reg_path' => array(
-				'path' => '(^|/)(\.DS_Store|Thumbs\.db|\.htaccess|\.htpasswd|\.user\.ini|\.dockerignore|\.editorconfig|\.gitignore|\.gitattributes|\.npmrc|\.pypirc|\.bash_history|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|composer\.(?:json|lock|phar)|package(?:-lock)?\.json|yarn\.lock|web\.config|Dockerfile|docker-compose\.ya?ml|id_rsa|\.aws/credentials)$|(^|/)(\.idea|\.vscode|__pycache__|\.ssh|\.github|\.gitlab|\.circleci)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)',
+				'path' => '(^|/)(\.DS_Store|Thumbs\.db|\.htaccess|\.htpasswd|\.user\.ini|\.dockerignore|\.editorconfig|\.gitignore|\.gitattributes|\.npmrc|\.pypirc|\.bash_history|\.git-credentials|\.netrc|\.pgpass|\.my\.cnf|id_dsa|id_ecdsa|id_ed25519|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|composer\.(?:json|lock|phar)|package(?:-lock)?\.json|pnpm-lock\.yaml|bun\.lockb|Jenkinsfile|\.gitlab-ci\.yml|\.travis\.yml|azure-pipelines\.yml|bitbucket-pipelines\.yml|yarn\.lock|web\.config|Dockerfile(?:\..*)?|docker-compose(?:\.override)?\.ya?ml|compose\.ya?ml|id_rsa|\.aws/credentials)$|(^|/)(\.idea|\.vscode|__pycache__|\.ssh|\.github|\.gitlab|\.circleci)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)',
 				'nc' => 1,
 			));
 
@@ -1761,6 +1773,46 @@ class SecpresetAPI extends API
 				}
 				else {
 					$poisonErrors[] = '移除旧 X-Forwarded-Host 污染校验失败';
+				}
+			}
+
+			/* X-Forwarded-Proto 协议污染校验：头部缺席放行；存在时仅允许
+			 * http/https/ws/wss（支持代理逗号列表），防止伪造协议影响绝对 URL、
+			 * Secure Cookie、HTTPS 跳转或缓存键。 */
+			if (empty($poisonErrors)) {
+				$protoArr = array('action' => 'deny', 'name' => self::CHAIN_POISON_XFWDPROTO);
+				$protoModels = array(
+					'acl_header#present' => array(
+						'header' => 'X-Forwarded-Proto',
+						'regex' => 1,
+						'nc' => 1,
+						'val' => '.*',
+					),
+					'acl_header#allow' => array(
+						'header' => 'X-Forwarded-Proto',
+						'revers' => 1,
+						'regex' => 1,
+						'nc' => 1,
+						'val' => '^(?:https?|wss?)(?:[[:space:]]*,[[:space:]]*(?:https?|wss?))*$',
+					),
+				);
+				$protoExists = $access->findChain(self::TABLE_DENY, self::CHAIN_POISON_XFWDPROTO);
+
+				if (!$protoExists) {
+					if ($access->addChain(self::TABLE_DENY, $protoArr, $protoModels)) {
+						$poisonAdded = true;
+					}
+					else {
+						$poisonErrors[] = 'X-Forwarded-Proto 污染校验规则写入失败';
+					}
+				}
+				else if ($needRefresh) {
+					if ($access->editChain(self::TABLE_DENY, $protoArr, $protoModels)) {
+						$poisonAdded = true;
+					}
+					else {
+						$poisonErrors[] = 'X-Forwarded-Proto 污染校验规则更新失败';
+					}
 				}
 			}
 
