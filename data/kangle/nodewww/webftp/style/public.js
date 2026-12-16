@@ -740,6 +740,10 @@ function functoin_checkon(url,data)
 
 	/* ---- 无障碍：跳到主内容 / 侧栏当前项定位 ---- */
 	function initA11y() {
+		// 危险提示自动作为 alert 朗读、成功提示作为 status 礼貌播报
+		each(document.querySelectorAll('.ep-alert-danger:not([role]), .ep-alert-success:not([role])'), function (box) {
+			box.setAttribute('role', box.classList.contains('ep-alert-danger') ? 'alert' : 'status');
+		});
 		var main = document.querySelector('.ep-content');
 		if (main) {
 			if (!main.id) {

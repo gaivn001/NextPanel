@@ -95,6 +95,12 @@
       this._ro = new ResizeObserver(this._resize);
       this._ro.observe(this.el);
     }
+    this._visible = true;
+    this._dirty = false;
+    if (window.IntersectionObserver) {
+      this._io = new IntersectionObserver(this._onVisibility.bind(this), { threshold: 0 });
+      this._io.observe(this.el);
+    }
 
     var list = this.opts.series || [];
     for (var i = 0; i < list.length; i++) {
@@ -124,9 +130,23 @@
     this.render();
   };
 
+  EpChart.prototype._onVisibility = function (entries) {
+    var visible = !!(entries && entries[0] && entries[0].isIntersecting);
+    this._visible = visible;
+    if (visible && this._dirty) {
+      this._dirty = false;
+      this.render();
+    }
+  };
+
   EpChart.prototype.render = function () {
     var box = this.el;
     if (!box) return;
+    // 离屏时不重建 SVG：仅记录脏标记，等滚回视口后由 IntersectionObserver 补绘
+    if (this._visible === false) {
+      this._dirty = true;
+      return;
+    }
     var width = Math.max(box.clientWidth || 0, 320);
     var totalHeight = Math.max(box.clientHeight || 0, 220);
     var height = Math.max(totalHeight - 34, 180);
@@ -352,6 +372,10 @@
     if (this._ro) {
       this._ro.disconnect();
       this._ro = null;
+    }
+    if (this._io) {
+      this._io.disconnect();
+      this._io = null;
     }
     if (this.el) this.el.textContent = '';
   };

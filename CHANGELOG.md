@@ -185,6 +185,12 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- UI/渲染：离屏图表跳过重绘与提示框自动读屏语义：
+  - `ep-chart.js` 接入 `IntersectionObserver`：图表滚出视口后 `addPoint()` / resize
+    只记录 `_dirty` 脏标记不再重建 SVG；滚回视口时自动补绘，`destroy()` 一并断开观察器。
+  - `public.js` 初始化时为未声明角色的 `.ep-alert-danger` 补 `role="alert"`、为
+    `.ep-alert-success` 补 `role="status"`，错误/成功提示可被读屏器及时播报。
+  - 回归：`tests/ui-test.sh` 505 PASS、`tests/php/*` 1321 PASS、`smoke.sh --static` 34 PASS。
 - UI/渲染：应用安装/卸载进度轮询隐藏暂停：
   - `vhost/view/default/webapp/downinstall.html` 与 `uninstall.html` 的 2~3 秒轮询改为
     `scheduleAppPoll()` / `scheduleUninstall()` 统一调度；标签页隐藏时只保留标记不再

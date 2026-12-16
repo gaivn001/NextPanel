@@ -2317,6 +2317,20 @@ has vhost/view/default/webapp/uninstall.html 'function scheduleUninstall(' \
   && ok "应用卸载轮询隐藏暂停、恢复可见续查" \
   || bad "应用卸载轮询仍在后台空转"
 
+# ═══════════════════════════════════════════════════════════════════
+# 11) 离屏图表跳过重绘与错误/成功提示自动读屏语义
+# ═══════════════════════════════════════════════════════════════════
+has style/js/ep-chart.js 'IntersectionObserver' \
+  && has style/js/ep-chart.js '_dirty' \
+  && has style/js/ep-chart.js '_onVisibility' \
+  && ok "图表离屏时跳过 SVG 重绘、回到视口再补绘" \
+  || bad "图表仍在离屏时持续重绘"
+grep -Fq '.ep-alert-danger:not([role])' "$WEB/style/public.js" \
+  && grep -Fq '.ep-alert-success:not([role])' "$WEB/style/public.js" \
+  && grep -Fq "setAttribute('role', box.classList.contains('ep-alert-danger') ? 'alert' : 'status')" "$WEB/style/public.js" \
+  && ok "危险/成功提示自动补齐 alert/status 读屏角色" \
+  || bad "提示框缺少读屏语义"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1
