@@ -15,6 +15,8 @@ class FuncControl extends control
 	public function syncVhost()
 	{
 		$this->require_post();
+		// 导入远端站点数据库可能耗时较长，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$db_host = ep_request_str('db_host');
 		$db_user = ep_request_str('db_user');
 		$db_passwd = ep_request_str('db_passwd', '', null, false);

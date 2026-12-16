@@ -2585,11 +2585,14 @@ function ep_sso_safe_redirect($url)
 	$cur_port = 0;
 
 	if (isset($_SERVER['HTTP_HOST']) && is_string($_SERVER['HTTP_HOST']) && $_SERVER['HTTP_HOST'] !== '') {
-		$cur = @parse_url('http://' . $_SERVER['HTTP_HOST']);
+		/* 必须用当前请求的 scheme 解析 Host：旧实现固定按 http:// 解析，Host 不带
+		 * 端口时默认得到 80，HTTPS 标准部署（实际端口 443）下同源绝对地址会被
+		 * 判成端口不等而拒绝，SSO 交接链接只能退回 index.php。 */
+		$cur = @parse_url(($cur_scheme === 'https' ? 'https' : 'http') . '://' . $_SERVER['HTTP_HOST']);
 
 		if (is_array($cur) && isset($cur['host'])) {
 			$cur_host = strtolower($cur['host']);
-			$cur_port = isset($cur['port']) ? intval($cur['port']) : 80;
+			$cur_port = isset($cur['port']) ? intval($cur['port']) : ($cur_scheme === 'https' ? 443 : 80);
 		}
 	}
 

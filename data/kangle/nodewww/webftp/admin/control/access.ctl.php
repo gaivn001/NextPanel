@@ -174,6 +174,8 @@ class AccessControl extends Control
 	public function addfilter()
 	{
 		$this->require_post();
+		// 重建过滤链需多次调用本机 WHM，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$this->filterr();
 		$filter = ep_request_str('filter', '', null, false);
 		$filter = trim($filter, '(');

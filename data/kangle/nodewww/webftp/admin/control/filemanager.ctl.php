@@ -101,6 +101,8 @@ class FilemanagerControl extends Control
 	public function upload()
 	{
 		$this->require_post();
+		// 大文件分片合并可能耗时较长，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$dir = ep_request_str('dir', '/');
 		$name = ep_request_str('name');
 		$chunkIndex = isset($_REQUEST['chunk']) ? intval($_REQUEST['chunk']) : 0;
@@ -140,6 +142,8 @@ class FilemanagerControl extends Control
 	public function copy()
 	{
 		$this->require_post();
+		// 大目录递归复制可能耗时较长，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$dir = ep_request_str('dir', '/');
 		$src = ep_request_str('src');
 		$dst = ep_request_str('dst');
@@ -166,6 +170,8 @@ class FilemanagerControl extends Control
 	public function delete()
 	{
 		$this->require_post();
+		// 大目录递归删除可能耗时较长，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$dir = ep_request_str('dir', '/');
 		$name = ep_request_str('name');
 		$r = apicall('filemanager', 'delete', array($dir, $name));
@@ -178,6 +184,8 @@ class FilemanagerControl extends Control
 	public function batchDelete()
 	{
 		$this->require_post();
+		// 批量删除大目录可能耗时较长，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$dir = ep_request_str('dir', '/');
 		$names = isset($_REQUEST['names']) ? $_REQUEST['names'] : array();
 
@@ -208,6 +216,8 @@ class FilemanagerControl extends Control
 	public function compress()
 	{
 		$this->require_post();
+		// 7z 打包受超时约束（可长达 1800s），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$dir = ep_request_str('dir', '/');
 		$names = isset($_REQUEST['names']) ? $_REQUEST['names'] : array();
 
@@ -226,6 +236,8 @@ class FilemanagerControl extends Control
 	public function extract()
 	{
 		$this->require_post();
+		// 7z 解压受超时约束（可长达 1800s），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$dir = ep_request_str('dir', '/');
 		$name = ep_request_str('name');
 		$dest = ep_request_str('dest');

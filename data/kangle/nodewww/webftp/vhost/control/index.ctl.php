@@ -444,6 +444,8 @@ class IndexControl extends Control
 
 		if($status != 3 || $db_quota == 0) exit('无需刷新');
 
+		// 查询 MySQL 用量并可能解封站点（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$db = apicall('nodes', 'makeDbProduct', array('localhost'));
 
 		if (!$db) {

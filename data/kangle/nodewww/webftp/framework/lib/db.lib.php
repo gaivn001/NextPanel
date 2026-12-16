@@ -49,25 +49,27 @@ function db_connectx($dsn)
 		if (stripos($dsn, 'sqlite:') === 0) {
 			$dbfile = substr($dsn, 7);
 
-			// vhs.db 含口令哈希、站点与远程备份凭据，限制为仅属主可读写。
-			if (basename($dbfile) === 'vhs.db' && is_file($dbfile)) {
-				ep_sqlite_protect_files($dbfile);
-			}
+			/* vhs.db 含管理员口令哈希、站点与远程备份凭据；dns.db 同样含 DNS
+			 * 账号口令（domains.passwd/salt）、TSIG 密钥（slaves.skey）与解析记录。
+			 * 两者及其 -wal/-shm 边车都只允许属主读写，避免同机其它用户读取。 */
+			$sensitive = in_array(basename($dbfile), array('vhs.db', 'dns.db'), true);
 
 			try {
 				$link->exec('PRAGMA busy_timeout = 5000');
 				// 面板 Web、crond、FTP 会并发访问 vhs.db：WAL 让读不阻塞写，
 				// 减少高并发下的 database is locked 与请求排队。
 				$link->exec('PRAGMA journal_mode = WAL');
-				// journal_mode 会把 -wal/-shm 建出来，再收紧一次边车文件。
-				if (basename($dbfile) === 'vhs.db') {
-					ep_sqlite_protect_files($dbfile);
-				}
 				// 删除记录后覆盖空闲页，避免凭据/口令哈希残留在数据库空闲页中。
 				$link->exec('PRAGMA secure_delete = ON');
 			}
 			catch (Exception $e) {
 				// 只读挂载 / 受限环境：忽略，保持原有可用性
+			}
+
+			/* 在这里统一收紧一次权限：WAL/SHM 边车已由上面的 PRAGMA 建出，
+			 * 主库与边车一次检查覆盖；pragma 抛异常时同样会执行。 */
+			if ($sensitive) {
+				ep_sqlite_protect_files($dbfile);
 			}
 		}
 		return $link;

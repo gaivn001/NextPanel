@@ -41,6 +41,14 @@ class UtilsAPI extends API
 			}
 		}
 
+		// dns.db 含域名账号口令与 TSIG 密钥，建库后立即收紧为仅属主可读写。
+		if (!function_exists('ep_sqlite_protect_files') && function_exists('load_lib')) {
+			load_lib('pub:db');
+		}
+		if (function_exists('ep_sqlite_protect_files')) {
+			ep_sqlite_protect_files($dns_file);
+		}
+
 		return true;
 	}
 

@@ -24,6 +24,8 @@ class CachecleanControl extends Control
 	public function cacheclean()
 	{
 		$this->require_post();
+		// 清理缓存需等待引擎返回（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		// trim() 参数加 is_scalar 守卫：PHP 8 下 $_* 可能为数组，trim(array) 抛 TypeError，未定义或数组时降级为空串。
 		$url = ep_request_str('url');
 		$url = rtrim($url, ',');

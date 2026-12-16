@@ -29,6 +29,9 @@ class CertledgerControl extends Control
 	public function list()
 	{
 		$vhost = getRole('vhost');
+		// 同步证书需逐个读取/解析站点证书与单域名证书并写台账（慢动作），
+		// 后续不再写会话：先释放文件会话锁，避免阻塞同站点其它标签页请求。
+		ep_session_release_lock();
 		$rows = array();
 
 		if (!$this->ensureTable()) {
@@ -314,29 +317,62 @@ class CertledgerControl extends Control
 
 		$pdo = $this->pdo();
 
-		foreach ($found as $item) {
-			// 按 (vhost, cert_file) 定位同步行；命中则刷新，缺则插入。
-			// 手动行（cert_file IS NULL 且 source='manual'）永不参与该匹配。
-			$sth = $pdo->prepare('SELECT id FROM ' . self::TABLE . " WHERE vhost = :vhost AND cert_file = :cert_file AND source = :source LIMIT 1");
-			$exist = null;
+		if (!$pdo || empty($found)) {
+			return;
+		}
 
-			if ($sth && $sth->execute(array(':vhost' => $vhost, ':cert_file' => $item['cert_file'], ':source' => $item['source']))) {
-				$exist = $sth->fetch(PDO::FETCH_ASSOC);
+		/* 低负载：一次取回本 vhost 的全部同步行建立 (source, cert_file) 索引，
+		 * 替换原先逐证书 SELECT id + 无条件 UPDATE/INSERT 的 N+1 写法。
+		 * 证书未变化时不再拿 SQLite 写锁（列表页每次打开都触发同步）；
+		 * 手动行（cert_file IS NULL 且 source='manual'）不参与匹配。 */
+		$existing = array();
+		$sth = $pdo->prepare('SELECT id, source, cert_file, domain, brand, sans, not_before, not_after FROM ' . self::TABLE . ' WHERE vhost = :vhost AND cert_file IS NOT NULL');
+
+		if ($sth && $sth->execute(array(':vhost' => $vhost))) {
+			$rows = $sth->fetchAll(PDO::FETCH_ASSOC);
+
+			if (is_array($rows)) {
+				foreach ($rows as $row) {
+					if (!is_array($row) || !isset($row['source'], $row['cert_file'], $row['id'])) {
+						continue;
+					}
+
+					$key = strval($row['source']) . "\0" . strval($row['cert_file']);
+					$existing[$key] = $row;
+				}
 			}
+		}
 
+		foreach ($found as $item) {
 			$info = $item['info'];
+			$key = strval($item['source']) . "\0" . strval($item['cert_file']);
+			$brand = isset($info['brand']) ? strval($info['brand']) : '';
+			$sans = isset($info['san_text']) ? strval($info['san_text']) : '';
+			$not_before = isset($info['not_before']) ? intval($info['not_before']) : 0;
+			$not_after = isset($info['not_after']) ? intval($info['not_after']) : 0;
 
-			if ($exist) {
+			if (isset($existing[$key])) {
+				$old = $existing[$key];
+
+				// 内容一致跳过写入；只有域名/品牌/SAN/有效期真正变化才 UPDATE。
+				if (isset($old['domain']) && strval($old['domain']) === strval($item['domain'])
+					&& isset($old['brand']) && strval($old['brand']) === $brand
+					&& isset($old['sans']) && strval($old['sans']) === $sans
+					&& isset($old['not_before']) && intval($old['not_before']) === $not_before
+					&& isset($old['not_after']) && intval($old['not_after']) === $not_after) {
+					continue;
+				}
+
 				$sth = $pdo->prepare('UPDATE ' . self::TABLE . ' SET domain = :domain, brand = :brand, sans = :sans, not_before = :not_before, not_after = :not_after WHERE id = :id');
 
 				if ($sth) {
 					$sth->execute(array(
 						':domain' => $item['domain'],
-						':brand' => $info['brand'],
-						':sans' => $info['san_text'],
-						':not_before' => $info['not_before'],
-						':not_after' => $info['not_after'],
-						':id' => $exist['id'],
+						':brand' => $brand,
+						':sans' => $sans,
+						':not_before' => $not_before,
+						':not_after' => $not_after,
+						':id' => $old['id'],
 					));
 				}
 			}
@@ -347,10 +383,10 @@ class CertledgerControl extends Control
 					$sth->execute(array(
 						':vhost' => $vhost,
 						':domain' => $item['domain'],
-						':brand' => $info['brand'],
-						':sans' => $info['san_text'],
-						':not_before' => $info['not_before'],
-						':not_after' => $info['not_after'],
+						':brand' => $brand,
+						':sans' => $sans,
+						':not_before' => $not_before,
+						':not_after' => $not_after,
 						':source' => $item['source'],
 						':cert_file' => $item['cert_file'],
 						':note' => '',

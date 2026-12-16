@@ -3395,7 +3395,8 @@ if ($body === '') {
     if (!ep_sqlite_protect_files($db2) || (fileperms($db2) & 0777) !== 0600) $bad[] = 'no_sidecar';
 }
 if (strpos($src, "'-wal'") === false || strpos($src, "'-shm'") === false) $bad[] = 'sidecar_not_covered';
-if (substr_count($src, 'ep_sqlite_protect_files(') < 3) $bad[] = 'not_wired';
+if (substr_count($src, 'ep_sqlite_protect_files(') < 2) $bad[] = 'not_wired';
+if (strpos($src, "'dns.db'") === false) $bad[] = 'dns_not_covered';
 printf("sqlite_perms %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
 exit($bad ? 1 : 0);
 PHPEOF

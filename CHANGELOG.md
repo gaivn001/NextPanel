@@ -26,6 +26,24 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 高并发：慢动作会话锁释放再覆盖 21 个动作——`admin filemanager::upload` /
+  `copy` / `delete` / `batchDelete` / `compress` / `extract`（大文件分片合并、
+  大目录递归与 7z 最长 1800s）、`func::syncVhost`（远端整库导入）、
+  `access::addfilter`（WHM 重建过滤链）、`product::syncProductAllVhost`
+  （批量重建全部站点）、`vhost cacheclean::cacheclean`、`ssl::sslRewrite` /
+  `domainSsl` / `domainSslRewrite` / `http2`（重载引擎/写访问链）、
+  `index::refreshDbUsed`（MySQL 用量查询）、`webftp::readonly` / `fileaccess` /
+  `syncaccess`（批量 chmod / WHM，先初始化 cwd 避免丢失默认目录）、
+  `admin vhost::randPassword` / `randDbPassword`、`certledger::list`（逐证书
+  读取解析并同步台账）。这些动作鉴权后不再写会话，等待命令/远端/文件操作期间
+  不再阻塞同一会话其它标签页与 AJAX 请求。`polling_session_lock_test` 扩至
+  `PASS=206 FAIL=0`（新增用例旧实现 RED `PASS=164 FAIL=42`）。
+- 低负载：证书台账 `CertledgerControl::syncLiveCerts()` 不再逐证书执行
+  `SELECT id` 并无条件 `UPDATE/INSERT`：改用一条查询取回本站点同步行建立
+  `(source, cert_file)` 内存索引，证书字段完全一致时跳过写入，仅变更行 UPDATE、
+  缺失行 INSERT；列表页反复打开不再每次拿 SQLite 写锁，N 张证书从 N 次 SELECT
+  + N 次写入降为 1 次 SELECT + 0 次写入（无变化时）。`certledger_sync_test`
+  旧实现 RED `PASS=5 FAIL=6`，修复后 `PASS=11 FAIL=0`。
 - 高并发：慢动作会话锁释放再覆盖 16 个只读会话动作——`admin access::readFile`
   （按关键词重建访问链）、`certdeploy::retry`（同步推送证书）、`notify::testSend`
   （远端通知服务）、`vhostproduct::ajaxListSubTemplete` / `ajaxListTemplete`
@@ -131,6 +149,33 @@
   （新增用例旧实现 RED `PASS=83 FAIL=49`）。
 
 ### Fixed
+- DNS 数据库及边车文件权限过宽：`vhs.db` 因含口令哈希与远程凭据已有 0600 保护，
+  但同目录 `dns.db` 含域名账号口令（`domains.passwd/salt`）、TSIG 密钥
+  （`slaves.skey`）与解析记录，`db_connectx()` 只对 `basename === 'vhs.db'`
+  收紧权限，导致 `dns.db` 与 WAL 模式新建的 `-wal`/`-shm` 按 umask 落在 0644；
+  `UtilsAPI::createDnsDb()` 直接 `new PDO` 建库后也未收紧。现将敏感库范围扩到
+  `vhs.db` / `dns.db`，并在 PRAGMA 之后统一执行一次 `ep_sqlite_protect_files()`
+  （主库与边车一并覆盖，pragma 异常时也执行；同时省掉 vhs.db 原先的连接前后
+  两次权限遍历），`createDnsDb()` 建表后立即收紧。`dns_db_permissions_test`
+  旧实现 RED `PASS=4 FAIL=2`，修复后 `PASS=6 FAIL=0`。
+- 标准 HTTPS 部署下 SSO 同源跳转被误拒：`ep_sso_safe_redirect()` 解析当前
+  `HTTP_HOST` 时固定按 `http://` 计算默认端口，Host 不带 `:443` 时得到
+  `cur_port=80`，而同源目标 `https://panel.example.com/...` 的有效端口是 443，
+  两者不等被拒绝，交接链接只能退回 `index.php`。现按当前请求 scheme 解析
+  Host 并采用对应默认端口（https=443 / http=80），换主机、换端口、降级明文、
+  userinfo、反斜杠与协议相对地址的拒绝语义保持不变。`sso_redirect_test`
+  旧实现 RED `PASS=12 FAIL=2`，修复后 `PASS=14 FAIL=0`。
+- API JSON 正文大小校验晚于整段读取：`ep_api_merge_json_body()` 先
+  `file_get_contents('php://input')` 把正文全部读入内存再判 2MB 上限，未认证
+  请求带 `application/json` 可在高并发下放大 PHP-FPM 内存占用。现在先校验
+  声明的 `Content-Length` 超限即拒绝（不读正文），实际读取仅多读 1 字节用于
+  判定 chunked/缺失长度场景；保留原有合并语义与非法 JSON fail-closed，并增加
+  可选 `$raw` 参数供单测直接注入。`api_body_limit_test` 旧实现 RED
+  `PASS=5 FAIL=6`，修复后 `PASS=11 FAIL=0`。
+- `DAO::update()` 在没有可更新字段时（空数组、仅未知键、仅自增字段）仍拼出
+  `UPDATE tbl SET  WHERE ...` 执行，产生 SQL 语法错误并刷数据库错误日志；
+  现于拼 SQL 前直接返回 false，不产生任何数据库调用。
+  `dao_update_test` 旧实现 RED `PASS=2 FAIL=6`，修复后 `PASS=8 FAIL=0`。
 - 管理端过滤关键字导入 `access::readFile` 三处缺陷：① 缺少 `require_post()`，
   未显式拒绝 GET（后台 CSRF 仅校验 POST，方法自身也应防御纵深）；② 建表/
   逐关键词重建访问链（WHM 调用）期间一直持有文件会话锁，导入文件大时阻塞

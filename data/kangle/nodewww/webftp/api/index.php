@@ -14,7 +14,7 @@
  * @param bool $had_body 出参：请求是否携带 JSON 正文
  * @return bool false = 正文超限或不是合法 JSON 对象（调用方应直接拒绝）
  */
-function ep_api_merge_json_body(&$had_body)
+function ep_api_merge_json_body(&$had_body, $raw = null)
 {
 	$had_body = false;
 	$method = isset($_SERVER['REQUEST_METHOD']) ? strtoupper(strval($_SERVER['REQUEST_METHOD'])) : '';
@@ -31,7 +31,19 @@ function ep_api_merge_json_body(&$had_body)
 		return true;
 	}
 
-	$raw = @file_get_contents('php://input');
+	if ($raw === null) {
+		/* 先看声明的 Content-Length：超限直接拒绝，绝不把大正文读进内存。
+		 * 未认证请求即可到达这里，避免高并发下被超大 JSON 放大内存压力。 */
+		$declared = isset($_SERVER['CONTENT_LENGTH']) && is_numeric($_SERVER['CONTENT_LENGTH'])
+			? intval($_SERVER['CONTENT_LENGTH']) : 0;
+
+		if ($declared > 2097152) {
+			return false;
+		}
+
+		// 多读 1 字节用于判定是否超限，防止 chunked / 缺 Content-Length 绕过大正文。
+		$raw = @file_get_contents('php://input', false, null, 0, 2097153);
+	}
 
 	if ($raw === false || $raw === '') {
 		return true;
@@ -41,7 +53,7 @@ function ep_api_merge_json_body(&$had_body)
 	// 标记正文已由入口统一并入，控制器不得再二次合并（避免绕过验签时序）。
 	$GLOBALS['ep_api_json_body_merged'] = true;
 
-	if (strlen($raw) > 2097152) {
+	if (!is_string($raw) || strlen($raw) > 2097152) {
 		return false;
 	}
 

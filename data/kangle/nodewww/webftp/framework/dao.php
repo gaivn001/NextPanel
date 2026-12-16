@@ -244,6 +244,13 @@ class DAO
 			$fields_str .= $this->getFieldValue2($field, $value);
 		}
 
+		/* 没有可更新字段时（空数组 / 仅未知键 / 仅自增字段）不能继续拼 SQL：
+		 * `UPDATE t SET  WHERE ...` 是语法错误，会落入数据库错误日志并返回 false；
+		 * 直接从入口失败返回，避免发出一条必然报错的语句。 */
+		if ($fields_str === '') {
+			return false;
+		}
+
 		$sql = 'UPDATE ' . $this->_TABLE . ' SET ' . $fields_str;
 
 		if ($where != '') {

@@ -190,6 +190,8 @@ class SslControl extends Control
 	public function sslRewrite()
 	{
 		$this->require_post();
+		// 读写访问链需等待引擎返回（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$find_result = $this->access->findChain('BEGIN', '!ssl_rewrite');
 		$status = intval(ep_request_str('status'));
 
@@ -332,6 +334,8 @@ class SslControl extends Control
 	public function domainSsl()
 	{
 		$this->require_post();
+		// 保存后重载引擎并等待 WHM 返回（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$domain = strtolower(trim((isset($_POST['domain']) && is_scalar($_POST['domain'])) ? strval($_POST['domain']) : ''));
 		$vhost = getRole('vhost');
 		$info = daocall('vhostinfo', 'getInfo', array($vhost, 0, $domain));
@@ -426,6 +430,8 @@ class SslControl extends Control
 	public function domainSslRewrite()
 	{
 		$this->require_post();
+		// 读写访问链需等待引擎返回（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$domain = strtolower(trim((isset($_POST['domain']) && is_scalar($_POST['domain'])) ? strval($_POST['domain']) : ''));
 		$vhost = getRole('vhost');
 		$info = daocall('vhostinfo', 'getInfo', array($vhost, 0, $domain));
@@ -468,6 +474,8 @@ class SslControl extends Control
 	public function http2()
 	{
 		$this->require_post();
+		// 保存后重载引擎并等待 WHM 返回（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$status = intval(ep_request_str('status'));
 
 		$vhost = getRole('vhost');

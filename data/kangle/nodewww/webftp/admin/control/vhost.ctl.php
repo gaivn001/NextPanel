@@ -294,6 +294,8 @@ class VhostControl extends Control
 	public function randPassword()
 	{
 		$this->require_post();
+		// 改密会同步节点并重载引擎（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$vhost = ep_request_str('name');
 		$passwd = getRandPasswd();
 		$node = daocall('vhost', 'getVhost', array($vhost));
@@ -316,6 +318,8 @@ class VhostControl extends Control
 	public function randDbPassword()
 	{
 		$this->require_post();
+		// 修改 MySQL 密码需等待数据库返回（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$vhost = ep_request_str('name');
 		$node = daocall('vhost', 'getVhost', array(
 	$vhost,

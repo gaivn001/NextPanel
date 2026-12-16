@@ -583,6 +583,10 @@ class WebftpControl extends Control
 	public function readonly()
 	{
 		$this->require_post();
+		// 批量 chmod / Windows 下 WHM 调用（最长 60s）可能耗时较长；
+		// 先初始化 cwd 再释放文件会话锁，避免阻塞其它标签页。
+		$this->getcwd();
+		ep_session_release_lock();
 		load_lib('pub:whm');
 		$ro = isset($_REQUEST['ro']) ? filterParam($_REQUEST['ro'], 'param') : '';
 		$success_count = 0;
@@ -931,6 +935,9 @@ class WebftpControl extends Control
 	public function fileaccess()
 	{
 		$this->require_post();
+		// 写访问链需等待本机 WHM 返回（慢动作）；先初始化 cwd 再释放会话锁。
+		$this->getcwd();
+		ep_session_release_lock();
 		$file = filterParam(isset($_REQUEST['file']) ? $_REQUEST['file'] : '', 'param');
 		$is_dir = !empty($_REQUEST['is_dir']) ? 1 : 0;
 		$action = filterParam(isset($_REQUEST['act']) ? $_REQUEST['act'] : '', 'word');
@@ -972,6 +979,9 @@ class WebftpControl extends Control
 	public function syncaccess()
 	{
 		$this->require_post();
+		// 同步访问链可能逐条调用 WHM（慢动作）；先初始化 cwd 再释放会话锁。
+		$this->getcwd();
+		ep_session_release_lock();
 		$fa = new FileAccess();
 		$fa->sync();
 		return $this->index();

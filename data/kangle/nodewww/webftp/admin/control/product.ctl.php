@@ -190,6 +190,8 @@ class ProductControl extends Control
 	public function syncProductAllVhost()
 	{
 		$this->require_post();
+		// 批量重建全部站点可能耗时较长，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		set_time_limit(0);
 		$product_id = intval(ep_request_str('product_id'));
 		$product_info = daocall('product', 'getProduct', array($product_id));
