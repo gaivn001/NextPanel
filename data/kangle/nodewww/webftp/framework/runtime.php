@@ -3666,6 +3666,9 @@ session_save_path($__ep_session_dir . '/');
 @ini_set('session.use_strict_mode', '1');
 @ini_set('session.use_only_cookies', '1');
 @ini_set('session.use_trans_sid', '0');
+/* 提升会话 ID 随机性：48 字符 × 6 bit/字符（288 bit），降低暴力猜测与会话固定风险。 */
+@ini_set('session.sid_length', '48');
+@ini_set('session.sid_bits_per_character', '6');
 /* 服务端空闲超时：默认 2 小时，可用 EP_SESSION_IDLE 覆盖（秒；<=0 或未设置时回落到默认 2 小时，并不会关闭超时）。
  * 超时后清空会话并轮换 id，下一次受保护请求会自然回到登录页。 */
 $__ep_idle = intval(getenv('EP_SESSION_IDLE'));
@@ -3824,6 +3827,8 @@ register_shutdown_function('session_write_close');
  * - Referrer-Policy：跨站跳转不泄露完整面板 URL
  * 具体接口若需覆盖，可在输出前自行 header()，同值重复设置不影响。 */
 if (PHP_SAPI !== 'cli' && !headers_sent()) {
+	/* 隐藏 PHP 版本指纹，降低按版本针对性攻击面。 */
+	@header_remove('X-Powered-By');
 	header('X-Content-Type-Options: nosniff');
 	header('X-Frame-Options: SAMEORIGIN');
 	header('X-XSS-Protection: 0');

@@ -185,6 +185,17 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：SSTI/反序列化/Runtime 利用载荷、多点点斜杠路径、X-Forwarded-Protocol/X-Original-Method 与面板指纹/会话熵加固：
+  - Web 与 CDN `exploitPattern()` 同步扩展：带参数 PowerShell 编码命令（`-nop -w hidden -enc` 等）、
+    FreeMarker `freemarker.template.utility`/Velocity `$class.inspect(` SSTI、SnakeYAML `!!javax./!!java.`
+    反序列化标签、Java `Runtime.getRuntime().exec` 与 `new java.lang.ProcessBuilder` 执行特征。
+  - Web/CDN 路径污染规则补充多点点斜杠归一化绕过（`....//`、`.../`、`...\`）拦截。
+  - Web 与 CDN 新增 `X-Forwarded-Protocol` 协议白名单校验与 `X-Original-Method` 方法覆盖污染头拒绝；
+    CDN 均聚合到已有 `xorig` 特性，保持 16 项边缘特性计数不变。
+  - 面板 `runtime.php` 增加 `header_remove('X-Powered-By')` 隐藏 PHP 版本指纹，并将会话 ID 强化为
+    48 字符 × 6 bit/字符（288 bit）降低猜测与会话固定风险。
+  - Web/CDN 预设版本标记升级为 v12，旧版再应用自动 editChain 刷新既有链；安全页文案同步更新。
+  - 回归：`security_preset_test` 141 PASS、`security_preset_ext_test` 91 PASS。
 - 安全保护：SQL 注释混淆绕过、LFI 封装器、防 CC 全动态后缀与 X-Forwarded-Prefix 前缀污染加固：
   - Web `sqlPattern()` 新增 `/**/` 注释替代空白的混淆绕过规则（`union/**/select`、
     `select/**/1/**/from/**/users`、`or/**/1=1`、`order/**/by/**/1`、`sleep/**/(5)`、

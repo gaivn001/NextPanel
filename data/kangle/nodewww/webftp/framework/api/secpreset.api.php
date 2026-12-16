@@ -55,6 +55,8 @@ class SecpresetAPI extends API
 	const CHAIN_POISON_XFWDSSL = 'secpreset_poison_xfwdssl_v1';
 	const CHAIN_POISON_XORIGPROTO = 'secpreset_poison_xorigproto_v1';
 	const CHAIN_POISON_XFWDPREFIX = 'secpreset_poison_xfwdprefix_v1';
+	const CHAIN_POISON_XFWDPROTOCOL = 'secpreset_poison_xfwdprotocol_v1';
+	const CHAIN_POISON_XORIGMETHOD = 'secpreset_poison_xorigmethod_v1';
 	const CHAIN_PARAM_COUNT = 'secpreset_param_count_v1';
 	const CHAIN_PARAM_NAME = 'secpreset_sql_name_v1';
 	const CHAIN_SQL_COOKIE = 'secpreset_sql_cookie_v1';
@@ -79,7 +81,7 @@ class SecpresetAPI extends API
 	const CHAIN_HTTPS_REDIRECT = 'secpreset_https_redirect_v1';
 	const META_STRICT = 'secpreset_mode_strict_v1';
 	const META_BALANCED = 'secpreset_mode_balanced_v1';
-	const META_VERSION = 'secpreset_version_v11';
+	const META_VERSION = 'secpreset_version_v12';
 
 	const STATIC_EXTS = 'css|js|jpg|jpeg|png|gif|ico|svg|webp|woff|woff2|ttf|eot|map';
 
@@ -246,7 +248,11 @@ class SecpresetAPI extends API
 			'\$\{[^}]{0,120}(?:lower:[a-z]|upper:[a-z]|::-j)',
 			'(?:ldap|ldaps|rmi|iiop)://',
 			'(?:powershell|pwsh)[[:space:]]+-(?:e|enc|encodedcommand)[[:space:]]+[[:alnum:]+/=]{16,}',
+			'(?:powershell|pwsh)(?:[[:space:]]+[a-z0-9-]{1,32}){0,8}[[:space:]]+-(?:e|enc|encodedcommand)[[:space:]]+[[:alnum:]+/=]{16,}',
 			'(?:certutil[[:space:]]+-urlcache|bitsadmin[[:space:]]+/transfer)',
+			'freemarker\.template\.utility|\$class\.inspect\(',
+			'!!(?:javax|java)\.',
+			'(?:Runtime\.getRuntime\(\)\.exec|new[[:space:]]+java\.lang\.ProcessBuilder)',
 			'\{\{[^}]{0,80}__class__',
 			'file:///(?:etc|proc|var|home|root|www)',
 			'(?:;|\|\|?)[[:space:]]*(?:id|whoami|uname|hostname|cat|ls|pwd)(?:[[:space:];|]|$)',
@@ -1187,7 +1193,7 @@ class SecpresetAPI extends API
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $pathErrors)) {
 			$passModels = array('acl_reg_path' => array(
-				'path' => '(^|/)(?:\.|%2e){2}(/|$)|(?:\.|%2e){2}%2f|(?:\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%5c|%252f|%255c|%c0%ae|%c0%af|%e0%80%ae|%ef%bc%8e|%ef%bc%8f|%e2%88%95|%c1%9c|%e0%80%af|%u002e|%u002f|%u005c|%uff0e|%u2215|%u2044|%e3%80%82|%ef%bd%a1|%e2%80%a4|%ef%b9%92|%ef%bc%bc|\x5c',
+				'path' => '(^|/)(?:\.|%2e){2}(/|$)|(?:\.|%2e){2}%2f|(?:\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%5c|%252f|%255c|%c0%ae|%c0%af|%e0%80%ae|%ef%bc%8e|%ef%bc%8f|%e2%88%95|%c1%9c|%e0%80%af|%u002e|%u002f|%u005c|%uff0e|%u2215|%u2044|%e3%80%82|%ef%bd%a1|%e2%80%a4|%ef%b9%92|%ef%bc%bc|\x5c|\.{3,}(?:/|\x5c)',
 				'nc' => 1,
 			));
 
@@ -1719,6 +1725,7 @@ class SecpresetAPI extends API
 			self::CHAIN_POISON_XORIGHOST => 'X-Original-Host',
 			self::CHAIN_POISON_XORIGURI => 'X-Original-URI',
 			self::CHAIN_POISON_XORIGPROTO => 'X-Original-Proto',
+			self::CHAIN_POISON_XORIGMETHOD => 'X-Original-Method',
 		);
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $poisonErrors)) {
@@ -2000,6 +2007,45 @@ class SecpresetAPI extends API
 					}
 					else {
 						$poisonErrors[] = 'X-Forwarded-Prefix 污染校验规则更新失败';
+					}
+				}
+			}
+
+			/* X-Forwarded-Protocol 协议污染校验：部分代理使用该别名头传递协议，
+			 * 与 X-Forwarded-Proto 同口径，缺头放行、仅允许 http/https/ws/wss 列表。 */
+			if (empty($poisonErrors)) {
+				$protocolArr = array('action' => 'deny', 'name' => self::CHAIN_POISON_XFWDPROTOCOL);
+				$protocolModels = array(
+					'acl_header#present' => array(
+						'header' => 'X-Forwarded-Protocol',
+						'regex' => 1,
+						'nc' => 1,
+						'val' => '.*',
+					),
+					'acl_header#allow' => array(
+						'header' => 'X-Forwarded-Protocol',
+						'revers' => 1,
+						'regex' => 1,
+						'nc' => 1,
+						'val' => '^(?:https?|wss?)(?:[[:space:]]*,[[:space:]]*(?:https?|wss?))*$',
+					),
+				);
+				$protocolExists = $access->findChain(self::TABLE_DENY, self::CHAIN_POISON_XFWDPROTOCOL);
+
+				if (!$protocolExists) {
+					if ($access->addChain(self::TABLE_DENY, $protocolArr, $protocolModels)) {
+						$poisonAdded = true;
+					}
+					else {
+						$poisonErrors[] = 'X-Forwarded-Protocol 污染校验规则写入失败';
+					}
+				}
+				else if ($needRefresh) {
+					if ($access->editChain(self::TABLE_DENY, $protocolArr, $protocolModels)) {
+						$poisonAdded = true;
+					}
+					else {
+						$poisonErrors[] = 'X-Forwarded-Protocol 污染校验规则更新失败';
 					}
 				}
 			}

@@ -251,6 +251,12 @@ integration_check() {
     printf '%s\n' "$sec_hdr" | tail -20 | sed 's/^/    /'
   fi
 
+  if grep -qi '^X-Powered-By:' <<<"$sec_hdr"; then
+    bad "面板响应仍暴露 X-Powered-By 版本指纹"
+  else
+    ok "面板响应已隐藏 X-Powered-By 版本指纹"
+  fi
+
   local set_cookie=""
   set_cookie="$(grep -i '^Set-Cookie:' <<<"$sec_hdr" || true)"
   if grep -qi 'HttpOnly' <<<"$set_cookie" && grep -qi 'SameSite=Strict' <<<"$set_cookie"; then
