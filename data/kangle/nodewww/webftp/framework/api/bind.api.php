@@ -882,6 +882,7 @@ class BindAPI extends API
 			$string .= "\t\tallow-recursion { none; };\n";
 			$string .= "\t\tallow-transfer { none; };\n";
 			$string .= "\t\tallow-update { none; };\n";
+			$string .= "\t\tallow-new-zones no;\n";
 			$string .= "\t\tallow-notify { none; };\n";
 			$string .= "\t\tempty-zones-enable yes;\n";
 			$string .= "\t\tversion none;\n";

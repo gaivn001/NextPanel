@@ -57,6 +57,7 @@ class SecpresetAPI extends API
 	const CHAIN_SQL_XFF = 'secpreset_sql_xff_v1';
 	const CHAIN_SQL_PATH = 'secpreset_sql_path_v1';
 	const CHAIN_REQ_COOKIE_NOCACHE = 'secpreset_req_cookie_nocache_v1';
+	const CHAIN_REQ_AUTH_NOCACHE = 'secpreset_req_auth_nocache_v1';
 	const CHAIN_CACHE_GUARD = 'secpreset_resp_nocache_v1';
 	const CHAIN_PATH_GUARD = 'secpreset_path_guard_v1';
 	const CHAIN_EXPOSE_GUARD = 'secpreset_expose_guard_v1';
@@ -72,7 +73,7 @@ class SecpresetAPI extends API
 	const CHAIN_HTTPS_REDIRECT = 'secpreset_https_redirect_v1';
 	const META_STRICT = 'secpreset_mode_strict_v1';
 	const META_BALANCED = 'secpreset_mode_balanced_v1';
-	const META_VERSION = 'secpreset_version_v5';
+	const META_VERSION = 'secpreset_version_v6';
 
 	const STATIC_EXTS = 'css|js|jpg|jpeg|png|gif|ico|svg|webp|woff|woff2|ttf|eot|map';
 
@@ -209,6 +210,15 @@ class SecpresetAPI extends API
 			'\$\((?:id|whoami|uname|hostname|cat|ls|pwd|wget|curl|nc|bash|sh)\b',
 			'`[[:space:]]*(?:id|whoami|uname|cat|ls|pwd|wget|curl|nc|bash|sh)\b',
 			'\$\{IFS\}',
+			'ENTITY[[:space:]]+[a-z0-9%]+[[:space:]]+SYSTEM[[:space:]]+[^a-z]{0,4}(?:file|expect|php)://',
+			'SYSTEM[[:space:]]+[^a-z]{0,4}(?:file|expect|php)://',
+			'rO0AB',
+			'O:[0-9]+:.{0,2}\x22[^\x22]{1,80}.{0,2}\x22:[0-9]+:\{',
+			'\$\{[0-9]+[*+][0-9]+\}',
+			'\$\{T[[:space:]]*\(',
+			'#\s*\([^)]{0,40}(?:exec|getRuntime|class|forName)',
+			'\{\{[^}]{0,80}__class__',
+			'file:///(?:etc|proc|var|home|root|www)',
 		);
 
 		return '.*(' . implode('|', $alts) . ').*';
@@ -1042,9 +1052,9 @@ class SecpresetAPI extends API
 
 		/* ── 4. 敏感路径拒绝（.git/.svn/.hg/.env/备份后缀）──────── */
 		$denyRules = array(
-			'vcs' => array('chain' => self::CHAIN_VCS, 'feature' => 'vcs', 'path' => '(^|/)\\.git(/|$)|(^|/)\\.svn(/|$)|(^|/)\\.hg(/|$)'),
+			'vcs' => array('chain' => self::CHAIN_VCS, 'feature' => 'vcs', 'path' => '(^|/)\\.git(/|$)|(^|/)\\.svn(/|$)|(^|/)\\.hg(/|$)|(^|/)\\.bzr(/|$)|(^|/)CVS(/|$)'),
 			'env' => array('chain' => self::CHAIN_ENV, 'feature' => 'env', 'path' => '(^|/)\\.env(\\.|$)'),
-			'backup' => array('chain' => self::CHAIN_BACKUP, 'feature' => 'backup', 'path' => '\\.(bak|old|orig|swp|swo|sql)$'),
+			'backup' => array('chain' => self::CHAIN_BACKUP, 'feature' => 'backup', 'path' => '\\.(bak|old|orig|save|swp|swo|sql)$|\\x7e$|\\.(bak|old|orig|save|swp|sql)\\.(gz|zip|tar|tgz|rar|7z)$'),
 		);
 		$enabledSensitive = isset($cfg['sensitive']) && is_array($cfg['sensitive']) ? $cfg['sensitive'] : array();
 
@@ -1138,7 +1148,7 @@ class SecpresetAPI extends API
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $pathErrors)) {
 			$passModels = array('acl_reg_path' => array(
-				'path' => '(^|/)(?:\.|%2e){2}(/|$)|(?:\.|%2e){2}%2f|(?:\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%5c|%252f|%255c|%c0%ae|%e0%80%ae|%u002e|%uff0e',
+				'path' => '(^|/)(?:\.|%2e){2}(/|$)|(?:\.|%2e){2}%2f|(?:\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%5c|%252f|%255c|%c0%ae|%e0%80%ae|%c1%9c|%e0%80%af|%u002e|%uff0e',
 				'nc' => 1,
 			));
 
@@ -1852,6 +1862,47 @@ class SecpresetAPI extends API
 					}
 					else {
 						$cacheErrors[] = 'Cookie 防缓存污染请求链更新失败';
+					}
+				}
+
+				if (empty($cacheErrors)) {
+					$authCacheModels = array(
+						'acl_header' => array(
+							'header' => 'Authorization',
+							'regex' => 1,
+							'nc' => 1,
+							'val' => '.*',
+						),
+						'acl_file_ext' => array(
+							'revers' => 1,
+							'icase' => 1,
+							'split' => '|',
+							'v' => self::STATIC_EXTS,
+						),
+						'mark_flag' => array('no_cache' => 1, 'no_disk_cache' => 1),
+					);
+
+					if (!$access->findChain(self::TABLE_LIMIT, self::CHAIN_REQ_AUTH_NOCACHE)) {
+						if ($access->addChain(self::TABLE_LIMIT, array(
+							'action' => 'continue',
+							'name' => self::CHAIN_REQ_AUTH_NOCACHE,
+						), $authCacheModels)) {
+							$cacheAdded = true;
+						}
+						else {
+							$cacheErrors[] = 'Authorization 防缓存污染请求链写入失败';
+						}
+					}
+					else if ($needRefresh) {
+						if ($access->editChain(self::TABLE_LIMIT, array(
+							'action' => 'continue',
+							'name' => self::CHAIN_REQ_AUTH_NOCACHE,
+						), $authCacheModels)) {
+							$cacheAdded = true;
+						}
+						else {
+							$cacheErrors[] = 'Authorization 防缓存污染请求链更新失败';
+						}
 					}
 				}
 

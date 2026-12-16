@@ -185,6 +185,23 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：利用载荷/缓存键/备份路径/DNS 与宿主抗污染再加固：
+  - Web 与 CDN `exploitPattern()` 同步扩展：XXE（`<!ENTITY ... SYSTEM file|expect|php://`、`SYSTEM` 外部实体）、
+    Java 反序列化（`rO0AB`）、PHP 序列化对象（`O:8:"class":N:{...}`）、SSTI
+    （`${7*7}`、`${T(...)}`、`{{...__class__}}`）、OGNL 调用、本地文件协议
+    `file:///(etc|proc|var|home|root|www)`；保持 XML 属性安全（不含引号/尖括号/`&`/`]]>`）。
+  - 缓存防污染升级：Web 预设新增 `Authorization` 请求头防缓存污染链（静态资源后缀除外），
+    CDN 边缘新增 `req_auth_nocache` 规则并聚合到 `req_nocache` 特性，携带
+    Cookie 或 Authorization 的动态请求均绕过共享缓存，防止个性化响应被共享缓存投毒。
+  - 敏感路径与路径污染：VCS 拦截扩展 `.bzr`/`CVS`；备份拦截扩展 `.save`、`~`
+    波浪号与 `.sql/.bak/.old/.save/.swp.gz|zip|tar|tgz|rar|7z` 压缩备份归档；
+    路径污染补充 UTF-8 Overlong 反斜杠/斜杠（`%c1%9c`、`%e0%80%af`）。
+  - BIND 严格/均衡档新增 `allow-new-zones no;` 禁止 rndc 动态新增区域，配合
+    `allow-notify none`/`empty-zones-enable yes` 防非授权区域注入；宿主严格基线新增
+    `net.core.bpf_jit_harden = 2` 与 `vm.unprivileged_userfaultfd = 0`。
+  - Web/CDN 预设版本标记升级为 v6，旧版再应用自动 editChain 刷新既有链；安全页文案同步更新。
+  - 回归：`security_preset_test` 114 PASS、`security_preset_ext_test` 67 PASS、
+    `security-test.sh` 93 PASS。
 - 安全保护：利用载荷/上传/暴露/污染头/响应头扩展与 DNS/宿主抗污染加固：
   - Web 与 CDN `exploitPattern()` 同步扩展：Spring4Shell（`class.module.classLoader`）、
     Struts2 OGNL（`%{#`、`#_memberAccess`）、Shellshock、云元数据 SSRF

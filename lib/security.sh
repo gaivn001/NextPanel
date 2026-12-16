@@ -69,6 +69,8 @@ vm.mmap_min_addr = 65536
 # 禁用非特权 BPF（root / 带 CAP_BPF 的监控不受影响），降低内核攻击面；
 # TCP Challenge ACK 限速防侧信道信息泄露（CVE-2016-5696 类）。
 kernel.unprivileged_bpf_disabled = 1
+net.core.bpf_jit_harden = 2
+vm.unprivileged_userfaultfd = 0
 net.ipv4.tcp_challenge_ack_limit = 1000
 
 # ── DDoS / CC 连接与 SYN 队列加固 ───────────────────────────────

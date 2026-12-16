@@ -295,6 +295,26 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exploitRe, '/WEB-INF/web.xml') === 1
 		&& preg_match($exploitRe, '/.ssh/id_rsa') === 1
 		&& preg_match($exploitRe, '/proc/self/cmdline') === 1);
+	preset_check('漏洞利用正则扩展覆盖 XXE/反序列化/SSTI/本地文件协议且不误伤',
+		is_string($exploit)
+		&& strpos($exploit, 'ENTITY[[:space:]]') !== false
+		&& strpos($exploit, 'SYSTEM[[:space:]]') !== false
+		&& strpos($exploit, 'rO0AB') !== false
+		&& strpos($exploit, 'O:[0-9]+:') !== false
+		&& strpos($exploit, '\\$\\{[0-9]+') !== false
+		&& strpos($exploit, '#\\s*\\(') !== false
+		&& strpos($exploit, '__class__') !== false
+		&& strpos($exploit, 'file:///(?:etc|proc|var|home|root|www)') !== false
+		&& !preg_match('/[\'"<>&]|]]>/', $exploit)
+		&& preg_match($exploitRe, '<!ENTITY xxe SYSTEM \"file:///etc/passwd\">') === 1
+		&& preg_match($exploitRe, 'SYSTEM \"expect://id\"') === 1
+		&& preg_match($exploitRe, 'rO0ABXQABHRlc3Q=') === 1
+		&& preg_match($exploitRe, 'O:8:\"stdClass\":1:{s:1:\"a\";}') === 1
+		&& preg_match($exploitRe, '\\${7*7}') === 1
+		&& preg_match($exploitRe, '\\${T(java.lang.Runtime)}') === 1
+		&& preg_match($exploitRe, '{{config.__class__.__init__}}') === 1
+		&& preg_match($exploitRe, 'file:///etc/passwd') === 1
+		&& preg_match($exploitRe, 'hello world') === 0);
 	preset_check('防 CC 挑战页包含引擎占位符与 HTTP 头',
 		strpos($api->challengeHtml(), 'HTTP/1.1 200 OK') === 0
 		&& strpos($api->challengeHtml(), 'cbk_defender_') !== false);
@@ -459,6 +479,18 @@ if (class_exists('SecpresetAPI')) {
 		&& strpos($chains['secpreset_vcs_v1']['models']['acl_reg_path']['path'], '.svn') !== false
 		&& strpos($chains['secpreset_env_v1']['models']['acl_reg_path']['path'], '.env') !== false
 		&& strpos($chains['secpreset_backup_v1']['models']['acl_reg_path']['path'], '(bak|') !== false);
+	$vcsPath = $chains['secpreset_vcs_v1']['models']['acl_reg_path']['path'];
+	$backupPath = $chains['secpreset_backup_v1']['models']['acl_reg_path']['path'];
+	preset_check('敏感路径扩展拦截 .bzr/CVS 与波浪号/压缩备份归档',
+		strpos($vcsPath, '.bzr') !== false
+		&& strpos($vcsPath, 'CVS') !== false
+		&& preg_match('~' . $vcsPath . '~i', '/CVS/Entries') === 1
+		&& preg_match('~' . $vcsPath . '~i', '/.bzr/branch/format') === 1
+		&& strpos($backupPath, 'save') !== false
+		&& preg_match('~' . $backupPath . '~i', '/index.php~') === 1
+		&& preg_match('~' . $backupPath . '~i', '/db.sql.gz') === 1
+		&& preg_match('~' . $backupPath . '~i', '/db.bak.zip') === 1
+		&& preg_match('~' . $backupPath . '~i', '/report.pdf') === 0);
 	$pathGuard = isset($chains['secpreset_path_guard_v1']) ? $chains['secpreset_path_guard_v1'] : null;
 	$pathGuardPath = is_array($pathGuard) && isset($pathGuard['models']['acl_reg_path']['path'])
 		? strval($pathGuard['models']['acl_reg_path']['path']) : '';
@@ -487,7 +519,11 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($pathGuardRe, '/%c0%ae%c0%ae/') === 1
 		&& preg_match($pathGuardRe, '/%uff0e%uff0e/') === 1
 		&& preg_match($pathGuardRe, '/normal/path') === 0
-		&& preg_match($pathGuardRe, '/files/report.pdf') === 0);
+		&& preg_match($pathGuardRe, '/files/report.pdf') === 0
+		&& strpos($pathGuardPath, '%c1%9c') !== false
+		&& strpos($pathGuardPath, '%e0%80%af') !== false
+		&& preg_match($pathGuardRe, '/%c1%9c') === 1
+		&& preg_match($pathGuardRe, '/%e0%80%af') === 1);
 	preset_check('路径污染规则拦截编码换行/回车注入',
 		$pathGuardRe !== ''
 		&& strpos($pathGuardPath, '%0d') !== false
@@ -699,6 +735,17 @@ if (class_exists('SecpresetAPI')) {
 		&& strpos($reqCookieCache['models']['acl_file_ext']['v'], 'css|js') !== false
 		&& intval($reqCookieCache['models']['mark_flag']['no_cache']) === 1
 		&& intval($reqCookieCache['models']['mark_flag']['no_disk_cache']) === 1);
+	$reqAuthCache = isset($chains['secpreset_req_auth_nocache_v1']) ? $chains['secpreset_req_auth_nocache_v1'] : null;
+	preset_check('携带 Authorization 的动态请求绕过共享缓存（静态资源除外）',
+		is_array($reqAuthCache) && $reqAuthCache['table'] === '!sec_preset_limit'
+		&& $reqAuthCache['arr']['action'] === 'continue'
+		&& isset($reqAuthCache['models']['acl_header'], $reqAuthCache['models']['acl_file_ext'], $reqAuthCache['models']['mark_flag'])
+		&& $reqAuthCache['models']['acl_header']['header'] === 'Authorization'
+		&& intval($reqAuthCache['models']['acl_header']['regex']) === 1
+		&& intval($reqAuthCache['models']['acl_file_ext']['revers']) === 1
+		&& strpos($reqAuthCache['models']['acl_file_ext']['v'], 'css|js') !== false
+		&& intval($reqAuthCache['models']['mark_flag']['no_cache']) === 1
+		&& intval($reqAuthCache['models']['mark_flag']['no_disk_cache']) === 1);
 
 	/* 新增：防国内屏蔽/抗劫持（HSTS + 隐藏指纹 + 安全响应头；无 SSL 时不强制跳转） */
 	$respState = isset($GLOBALS['pf_state']['site1|response']['chains']['BEGIN'])
@@ -750,7 +797,7 @@ if (class_exists('SecpresetAPI')) {
 	preset_check('未启用 SSL 端口时不写入 HTTP→HTTPS 强制跳转链',
 		!isset($GLOBALS['pf_state']['site1']['chains']['BEGIN']['secpreset_https_redirect_v1']));
 	preset_check('首次应用写入预设版本标记用于后续升级迁移',
-		isset($GLOBALS['pf_state']['site1']['chains']['!sec_preset_meta']['secpreset_version_v5']));
+		isset($GLOBALS['pf_state']['site1']['chains']['!sec_preset_meta']['secpreset_version_v6']));
 
 	$syncCalls = 0;
 	foreach ($GLOBALS['pf_apicalls'] as $a) {
@@ -1026,7 +1073,7 @@ if (class_exists('SecpresetAPI')) {
 	$GLOBALS['pf_apicalls'] = array();
 	$GLOBALS['pf_port'] = '';
 	$up1 = $api->applyToVhost('siteup', 'strict');
-	unset($GLOBALS['pf_state']['siteup']['chains']['!sec_preset_meta']['secpreset_version_v5']);
+	unset($GLOBALS['pf_state']['siteup']['chains']['!sec_preset_meta']['secpreset_version_v6']);
 	$GLOBALS['pf_state']['siteup|response']['chains']['BEGIN']['secpreset_resp_hardening_v1']['models'] = array(
 		'mark_remove_header#server' => array('attr' => 'Server', 'val' => '.*'),
 	);
@@ -1057,7 +1104,7 @@ if (class_exists('SecpresetAPI')) {
 		&& in_array('!sec_preset_deny:secpreset_path_guard_v1', $upEdits, true)
 		&& isset($upHard['mark_remove_header#aspnet'], $upHard['mark_remove_header#generator'])
 		&& strpos($upPath, '%2e%2e') !== false
-		&& isset($GLOBALS['pf_state']['siteup']['chains']['!sec_preset_meta']['secpreset_version_v5'])
+		&& isset($GLOBALS['pf_state']['siteup']['chains']['!sec_preset_meta']['secpreset_version_v6'])
 		&& $upSync === 1);
 	$GLOBALS['pf_calls'] = array();
 	$GLOBALS['pf_apicalls'] = array();
@@ -1105,6 +1152,9 @@ preset_check('安全页文案说明漏洞利用载荷扫描与点击劫持防护
 	&& strpos($tpl, 'php://') !== false
 	&& strpos($tpl, 'X-Frame-Options') !== false
 	&& strpos($tpl, 'actuator') !== false);
+preset_check('安全页文案说明 Authorization 缓存绕过与 allow-new-zones 加固',
+	strpos($tpl, 'Authorization') !== false
+	&& strpos($tpl, 'allow-new-zones') !== false);
 preset_check('安全页文案说明本轮扩展利用载荷/污染头/新响应头与 DNS 抗污染',
 	strpos($tpl, 'Spring4Shell') !== false
 	&& strpos($tpl, 'Shellshock') !== false
@@ -1135,6 +1185,9 @@ preset_check('宿主严格基线包含共享目录 FIFO/普通文件篡改防护
 preset_check('宿主严格基线包含非特权 BPF 禁用与 TCP Challenge ACK 限制防信息泄露',
 	strpos($libSecurity, 'kernel.unprivileged_bpf_disabled = 1') !== false
 	&& strpos($libSecurity, 'net.ipv4.tcp_challenge_ack_limit = 1000') !== false);
+preset_check('宿主严格基线包含 BPF JIT 硬化与禁用非特权 userfaultfd',
+	strpos($libSecurity, 'net.core.bpf_jit_harden = 2') !== false
+	&& strpos($libSecurity, 'vm.unprivileged_userfaultfd = 0') !== false);
 preset_check('宿主严格基线限制 ptrace/perf/空指针映射降低提权与内存窃取面',
 	strpos($libSecurity, 'kernel.yama.ptrace_scope = 1') !== false
 	&& strpos($libSecurity, 'kernel.perf_event_paranoid = 3') !== false

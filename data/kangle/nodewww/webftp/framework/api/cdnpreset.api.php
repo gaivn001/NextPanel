@@ -22,12 +22,13 @@ class CdnpresetAPI extends API
 	const TABLE_EDGE = '!sec_cdn_edge';
 	const TABLE_EDGE_RESP = '!sec_cdn_edge_resp';
 	const TABLE_EDGE_META = '!sec_cdn_edge_meta';
-	const META_VERSION = 'secpreset_cdn_version_v5';
+	const META_VERSION = 'secpreset_cdn_version_v6';
 	const CHAIN_METHOD_PREFIX = 'secpreset_cdn_method_';
 	const CHAIN_SCANNER = 'secpreset_cdn_scanner_v1';
 	const CHAIN_PATHS = 'secpreset_cdn_paths_v1';
 	const CHAIN_UPLOAD = 'secpreset_cdn_upload_v1';
 	const CHAIN_REQ_COOKIE_NOCACHE = 'secpreset_cdn_req_cookie_nocache_v1';
+	const CHAIN_REQ_AUTH_NOCACHE = 'secpreset_cdn_req_auth_nocache_v1';
 	const CHAIN_EXPLOIT_PARAM = 'secpreset_cdn_exploit_param_v1';
 	const CHAIN_EXPLOIT_PATH = 'secpreset_cdn_exploit_path_v1';
 	const CHAIN_EXPLOIT_COOKIE = 'secpreset_cdn_exploit_cookie_v1';
@@ -44,14 +45,14 @@ class CdnpresetAPI extends API
 				'web_mode' => 'strict',
 				'block_methods' => array('TRACE', 'TRACK', 'CONNECT'),
 				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun|xray|burp|zaproxy|netsparker|appscan|dirsearch|wfuzz|subfinder|amass|shodan|censys|zoomeye|httrack',
-				'paths' => '^/(\\.git|\\.svn|\\.hg)(/|$)|(^|/)\\.env(\\.|$)|(^|/)(?:\\.|%2e){2}(/|$)|(?:\\.|%2e){2}%2f|(?:\\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%5c|%252f|%255c|%c0%ae|%e0%80%ae|%u002e|%uff0e|(^|/)(\\.DS_Store|Thumbs\\.db|\\.htaccess|\\.htpasswd|\\.user\\.ini|\\.dockerignore|\\.editorconfig|\.gitignore|\.gitattributes|\\.npmrc|\\.pypirc|\\.bash_history|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|composer\\.(?:json|lock|phar)|package(?:-lock)?\\.json|yarn\\.lock|web\\.config|Dockerfile|docker-compose\\.ya?ml|id_rsa)$|(^|/)(\\.idea|\\.vscode|__pycache__|\\.ssh|\\.github|\\.gitlab|\\.circleci)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)',
+				'paths' => '^/(\\.git|\\.svn|\\.hg|\\.bzr|CVS)(/|$)|(^|/)\\.env(\\.|$)|(^|/)(?:\\.|%2e){2}(/|$)|(?:\\.|%2e){2}%2f|(?:\\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%5c|%252f|%255c|%c0%ae|%e0%80%ae|%c1%9c|%e0%80%af|%u002e|%uff0e|(^|/)(\\.DS_Store|Thumbs\\.db|\\.htaccess|\\.htpasswd|\\.user\\.ini|\\.dockerignore|\\.editorconfig|\.gitignore|\.gitattributes|\\.npmrc|\\.pypirc|\\.bash_history|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|composer\\.(?:json|lock|phar)|package(?:-lock)?\\.json|yarn\\.lock|web\\.config|Dockerfile|docker-compose\\.ya?ml|id_rsa)$|(^|/)(\\.idea|\\.vscode|__pycache__|\\.ssh|\\.github|\\.gitlab|\\.circleci)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)',
 			),
 			self::MODE_BALANCED => array(
 				'label' => '均衡防护',
 				'web_mode' => 'balanced',
 				'block_methods' => array('TRACE', 'TRACK', 'CONNECT'),
 				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun|xray|burp|zaproxy|netsparker|appscan|dirsearch|wfuzz|subfinder|amass|shodan|censys|zoomeye|httrack',
-				'paths' => '^/(\\.git|\\.svn|\\.hg)(/|$)|(^|/)\\.env(\\.|$)|(^|/)(?:\\.|%2e){2}(/|$)|(?:\\.|%2e){2}%2f|(?:\\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%5c|%252f|%255c|%c0%ae|%e0%80%ae|%u002e|%uff0e|(^|/)(\\.DS_Store|Thumbs\\.db|\\.htaccess|\\.htpasswd|\\.user\\.ini|\\.dockerignore|\\.editorconfig|\.gitignore|\.gitattributes|\\.npmrc|\\.pypirc|\\.bash_history|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|composer\\.(?:json|lock|phar)|package(?:-lock)?\\.json|yarn\\.lock|web\\.config|Dockerfile|docker-compose\\.ya?ml|id_rsa)$|(^|/)(\\.idea|\\.vscode|__pycache__|\\.ssh|\\.github|\\.gitlab|\\.circleci)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)',
+				'paths' => '^/(\\.git|\\.svn|\\.hg|\\.bzr|CVS)(/|$)|(^|/)\\.env(\\.|$)|(^|/)(?:\\.|%2e){2}(/|$)|(?:\\.|%2e){2}%2f|(?:\\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%5c|%252f|%255c|%c0%ae|%e0%80%ae|%c1%9c|%e0%80%af|%u002e|%uff0e|(^|/)(\\.DS_Store|Thumbs\\.db|\\.htaccess|\\.htpasswd|\\.user\\.ini|\\.dockerignore|\\.editorconfig|\.gitignore|\.gitattributes|\\.npmrc|\\.pypirc|\\.bash_history|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|composer\\.(?:json|lock|phar)|package(?:-lock)?\\.json|yarn\\.lock|web\\.config|Dockerfile|docker-compose\\.ya?ml|id_rsa)$|(^|/)(\\.idea|\\.vscode|__pycache__|\\.ssh|\\.github|\\.gitlab|\\.circleci)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)',
 			),
 		);
 	}
@@ -151,6 +152,15 @@ class CdnpresetAPI extends API
 			'\$\((?:id|whoami|uname|hostname|cat|ls|pwd|wget|curl|nc|bash|sh)\b',
 			'`[[:space:]]*(?:id|whoami|uname|cat|ls|pwd|wget|curl|nc|bash|sh)\b',
 			'\$\{IFS\}',
+			'ENTITY[[:space:]]+[a-z0-9%]+[[:space:]]+SYSTEM[[:space:]]+[^a-z]{0,4}(?:file|expect|php)://',
+			'SYSTEM[[:space:]]+[^a-z]{0,4}(?:file|expect|php)://',
+			'rO0AB',
+			'O:[0-9]+:.{0,2}\x22[^\x22]{1,80}.{0,2}\x22:[0-9]+:\{',
+			'\$\{[0-9]+[*+][0-9]+\}',
+			'\$\{T[[:space:]]*\(',
+			'#\s*\([^)]{0,40}(?:exec|getRuntime|class|forName)',
+			'\{\{[^}]{0,80}__class__',
+			'file:///(?:etc|proc|var|home|root|www)',
 		);
 
 		return '.*(' . implode('|', $alts) . ').*';
@@ -269,6 +279,26 @@ class CdnpresetAPI extends API
 			'models' => array(
 				'acl_header' => array(
 					'header' => 'Cookie',
+					'regex' => 1,
+					'nc' => 1,
+					'val' => '.*',
+				),
+				'acl_file_ext' => array(
+					'revers' => 1,
+					'icase' => 1,
+					'split' => '|',
+					'v' => 'css|js|jpg|jpeg|png|gif|ico|svg|webp|woff|woff2|ttf|eot|map',
+				),
+				'mark_flag' => array('no_cache' => 1, 'no_disk_cache' => 1),
+			),
+		);
+		$rules['req_auth_nocache'] = array(
+			'chain' => self::CHAIN_REQ_AUTH_NOCACHE,
+			'action' => 'continue',
+			'feature' => 'req_nocache',
+			'models' => array(
+				'acl_header' => array(
+					'header' => 'Authorization',
 					'regex' => 1,
 					'nc' => 1,
 					'val' => '.*',
