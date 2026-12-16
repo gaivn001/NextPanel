@@ -880,6 +880,7 @@ class BindAPI extends API
 			$string .= "\t\tallow-query-cache { none; };\n";
 			$string .= "\t\tallow-recursion { none; };\n";
 			$string .= "\t\tallow-transfer { none; };\n";
+			$string .= "\t\tallow-update { none; };\n";
 			$string .= "\t\tversion none;\n";
 			$string .= "\t\tminimal-responses yes;\n";
 			$string .= "\t\tadditional-from-auth no;\n";

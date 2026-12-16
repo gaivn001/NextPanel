@@ -51,6 +51,10 @@ class SecpresetAPI extends API
 	const CHAIN_SQL_COOKIE = 'secpreset_sql_cookie_v1';
 	const CHAIN_REQ_COOKIE_NOCACHE = 'secpreset_req_cookie_nocache_v1';
 	const CHAIN_CACHE_GUARD = 'secpreset_resp_nocache_v1';
+	const CHAIN_PATH_GUARD = 'secpreset_path_guard_v1';
+	const CHAIN_RESP_HSTS = 'secpreset_resp_hsts_v1';
+	const CHAIN_RESP_HARDENING = 'secpreset_resp_hardening_v1';
+	const CHAIN_HTTPS_REDIRECT = 'secpreset_https_redirect_v1';
 	const META_STRICT = 'secpreset_mode_strict_v1';
 	const META_BALANCED = 'secpreset_mode_balanced_v1';
 
@@ -357,6 +361,25 @@ class SecpresetAPI extends API
 		}
 
 		return '^(?:' . implode('|', $alts) . ')(?::[0-9]{1,5})?$';
+	}
+
+	/**
+	 * 站点是否启用 SSL 端口（用于判断能否安全写入 HTTP→HTTPS 强制跳转）。
+	 * 仅对含 's' 的端口配置强制跳转，避免纯 HTTP 站点被跳到不可达的 443。
+	 */
+	private function siteHasSsl($vhost)
+	{
+		if (!function_exists('daocall')) {
+			return false;
+		}
+
+		$row = daocall('vhost', 'getVhost', array($vhost));
+
+		if (!is_array($row) || !isset($row['port']) || !is_scalar($row['port'])) {
+			return false;
+		}
+
+		return strpos(strval($row['port']), 's') !== false;
 	}
 
 	/**
@@ -838,6 +861,48 @@ class SecpresetAPI extends API
 			}
 		}
 
+		/* ── 4b. 路径穿越/空字节污染拒绝 ───────────────────────────
+		 * 攻击者用 /a/../admin、%2e%2e 或 %00 构造路径，绕过按明文路径
+		 * 匹配的防护链或触发上游路径解析差异（路径污染/穿越）。 */
+		$pathErrors = array();
+		$pathAdded = false;
+
+		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $pathErrors)) {
+			if (!$access->findChain(self::TABLE_DENY, self::CHAIN_PATH_GUARD)) {
+				if ($access->addChain(self::TABLE_DENY, array(
+					'action' => 'deny',
+					'name' => self::CHAIN_PATH_GUARD,
+				), array('acl_reg_path' => array(
+					'path' => '(^|/)\.\.(/|$)|%2e%2e|%00|%5c',
+					'nc' => 1,
+				)))) {
+					$pathAdded = true;
+				}
+				else {
+					$pathErrors[] = '路径穿越污染拦截规则写入失败';
+				}
+			}
+
+			if (empty($pathErrors)) {
+				$mount = $this->ensureMount($access, self::TABLE_DENY, $pathErrors);
+
+				if ($mount === false) {
+					$pathErrors[] = '挂载路径穿越拦截表失败';
+				}
+				else if ($mount === 'added') {
+					$pathAdded = true;
+				}
+			}
+		}
+
+		if (!empty($pathErrors)) {
+			$res['errors'] = array_merge($res['errors'], $pathErrors);
+			$this->applyFeatureState($res, 'path_guard', 'failed');
+		}
+		else {
+			$this->applyFeatureState($res, 'path_guard', $pathAdded ? 'applied' : 'skipped');
+		}
+
 		/* ── 5. DDoS 连接层频率上限（排除静态资源，避免误杀正常静态访问）── */
 		$rateErrors = array();
 		$rateAdded = false;
@@ -1245,6 +1310,96 @@ class SecpresetAPI extends API
 		}
 		else {
 			$this->applyFeatureState($res, 'cache_guard', $cacheAdded ? 'applied' : 'skipped');
+		}
+
+		/* ── 11. 防国内屏蔽/抗劫持（HSTS + 隐藏指纹 + 安全响应头 + 可选 HTTPS 跳转）──
+		 * 明文 HTTP 易被运营商/中间链路劫持插广告、按 URL 关键词阻断；HSTS 与
+		 * HTTP→HTTPS 跳转让浏览器后续只走加密信道。移除 Server/X-Powered-By
+		 * 降低版本指纹定位；补充 nosniff/Referrer-Policy 防 MIME 嗅探与跨站泄露。 */
+		$blockErrors = array();
+		$blockAdded = false;
+
+		if (!$respAccess->findChain('BEGIN', self::CHAIN_RESP_HSTS)) {
+			$hstsModels = array(
+				'mark_add_header' => array(
+					'attr' => 'Strict-Transport-Security',
+					'val' => 'max-age=31536000',
+					'force' => 0,
+				),
+			);
+
+			if ($respAccess->addChain('BEGIN', array(
+				'action' => 'continue',
+				'name' => self::CHAIN_RESP_HSTS,
+			), $hstsModels)) {
+				$blockAdded = true;
+			}
+			else {
+				$blockErrors[] = 'HSTS 防劫持响应链写入失败';
+			}
+		}
+
+		if (empty($blockErrors) && !$respAccess->findChain('BEGIN', self::CHAIN_RESP_HARDENING)) {
+			$hardModels = array(
+				'mark_remove_header#server' => array('attr' => 'Server', 'val' => '.*'),
+				'mark_remove_header#xpowered' => array('attr' => 'X-Powered-By', 'val' => '.*'),
+				'mark_add_header#nosniff' => array(
+					'attr' => 'X-Content-Type-Options',
+					'val' => 'nosniff',
+					'force' => 0,
+				),
+				'mark_add_header#referrer' => array(
+					'attr' => 'Referrer-Policy',
+					'val' => 'strict-origin-when-cross-origin',
+					'force' => 0,
+				),
+			);
+
+			if ($respAccess->addChain('BEGIN', array(
+				'action' => 'continue',
+				'name' => self::CHAIN_RESP_HARDENING,
+			), $hardModels)) {
+				$blockAdded = true;
+			}
+			else {
+				$blockErrors[] = '隐藏服务器指纹/安全响应头链写入失败';
+			}
+		}
+
+		if (empty($blockErrors) && $this->siteHasSsl($vhost)
+			&& !$access->findChain(self::TABLE_BEGIN, self::CHAIN_HTTPS_REDIRECT)) {
+			if ($access->addChain(self::TABLE_BEGIN, array(
+				'action' => 'continue',
+				'name' => self::CHAIN_HTTPS_REDIRECT,
+			), array('mark_url_rewrite' => array(
+				'url' => '^http://(.*)$',
+				'dst' => 'https://$1',
+				'nc' => '1',
+				'code' => '301',
+			)))) {
+				$blockAdded = true;
+			}
+			else {
+				$blockErrors[] = 'HTTP→HTTPS 强制跳转链写入失败';
+			}
+		}
+		else if (empty($blockErrors) && !$this->siteHasSsl($vhost)
+			&& $access->findChain(self::TABLE_BEGIN, self::CHAIN_HTTPS_REDIRECT)) {
+			/* 站点关闭 SSL 端口后移除旧强制跳转，避免 HTTP 访客被跳到不可达的 443。 */
+			if ($access->delChainByName(self::TABLE_BEGIN, self::CHAIN_HTTPS_REDIRECT)) {
+				$blockAdded = true;
+			}
+			else {
+				$blockErrors[] = '清理失效 HTTP→HTTPS 强制跳转链失败';
+			}
+		}
+
+		if (!empty($blockErrors)) {
+			$res['errors'] = array_merge($res['errors'], $blockErrors);
+			$this->applyFeatureState($res, 'anti_block', 'failed');
+		}
+		else {
+			$this->applyFeatureState($res, 'anti_block', $blockAdded ? 'applied' : 'skipped');
 		}
 
 		if ($res['ok']) {

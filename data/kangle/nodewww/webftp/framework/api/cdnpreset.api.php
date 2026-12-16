@@ -25,6 +25,7 @@ class CdnpresetAPI extends API
 	const CHAIN_SCANNER = 'secpreset_cdn_scanner_v1';
 	const CHAIN_PATHS = 'secpreset_cdn_paths_v1';
 	const CHAIN_RESP_NOCACHE = 'secpreset_cdn_resp_nocache_v1';
+	const CHAIN_RESP_HARDENING = 'secpreset_cdn_resp_hardening_v1';
 
 	public function presets()
 	{
@@ -34,14 +35,14 @@ class CdnpresetAPI extends API
 				'web_mode' => 'strict',
 				'block_methods' => array('TRACE', 'TRACK', 'CONNECT'),
 				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles',
-				'paths' => '^/(\\.git|\\.svn|\\.hg)(/|$)|(^|/)\\.env(\\.|$)',
+				'paths' => '^/(\\.git|\\.svn|\\.hg)(/|$)|(^|/)\\.env(\\.|$)|(^|/)\\.\\.(/|$)|%2e%2e|%00|%5c',
 			),
 			self::MODE_BALANCED => array(
 				'label' => '均衡防护',
 				'web_mode' => 'balanced',
 				'block_methods' => array('TRACE', 'TRACK', 'CONNECT'),
 				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles',
-				'paths' => '^/(\\.git|\\.svn|\\.hg)(/|$)|(^|/)\\.env(\\.|$)',
+				'paths' => '^/(\\.git|\\.svn|\\.hg)(/|$)|(^|/)\\.env(\\.|$)|(^|/)\\.\\.(/|$)|%2e%2e|%00|%5c',
 			),
 		);
 	}
@@ -101,14 +102,15 @@ class CdnpresetAPI extends API
 	 * 本机 host 级 CDN 边缘防护：
 	 *   - 请求侧 !sec_cdn_edge：方法/扫描器/敏感路径/污染与覆盖头拒绝；
 	 *   - 响应侧 !sec_cdn_edge_resp：Set-Cookie 响应打 nocache,nodiskcache，
-	 *     避免 CDN 共享缓存保存个性化响应造成缓存污染。
+	 *     并隐藏 Server/X-Powered-By 指纹、补充安全响应头，降低缓存污染与
+	 *     按版本指纹阻断/劫持风险。
 	 */
 	private function applyEdgeGuard($cfg)
 	{
 		$featureKeys = array(
 			'trace', 'track', 'connect', 'scanner', 'paths',
 			'xorig', 'xrewrite', 'xmethod', 'xmethod2', 'xhttpmethod', 'xorighost',
-			'resp_nocache',
+			'resp_nocache', 'resp_hardening',
 		);
 		$out = array(
 			'ok' => true,
@@ -256,34 +258,66 @@ class CdnpresetAPI extends API
 		}
 
 		$respErrors = array();
-		$respAdded = false;
 
 		if (!$this->ensureTable($respAccess, $respMap, self::TABLE_EDGE_RESP, $respErrors)) {
 			$states['resp_nocache'] = 'failed';
+			$states['resp_hardening'] = 'failed';
 			$failed = true;
 			$errors = array_merge($errors, $respErrors);
 		}
 		else {
-			if (!$respAccess->findChain(self::TABLE_EDGE_RESP, self::CHAIN_RESP_NOCACHE)) {
-				$respModels = array(
-					'acl_header' => array(
-						'header' => 'Set-Cookie',
-						'regex' => 1,
-						'nc' => 1,
-						'val' => '.*',
+			$respRules = array(
+				'resp_nocache' => array(
+					'chain' => self::CHAIN_RESP_NOCACHE,
+					'models' => array(
+						'acl_header' => array(
+							'header' => 'Set-Cookie',
+							'regex' => 1,
+							'nc' => 1,
+							'val' => '.*',
+						),
+						'mark_response_flag' => array('flagvalue' => 'nocache,nodiskcache,'),
 					),
-					'mark_response_flag' => array('flagvalue' => 'nocache,nodiskcache,'),
-				);
+				),
+				'resp_hardening' => array(
+					'chain' => self::CHAIN_RESP_HARDENING,
+					'models' => array(
+						'mark_remove_header#server' => array('attr' => 'Server', 'val' => '.*'),
+						'mark_remove_header#xpowered' => array('attr' => 'X-Powered-By', 'val' => '.*'),
+						'mark_add_header#nosniff' => array(
+							'attr' => 'X-Content-Type-Options',
+							'val' => 'nosniff',
+							'force' => 0,
+						),
+						'mark_add_header#referrer' => array(
+							'attr' => 'Referrer-Policy',
+							'val' => 'strict-origin-when-cross-origin',
+							'force' => 0,
+						),
+					),
+				),
+			);
+			$respStates = array();
 
-				if ($respAccess->addChain(self::TABLE_EDGE_RESP, array(
-					'action' => 'continue',
-					'name' => self::CHAIN_RESP_NOCACHE,
-				), $respModels)) {
-					$respAdded = true;
-					$out['changed'] = true;
+			foreach ($respRules as $feature => $rule) {
+				$added = false;
+
+				if (!$respAccess->findChain(self::TABLE_EDGE_RESP, $rule['chain'])) {
+					if ($respAccess->addChain(self::TABLE_EDGE_RESP, array(
+						'action' => 'continue',
+						'name' => $rule['chain'],
+					), $rule['models'])) {
+						$added = true;
+						$out['changed'] = true;
+					}
+					else {
+						$respErrors[] = 'CDN 全局响应规则写入失败: ' . $feature;
+						$respStates[$feature] = 'failed';
+					}
 				}
-				else {
-					$respErrors[] = 'CDN 全局响应防缓存污染规则写入失败';
+
+				if (!isset($respStates[$feature])) {
+					$respStates[$feature] = $added ? 'applied' : 'skipped';
 				}
 			}
 
@@ -291,21 +325,42 @@ class CdnpresetAPI extends API
 				$respMount = $this->ensureMount($respAccess, self::TABLE_EDGE_RESP, $respErrors);
 
 				if ($respMount === false) {
-					$respErrors[] = '挂载 CDN 全局响应防缓存污染表失败';
+					$respErrors[] = '挂载 CDN 全局响应防护表失败';
+
+					foreach ($respStates as $f => $st) {
+						if ($st !== 'failed') {
+							$respStates[$f] = 'failed';
+						}
+					}
 				}
 				else if ($respMount === 'added') {
-					$respAdded = true;
 					$out['changed'] = true;
+
+					foreach ($respStates as $f => $st) {
+						if ($st === 'skipped') {
+							$respStates[$f] = 'applied';
+						}
+					}
+				}
+			}
+			else {
+				foreach ($respStates as $f => $st) {
+					if ($st !== 'failed') {
+						$respStates[$f] = 'failed';
+					}
+				}
+			}
+
+			foreach ($respStates as $f => $st) {
+				$states[$f] = $st;
+
+				if ($st === 'failed') {
+					$failed = true;
 				}
 			}
 
 			if (!empty($respErrors)) {
-				$states['resp_nocache'] = 'failed';
-				$failed = true;
 				$errors = array_merge($errors, $respErrors);
-			}
-			else {
-				$states['resp_nocache'] = $respAdded ? 'applied' : 'skipped';
 			}
 		}
 

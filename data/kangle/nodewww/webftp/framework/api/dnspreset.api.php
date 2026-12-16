@@ -23,15 +23,16 @@ class DnspresetAPI extends API
 			self::MODE_STRICT => array(
 				'label' => '严格防御',
 				'features' => array(
-					'recursion_off', 'transfer_restrict', 'query_acl', 'hide_version',
-					'minimal_responses', 'cache_pollution_guard', 'cache_ttl_cap', 'rate_limit',
+					'recursion_off', 'transfer_restrict', 'update_restrict', 'query_acl',
+					'hide_version', 'minimal_responses', 'cache_pollution_guard',
+					'cache_ttl_cap', 'rate_limit',
 				),
 			),
 			self::MODE_BALANCED => array(
 				'label' => '均衡防护',
 				'features' => array(
-					'recursion_off', 'transfer_restrict', 'query_acl', 'hide_version',
-					'minimal_responses', 'cache_pollution_guard',
+					'recursion_off', 'transfer_restrict', 'update_restrict', 'query_acl',
+					'hide_version', 'minimal_responses', 'cache_pollution_guard',
 				),
 			),
 		);

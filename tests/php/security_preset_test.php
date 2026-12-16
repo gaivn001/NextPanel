@@ -56,12 +56,17 @@ if (!function_exists('daocall')) {
 			return isset($GLOBALS['pf_domains']) ? $GLOBALS['pf_domains'] : array();
 		}
 
+		if ($module === 'vhost' && $method === 'getVhost') {
+			return array('port' => isset($GLOBALS['pf_port']) ? strval($GLOBALS['pf_port']) : '');
+		}
+
 		return true;
 	}
 }
 
 $GLOBALS['pf_domains'] = array(array('name' => 'example.com'), array('name' => 'www.example.com'));
 $GLOBALS['pf_setting_mode'] = '';
+$GLOBALS['pf_port'] = '';
 
 class PresetFakeAccess
 {
@@ -231,9 +236,9 @@ if (class_exists('SecpresetAPI')) {
 	$res = $api->applyToVhost('site1', 'strict');
 	preset_check('首次严格应用成功', is_array($res) && !empty($res['ok']));
 	preset_check('首次严格应用标记 changed', !empty($res['changed']));
-	preset_check('首次严格应用 13 项功能全部 applied',
-		isset($res['features']) && count($res['features']) === 13
-		&& count(array_keys($res['features'], 'applied', true)) === 13);
+	preset_check('首次严格应用 15 项功能全部 applied',
+		isset($res['features']) && count($res['features']) === 15
+		&& count(array_keys($res['features'], 'applied', true)) === 15);
 
 	$chains = array();
 	$mounts = array();
@@ -327,6 +332,15 @@ if (class_exists('SecpresetAPI')) {
 		&& strpos($chains['secpreset_vcs_v1']['models']['acl_reg_path']['path'], '.svn') !== false
 		&& strpos($chains['secpreset_env_v1']['models']['acl_reg_path']['path'], '.env') !== false
 		&& strpos($chains['secpreset_backup_v1']['models']['acl_reg_path']['path'], '(bak|') !== false);
+	$pathGuard = isset($chains['secpreset_path_guard_v1']) ? $chains['secpreset_path_guard_v1'] : null;
+	preset_check('路径穿越/空字节污染经 acl_reg_path 拒绝',
+		is_array($pathGuard) && $pathGuard['table'] === '!sec_preset_deny'
+		&& $pathGuard['arr']['action'] === 'deny'
+		&& isset($pathGuard['models']['acl_reg_path'])
+		&& strpos($pathGuard['models']['acl_reg_path']['path'], '\\.\\.') !== false
+		&& strpos($pathGuard['models']['acl_reg_path']['path'], '%2e%2e') !== false
+		&& strpos($pathGuard['models']['acl_reg_path']['path'], '%00') !== false
+		&& intval($pathGuard['models']['acl_reg_path']['nc']) === 1);
 	/* 新增：连接层 DDoS 频率上限（非静态请求） */
 	$rateChain = isset($chains['secpreset_ip_rate_v1']) ? $chains['secpreset_ip_rate_v1'] : null;
 	preset_check('DDoS 频率上限链写入 acl_ip_rate 严格 600/10 秒并排除静态资源',
@@ -426,6 +440,32 @@ if (class_exists('SecpresetAPI')) {
 		&& intval($reqCookieCache['models']['mark_flag']['no_cache']) === 1
 		&& intval($reqCookieCache['models']['mark_flag']['no_disk_cache']) === 1);
 
+	/* 新增：防国内屏蔽/抗劫持（HSTS + 隐藏指纹 + 安全响应头；无 SSL 时不强制跳转） */
+	$respState = isset($GLOBALS['pf_state']['site1|response']['chains']['BEGIN'])
+		? $GLOBALS['pf_state']['site1|response']['chains']['BEGIN'] : array();
+	$hstsChain = isset($respState['secpreset_resp_hsts_v1']) ? $respState['secpreset_resp_hsts_v1'] : null;
+	preset_check('响应链写入 Strict-Transport-Security 防明文劫持与 SSL 剥离',
+		is_array($hstsChain) && $hstsChain['arr']['action'] === 'continue'
+		&& isset($hstsChain['models']['mark_add_header'])
+		&& $hstsChain['models']['mark_add_header']['attr'] === 'Strict-Transport-Security'
+		&& strpos($hstsChain['models']['mark_add_header']['val'], 'max-age=31536000') !== false
+		&& intval($hstsChain['models']['mark_add_header']['force']) === 0);
+	$hardChain = isset($respState['secpreset_resp_hardening_v1']) ? $respState['secpreset_resp_hardening_v1'] : null;
+	preset_check('响应链隐藏 Server/X-Powered-By 指纹并补充安全响应头',
+		is_array($hardChain) && $hardChain['arr']['action'] === 'continue'
+		&& isset($hardChain['models']['mark_remove_header#server'], $hardChain['models']['mark_remove_header#xpowered'])
+		&& $hardChain['models']['mark_remove_header#server']['attr'] === 'Server'
+		&& $hardChain['models']['mark_remove_header#server']['val'] === '.*'
+		&& $hardChain['models']['mark_remove_header#xpowered']['attr'] === 'X-Powered-By'
+		&& $hardChain['models']['mark_remove_header#xpowered']['val'] === '.*'
+		&& isset($hardChain['models']['mark_add_header#nosniff'], $hardChain['models']['mark_add_header#referrer'])
+		&& $hardChain['models']['mark_add_header#nosniff']['attr'] === 'X-Content-Type-Options'
+		&& $hardChain['models']['mark_add_header#nosniff']['val'] === 'nosniff'
+		&& $hardChain['models']['mark_add_header#referrer']['attr'] === 'Referrer-Policy'
+		&& strpos($hardChain['models']['mark_add_header#referrer']['val'], 'strict-origin-when-cross-origin') !== false);
+	preset_check('未启用 SSL 端口时不写入 HTTP→HTTPS 强制跳转链',
+		!isset($GLOBALS['pf_state']['site1']['chains']['BEGIN']['secpreset_https_redirect_v1']));
+
 	$syncCalls = 0;
 	foreach ($GLOBALS['pf_apicalls'] as $a) {
 		if ($a[0] === 'vhost' && $a[1] === 'updateVhostSyncseq' && $a[2] === array('site1')) {
@@ -439,8 +479,8 @@ if (class_exists('SecpresetAPI')) {
 	$GLOBALS['pf_apicalls'] = array();
 	$res2 = $api->applyToVhost('site1', 'strict');
 	preset_check('重复应用成功且 changed=false', is_array($res2) && !empty($res2['ok']) && empty($res2['changed']));
-	preset_check('重复应用 13 项全部 skipped',
-		isset($res2['features']) && count(array_keys($res2['features'], 'skipped', true)) === 13);
+	preset_check('重复应用 15 项全部 skipped',
+		isset($res2['features']) && count(array_keys($res2['features'], 'skipped', true)) === 15);
 	$newAdds = 0;
 	for ($i = $callsBefore; $i < count($GLOBALS['pf_calls']); ++$i) {
 		if ($GLOBALS['pf_calls'][$i]['method'] === 'addChain') {
@@ -455,10 +495,10 @@ if (class_exists('SecpresetAPI')) {
 	$GLOBALS['pf_calls'] = array();
 	$GLOBALS['pf_apicalls'] = array();
 	$mb = $api->applyToVhost('sitemode', 'balanced');
-	preset_check('均衡档首次应用 12 项 applied',
+	preset_check('均衡档首次应用 14 项 applied',
 		is_array($mb) && !empty($mb['ok']) && !empty($mb['changed'])
-		&& count($mb['features']) === 12
-		&& count(array_keys($mb['features'], 'applied', true)) === 12);
+		&& count($mb['features']) === 14
+		&& count(array_keys($mb['features'], 'applied', true)) === 14);
 	$state = $GLOBALS['pf_state']['sitemode']['chains'];
 	preset_check('均衡档防 CC/IP 频控/参数上限使用均衡阈值且不写备份后缀链',
 		intval($state['!anticc']['!anticc']['models']['mark_anti_cc']['request']) === 50
@@ -474,14 +514,14 @@ if (class_exists('SecpresetAPI')) {
 	$state = $GLOBALS['pf_state']['sitemode']['chains'];
 	preset_check('均衡→严格升级成功且 changed=true',
 		is_array($ms) && !empty($ms['ok']) && !empty($ms['changed']));
-	preset_check('均衡→严格升级 5 项更新/新增 + 8 项 skipped',
+	preset_check('均衡→严格升级 5 项更新/新增 + 10 项 skipped',
 		isset($ms['features']['anticc'], $ms['features']['upload'], $ms['features']['ip_rate'], $ms['features']['backup'], $ms['features']['param_guard'])
 		&& $ms['features']['anticc'] === 'applied'
 		&& $ms['features']['upload'] === 'applied'
 		&& $ms['features']['ip_rate'] === 'applied'
 		&& $ms['features']['backup'] === 'applied'
 		&& $ms['features']['param_guard'] === 'applied'
-		&& count(array_keys($ms['features'], 'skipped', true)) === 8);
+		&& count(array_keys($ms['features'], 'skipped', true)) === 10);
 	$strictUpload = isset($state['!anti_up_inject']['secpreset_upload_v1'])
 		? $state['!anti_up_inject']['secpreset_upload_v1']['models']['mark_post_file']['filename'] : '';
 	preset_check('严格档阈值/上传后缀/备份链/参数上限实际更新到访问控制链',
@@ -514,9 +554,9 @@ if (class_exists('SecpresetAPI')) {
 			++$writes;
 		}
 	}
-	preset_check('升级后重复严格应用零写入/零同步且 13 项 skipped',
+	preset_check('升级后重复严格应用零写入/零同步且 15 项 skipped',
 		is_array($ms2) && !empty($ms2['ok']) && empty($ms2['changed'])
-		&& count(array_keys($ms2['features'], 'skipped', true)) === 13
+		&& count(array_keys($ms2['features'], 'skipped', true)) === 15
 		&& $writes === 0 && count($GLOBALS['pf_apicalls']) === 0);
 
 	/* 严格→均衡降级：阈值回落、备份后缀链清理、标记切换 */
@@ -528,7 +568,7 @@ if (class_exists('SecpresetAPI')) {
 		? $state['!anti_up_inject']['secpreset_upload_v1']['models']['mark_post_file']['filename'] : '';
 	preset_check('严格→均衡降级更新阈值与上传后缀并清理备份后缀链',
 		is_array($md) && !empty($md['ok']) && !empty($md['changed'])
-		&& count($md['features']) === 12
+		&& count($md['features']) === 14
 		&& intval($state['!anticc']['!anticc']['models']['mark_anti_cc']['request']) === 50
 		&& intval($state['!anticc']['secpreset_cc_pathinfo_v1']['models']['mark_anti_cc']['request']) === 50
 		&& intval($state['!sec_preset_limit']['secpreset_ip_rate_v1']['models']['acl_ip_rate']['request']) === 1200
@@ -640,12 +680,12 @@ if (class_exists('SecpresetAPI')) {
 	preset_check('applyAll 忽略 CDN/空名并去重，2 个站点全部成功',
 		is_array($all) && !empty($all['success']) && intval($all['total']) === 2
 		&& intval($all['sites_ok']) === 2 && intval($all['sites_failed']) === 0);
-	preset_check('applyAll 汇总 26 项新应用',
-		intval($all['features_applied']) === 26 && intval($all['features_skipped']) === 0);
+	preset_check('applyAll 汇总 30 项新应用',
+		intval($all['features_applied']) === 30 && intval($all['features_skipped']) === 0);
 	$all2 = $api->applyAll('strict');
-	preset_check('applyAll 再次执行幂等 26 项 skipped',
+	preset_check('applyAll 再次执行幂等 30 项 skipped',
 		is_array($all2) && !empty($all2['success'])
-		&& intval($all2['features_applied']) === 0 && intval($all2['features_skipped']) === 26);
+		&& intval($all2['features_applied']) === 0 && intval($all2['features_skipped']) === 30);
 
 	$GLOBALS['pf_vhosts'] = false;
 	$allBad = $api->applyAll('strict');
@@ -663,6 +703,30 @@ if (class_exists('SecpresetAPI')) {
 	preset_check('预设 strict 时新站点自动套用',
 		is_array($freshOn) && !empty($freshOn['enabled']) && !empty($freshOn['ok'])
 		&& !empty($freshOn['changed']));
+
+	/* ── 开启 SSL 端口时写入 HTTP→HTTPS 强制跳转（防明文关键词阻断/劫持）── */
+	$GLOBALS['pf_state'] = array();
+	$GLOBALS['pf_calls'] = array();
+	$GLOBALS['pf_apicalls'] = array();
+	$GLOBALS['pf_port'] = '80s';
+	$sslRes = $api->applyToVhost('sitessl', 'strict');
+	$sslRedirect = isset($GLOBALS['pf_state']['sitessl']['chains']['BEGIN']['secpreset_https_redirect_v1'])
+		? $GLOBALS['pf_state']['sitessl']['chains']['BEGIN']['secpreset_https_redirect_v1'] : null;
+	preset_check('启用 SSL 端口时写入 mark_url_rewrite 301 强制 HTTPS 跳转',
+		is_array($sslRes) && !empty($sslRes['ok']) && !empty($sslRes['changed'])
+		&& is_array($sslRedirect) && $sslRedirect['arr']['action'] === 'continue'
+		&& isset($sslRedirect['models']['mark_url_rewrite'])
+		&& $sslRedirect['models']['mark_url_rewrite']['url'] === '^http://(.*)$'
+		&& $sslRedirect['models']['mark_url_rewrite']['dst'] === 'https://$1'
+		&& intval($sslRedirect['models']['mark_url_rewrite']['code']) === 301
+		&& intval($sslRedirect['models']['mark_url_rewrite']['nc']) === 1);
+	$GLOBALS['pf_port'] = '';
+	$GLOBALS['pf_apicalls'] = array();
+	$sslOff = $api->applyToVhost('sitessl', 'strict');
+	preset_check('关闭 SSL 端口后自动清理旧 HTTP→HTTPS 跳转链避免误伤',
+		is_array($sslOff) && !empty($sslOff['ok']) && !empty($sslOff['changed'])
+		&& !isset($GLOBALS['pf_state']['sitessl']['chains']['BEGIN']['secpreset_https_redirect_v1'])
+		&& count($GLOBALS['pf_apicalls']) === 1);
 }
 
 /* ── 后台/模板/建站/宿主脚本接线 ── */
@@ -686,6 +750,11 @@ preset_check('安全页文案说明参数污染/方法覆盖头/Cookie 防缓存
 	strpos($tpl, '参数污染') !== false
 	&& strpos($tpl, 'X-HTTP-Method-Override') !== false
 	&& strpos($tpl, 'Cookie') !== false);
+preset_check('安全页文案说明防屏蔽/抗劫持与路径穿越污染防护',
+	strpos($tpl, '防屏蔽') !== false
+	&& strpos($tpl, 'HSTS') !== false
+	&& strpos($tpl, '路径穿越') !== false
+	&& strpos($tpl, 'Server') !== false);
 $vhostApi = (string) @file_get_contents($web . '/framework/api/vhost.api.php');
 preset_check('建站成功后按预设自动套用（失败不阻断建站）',
 	strpos($vhostApi, "'secpreset', 'applyForNewVhost'") !== false

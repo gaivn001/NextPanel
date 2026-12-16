@@ -7,6 +7,25 @@
 ## [Unreleased]
 
 ### Added
+- 安全：预设新增「防国内屏蔽/抗劫持」与路径污染防护：
+  - Web 预设新增 `path_guard`（严格 15 项 / 均衡 14 项）：在 `!sec_preset_deny` 写入
+    `secpreset_path_guard_v1`（`acl_reg_path` 拒绝 `../`、`%2e%2e`、`%00`、`%5c`
+    路径穿越/空字节/反斜杠污染），阻断路径解析差异绕过敏感路径规则。
+  - Web 预设新增 `anti_block`（防国内屏蔽/抗劫持）：response BEGIN 写入
+    `secpreset_resp_hsts_v1`（`Strict-Transport-Security: max-age=31536000`，`force=0`
+    不覆盖既有头）与 `secpreset_resp_hardening_v1`（移除 `Server` / `X-Powered-By`
+    版本指纹，补充 `X-Content-Type-Options: nosniff` 与 `Referrer-Policy:
+    strict-origin-when-cross-origin`）；站点启用 SSL 端口时写入 request BEGIN
+    `secpreset_https_redirect_v1`（`mark_url_rewrite` 301 将 http:// 强制跳转 https://），
+    降低明文 HTTP 劫持、运营商插码与按 URL 关键词阻断风险，纯 HTTP 站点不写跳转避免误伤。
+  - CDN 边缘防护扩展为 13 项：路径敏感链补充 `../`、`%2e%2e`、`%00`、`%5c` 拦截；
+    全局 response 表 `!sec_cdn_edge_resp` 新增 `secpreset_cdn_resp_hardening_v1`
+    （移除 `Server` / `X-Powered-By`、补充 nosniff / Referrer-Policy），与 Set-Cookie
+    防缓存链共同降低 CDN 缓存污染与指纹识别阻断风险。
+  - DNS 预设严格/均衡档新增 `allow-update { none; };`（`update_restrict` 特性），显式
+    禁止动态更新，防止未授权 DNS 记录注入/污染；严格档 9 项、均衡档 7 项特性。
+  - 后台安全设置页文案同步说明防屏蔽/抗劫持、路径穿越拦截、CDN 指纹隐藏与 DNS 禁更新。
+  - 回归：`security_preset_test` 77 PASS、`security_preset_ext_test` 49 PASS。
 - 安全：深度完善预设安全保护并新增防污染攻击防线（参数污染 / Cookie 注入 / 方法覆盖头 / 响应与 DNS 缓存污染）：
   - Web 预设新增 `param_guard` 功能（严格 13 项 / 均衡 12 项）：在 `!sec_preset_limit`
     写入 `mark_param_count`（`max_count` 严格 128 / 均衡 256，GET+POST 同时生效）限制
