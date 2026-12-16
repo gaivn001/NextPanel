@@ -61,17 +61,6 @@ function migrate_vh(vh,step)
 	var progress = vh + '(' + cur_step + '/' + total_step + ') ' + (cur_vh+1) + '/' +vhs.length;
 	$('#progress').html(progress);
 	$('#status').append("加载中...");
- 	$.ajaxSetup({
-        error:function(x,e){
-	 	   var r = confirm('迁移' + vh + '出错，继续下一个还是停止?');
-	 	   if (r != false) {
-	 		  	cur_step = total_step;
-	 		 	next_migrate();
-	 	   }else{
-           		return false;
-	 	   }
-        }
-    });
  	var url = '?c=migrate&a=migrate&vh=' + vh + '&step=' + step;
 	run_code = 0 ;
 	cur_session = null;
@@ -95,7 +84,13 @@ function migrate_vh(vh,step)
 			push_line(cur_step + ' 步执行错误:' + msg);
 			next_migrate();
 		}
-	}, 'json');
+	}, 'json').fail(function () {
+		var r = confirm('迁移' + vh + '出错，继续下一个还是停止?');
+		if (r != false) {
+			cur_step = total_step;
+			next_migrate();
+		}
+	});
 }
 function next_migrate()
 {
@@ -142,41 +137,66 @@ function check_result(result)
 	while (msg.length>total_line) {
 		msg.shift();
 	}
-	var str = '';
-	for (i=0;i<msg.length;i++) {
-		str += msg[i];
-		str += '<br>';
-	}
-	if (msg.length > 2){
-		$('#out').html(str);
+	var box = document.getElementById('out');
+	if (box && msg.length > 2) {
+		box.textContent = '';
+		var frag = document.createDocumentFragment();
+		for (var k = 0; k < msg.length; k++) {
+			if (k) {
+				frag.appendChild(document.createElement('br'));
+			}
+			frag.appendChild(document.createTextNode(msg[k]));
+		}
+		box.appendChild(frag);
 	}
 	whm_result(result['code']);
 }
+var migrateWaitVisible = false;
+var migrateTimer = null;
+function scheduleMigrateQuery(delay)
+{
+	if (migrateTimer) {
+		clearTimeout(migrateTimer);
+	}
+	migrateTimer = setTimeout(function () {
+		migrateTimer = null;
+		whm_query();
+	}, delay);
+}
 function whm_result(code)
-{	
+{
 	if (code==201) {
-		setTimeout(whm_query,1000);
+		scheduleMigrateQuery(1000);
 	} else if(code==200) {
+		migrateWaitVisible = false;
+		if (migrateTimer) { clearTimeout(migrateTimer); migrateTimer = null; }
 		next_migrate();
 	} else {
 		run_code = code;
+		migrateWaitVisible = false;
+		if (migrateTimer) { clearTimeout(migrateTimer); migrateTimer = null; }
 		next_migrate();
 	}
 }
 function whm_query()
 {
-	 $.ajaxSetup({
-         error:function(x,e){
-		 	setTimeout(whm_query,1000);
-            return false;
-         }
-     });
+	if (document.hidden) {
+		migrateWaitVisible = true;
+		return;
+	}
 	try {
-		$.getJSON('?c=migrate&a=whmQuery&session=' + cur_session + '&vh=' + vhs[cur_vh] + '&step=' + cur_step,check_result);
-	}catch(e){
+		$.getJSON('?c=migrate&a=whmQuery&session=' + cur_session + '&vh=' + vhs[cur_vh] + '&step=' + cur_step, check_result)
+			.fail(function () { scheduleMigrateQuery(1000); });
+	} catch (e) {
 		alert(e);
 	}
 }
+document.addEventListener('visibilitychange', function () {
+	if (!document.hidden && migrateWaitVisible) {
+		migrateWaitVisible = false;
+		whm_query();
+	}
+});
 function all_check()
 { 
 	$(":input").each(function(index,dom){

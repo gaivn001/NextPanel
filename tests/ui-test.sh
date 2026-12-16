@@ -2283,6 +2283,25 @@ grep -q 'text-underline-offset' "$WEB/style/ep-theme.css" \
   && grep -q 'placeholder' "$WEB/style/ep-theme.css" \
   && ok "链接下划线与占位符对比度细节已补齐" || bad "链接/占位符渲染细节缺失"
 
+# ═══════════════════════════════════════════════════════════════════
+# 9) 观察器降级收敛、迁移轮询省电与图表/滚动条渲染细节
+# ═══════════════════════════════════════════════════════════════════
+grep -Fq 'if (!window.ResizeObserver) {' "$WEB/style/public.js" \
+  && grep -Fq "addEventListener('resize', scheduleTableScan, { passive: true })" "$WEB/style/public.js" \
+  && ok "宽表在 ResizeObserver 可用时不再挂 window.resize 重复扫描" \
+  || bad "宽表仍无条件监听 window.resize"
+has admin/view/default/migrate/addfrom.html 'visibilitychange' \
+  && has admin/view/default/migrate/addfrom.html 'migrateWaitVisible' \
+  && has admin/view/default/migrate/addfrom.html 'scheduleMigrateQuery' \
+  && has admin/view/default/migrate/addfrom.html 'document.createTextNode' \
+  && not_has admin/view/default/migrate/addfrom.html 'ajaxSetup({' \
+  && ok "数据迁移轮询隐藏暂停且不再反复设置全局 ajaxSetup" \
+  || bad "数据迁移轮询仍在后台空转或污染全局 ajaxSetup"
+grep -q 'contain: layout paint' "$WEB/style/ep-theme.css" \
+  && ok "图表舞台启用布局/绘制隔离减少重绘范围" || bad "图表舞台缺 containment"
+grep -q 'scrollbar-color' "$WEB/style/ep-theme.css" \
+  && ok "全局滚动条跟随主题变量" || bad "全局滚动条未主题化"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

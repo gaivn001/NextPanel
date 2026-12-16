@@ -4371,6 +4371,9 @@ table.table > tbody > tr:hover > td,
 .ep-card {
   contain-intrinsic-size: auto 180px;
 }
+.ep-chart-stage {
+  contain: layout paint;
+}
 
 /* ---- 30.2 移动端 / 触控设备：减少合成与重绘成本 ---- */
 @media (max-width: 768px), (pointer: coarse) {
@@ -4840,7 +4843,11 @@ input[type="file"]::file-selector-button {
 [hidden] { display: none !important; }
 
 /* ---- 30.8b 锚点、链接与占位符渲染细节 ---- */
-html { scroll-padding-top: calc(var(--header-height) + 12px); }
+html {
+  scroll-padding-top: calc(var(--header-height) + 12px);
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-hover) transparent;
+}
 :target { scroll-margin-top: calc(var(--header-height) + 12px); }
 a {
   text-underline-offset: 2px;

@@ -634,8 +634,10 @@ function functoin_checkon(url,data)
 		tableScanTimer = window.setTimeout(scanTables, 150);
 	}
 
-	window.addEventListener('resize', scheduleTableScan, { passive: true });
-	window.addEventListener('orientationchange', scheduleTableScan, { passive: true });
+	if (!window.ResizeObserver) {
+		window.addEventListener('resize', scheduleTableScan, { passive: true });
+		window.addEventListener('orientationchange', scheduleTableScan, { passive: true });
+	}
 	window.addEventListener('load', scanTables);
 
 	/* ---- 导航进度：原生应用式的顶部加载反馈 ---- */

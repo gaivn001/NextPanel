@@ -185,6 +185,16 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- UI/渲染：宽表扫描降级收敛、数据迁移轮询省电与图表绘制隔离：
+  - `public.js` 仅在浏览器不支持 `ResizeObserver` 时才挂 `window.resize` /
+    `orientationchange` 宽表扫描，现代浏览器由观察器按容器尺寸变化触发，避免重复扫描与
+    多读一次 `scrollWidth` 触发布局。
+  - 数据迁移页 `migrate/addfrom.html` 轮询改为 `scheduleMigrateQuery()` 统一调度并在标签页
+    隐藏时暂停、恢复可见续查；移除每次查询都覆盖的全局 `$.ajaxSetup` 错误钩子，改用
+    `$.getJSON().fail()` 局部重试；迁移输出改用 `createTextNode` + `<br>` 安全渲染。
+  - 图表舞台增加 `contain: layout paint` 限制重绘范围；`html` 增加 `scrollbar-width` /
+    `scrollbar-color`，Firefox 滚动条也跟随主题变量。
+  - 回归：`tests/ui-test.sh` 501 PASS、`tests/php/*` 1321 PASS、`smoke.sh --static` 34 PASS。
 - UI/渲染：图标重复渲染去重、表格语义补齐与锚点/占位符渲染细节：
   - `lucide-subset.js` 的 `createIcons()` 跳过已是目标图标的 SVG（class 已含
     `lucide-<name>`），动态刷新（文件管理、通知测试、DNS 记录、视图等）不再整页重建
