@@ -379,7 +379,7 @@ if (class_exists('SecpresetAPI')) {
 		&& intval($paramCountChain['models']['mark_param_count']['post']) === 1);
 	/* 新增：Host 白名单 / 污染重写头 / Set-Cookie 防缓存 */
 	$hostGuard = isset($chains['secpreset_host_guard_v1']) ? $chains['secpreset_host_guard_v1'] : null;
-	preset_check('Host 白名单链拒绝未绑定 Host（含端口/泛域名）',
+	preset_check('Host 白名单链拒绝未绑定 Host（含有效端口/泛域名）',
 		is_array($hostGuard) && $hostGuard['table'] === '!sec_preset_deny'
 		&& $hostGuard['arr']['action'] === 'deny'
 		&& $hostGuard['models']['acl_header']['header'] === 'Host'
@@ -388,7 +388,20 @@ if (class_exists('SecpresetAPI')) {
 		&& intval($hostGuard['models']['acl_header']['nc']) === 1
 		&& strpos($hostGuard['models']['acl_header']['val'], 'example\.com') !== false
 		&& strpos($hostGuard['models']['acl_header']['val'], 'www\.example\.com') !== false
-		&& strpos($hostGuard['models']['acl_header']['val'], '(?::[0-9]{1,5})?') !== false);
+		&& strpos($hostGuard['models']['acl_header']['val'], '[1-9][0-9]{0,3}') !== false
+		&& strpos($hostGuard['models']['acl_header']['val'], '6553[0-5]') !== false);
+	$hostPat = is_array($hostGuard) ? '~' . $hostGuard['models']['acl_header']['val'] . '~' : '';
+	preset_check('Host 白名单正则仅接受合法端口 1-65535 与绑定域名',
+		$hostPat !== ''
+		&& preg_match($hostPat, 'example.com') === 1
+		&& preg_match($hostPat, 'www.example.com:443') === 1
+		&& preg_match($hostPat, 'example.com:65535') === 1
+		&& preg_match($hostPat, 'example.com:0') === 0
+		&& preg_match($hostPat, 'example.com:65536') === 0
+		&& preg_match($hostPat, 'example.com:99999') === 0
+		&& preg_match($hostPat, 'example.com:abc') === 0
+		&& preg_match($hostPat, 'example.com.evil.test') === 0
+		&& preg_match($hostPat, 'evil.test') === 0);
 	preset_check('污染型重写头 X-Original-URL / X-Rewrite-URL 被拒绝',
 		isset($chains['secpreset_poison_xorig_v1'], $chains['secpreset_poison_xrewrite_v1'])
 		&& $chains['secpreset_poison_xorig_v1']['arr']['action'] === 'deny'
@@ -451,13 +464,21 @@ if (class_exists('SecpresetAPI')) {
 		&& strpos($hstsChain['models']['mark_add_header']['val'], 'max-age=31536000') !== false
 		&& intval($hstsChain['models']['mark_add_header']['force']) === 0);
 	$hardChain = isset($respState['secpreset_resp_hardening_v1']) ? $respState['secpreset_resp_hardening_v1'] : null;
-	preset_check('响应链隐藏 Server/X-Powered-By 指纹并补充安全响应头',
+	preset_check('响应链隐藏 Server/X-Powered-By 等应用指纹并补充安全响应头',
 		is_array($hardChain) && $hardChain['arr']['action'] === 'continue'
 		&& isset($hardChain['models']['mark_remove_header#server'], $hardChain['models']['mark_remove_header#xpowered'])
 		&& $hardChain['models']['mark_remove_header#server']['attr'] === 'Server'
 		&& $hardChain['models']['mark_remove_header#server']['val'] === '.*'
 		&& $hardChain['models']['mark_remove_header#xpowered']['attr'] === 'X-Powered-By'
 		&& $hardChain['models']['mark_remove_header#xpowered']['val'] === '.*'
+		&& isset($hardChain['models']['mark_remove_header#aspnet'], $hardChain['models']['mark_remove_header#aspnetmvc'],
+			$hardChain['models']['mark_remove_header#generator'], $hardChain['models']['mark_remove_header#runtime'])
+		&& $hardChain['models']['mark_remove_header#aspnet']['attr'] === 'X-AspNet-Version'
+		&& $hardChain['models']['mark_remove_header#aspnetmvc']['attr'] === 'X-AspNetMvc-Version'
+		&& $hardChain['models']['mark_remove_header#generator']['attr'] === 'X-Generator'
+		&& $hardChain['models']['mark_remove_header#runtime']['attr'] === 'X-Runtime'
+		&& $hardChain['models']['mark_remove_header#aspnet']['val'] === '.*'
+		&& $hardChain['models']['mark_remove_header#runtime']['val'] === '.*'
 		&& isset($hardChain['models']['mark_add_header#nosniff'], $hardChain['models']['mark_add_header#referrer'])
 		&& $hardChain['models']['mark_add_header#nosniff']['attr'] === 'X-Content-Type-Options'
 		&& $hardChain['models']['mark_add_header#nosniff']['val'] === 'nosniff'
@@ -465,6 +486,8 @@ if (class_exists('SecpresetAPI')) {
 		&& strpos($hardChain['models']['mark_add_header#referrer']['val'], 'strict-origin-when-cross-origin') !== false);
 	preset_check('未启用 SSL 端口时不写入 HTTP→HTTPS 强制跳转链',
 		!isset($GLOBALS['pf_state']['site1']['chains']['BEGIN']['secpreset_https_redirect_v1']));
+	preset_check('首次应用写入预设版本标记用于后续升级迁移',
+		isset($GLOBALS['pf_state']['site1']['chains']['!sec_preset_meta']['secpreset_version_v2']));
 
 	$syncCalls = 0;
 	foreach ($GLOBALS['pf_apicalls'] as $a) {
@@ -727,6 +750,59 @@ if (class_exists('SecpresetAPI')) {
 		is_array($sslOff) && !empty($sslOff['ok']) && !empty($sslOff['changed'])
 		&& !isset($GLOBALS['pf_state']['sitessl']['chains']['BEGIN']['secpreset_https_redirect_v1'])
 		&& count($GLOBALS['pf_apicalls']) === 1);
+
+	/* ── 预设版本升级迁移：已有旧链但缺版本标记时原子 editChain 刷新内容 ── */
+	$GLOBALS['pf_state'] = array();
+	$GLOBALS['pf_calls'] = array();
+	$GLOBALS['pf_apicalls'] = array();
+	$GLOBALS['pf_port'] = '';
+	$up1 = $api->applyToVhost('siteup', 'strict');
+	unset($GLOBALS['pf_state']['siteup']['chains']['!sec_preset_meta']['secpreset_version_v2']);
+	$GLOBALS['pf_state']['siteup|response']['chains']['BEGIN']['secpreset_resp_hardening_v1']['models'] = array(
+		'mark_remove_header#server' => array('attr' => 'Server', 'val' => '.*'),
+	);
+	$GLOBALS['pf_state']['siteup']['chains']['!sec_preset_deny']['secpreset_path_guard_v1']['models']['acl_reg_path']['path'] = 'old';
+	$GLOBALS['pf_calls'] = array();
+	$GLOBALS['pf_apicalls'] = array();
+	$up2 = $api->applyToVhost('siteup', 'strict');
+	$upEdits = array();
+	foreach ($GLOBALS['pf_calls'] as $call) {
+		if ($call['method'] === 'editChain') {
+			$upEdits[] = $call['args'][0] . ':' . (isset($call['args'][1]['name']) ? $call['args'][1]['name'] : '');
+		}
+	}
+	$upHard = isset($GLOBALS['pf_state']['siteup|response']['chains']['BEGIN']['secpreset_resp_hardening_v1']['models'])
+		? $GLOBALS['pf_state']['siteup|response']['chains']['BEGIN']['secpreset_resp_hardening_v1']['models'] : array();
+	$upPath = isset($GLOBALS['pf_state']['siteup']['chains']['!sec_preset_deny']['secpreset_path_guard_v1']['models']['acl_reg_path']['path'])
+		? $GLOBALS['pf_state']['siteup']['chains']['!sec_preset_deny']['secpreset_path_guard_v1']['models']['acl_reg_path']['path'] : '';
+	$upSync = 0;
+	foreach ($GLOBALS['pf_apicalls'] as $a) {
+		if ($a[0] === 'vhost' && $a[1] === 'updateVhostSyncseq' && $a[2] === array('siteup')) {
+			++$upSync;
+		}
+	}
+	preset_check('已有旧链缺少版本标记时通过 editChain 自动刷新规则内容',
+		is_array($up1) && !empty($up1['ok'])
+		&& is_array($up2) && !empty($up2['ok']) && !empty($up2['changed'])
+		&& in_array('BEGIN:secpreset_resp_hardening_v1', $upEdits, true)
+		&& in_array('!sec_preset_deny:secpreset_path_guard_v1', $upEdits, true)
+		&& isset($upHard['mark_remove_header#aspnet'], $upHard['mark_remove_header#generator'])
+		&& strpos($upPath, '%2e%2e') !== false
+		&& isset($GLOBALS['pf_state']['siteup']['chains']['!sec_preset_meta']['secpreset_version_v2'])
+		&& $upSync === 1);
+	$GLOBALS['pf_calls'] = array();
+	$GLOBALS['pf_apicalls'] = array();
+	$up3 = $api->applyToVhost('siteup', 'strict');
+	$upWrites = 0;
+	foreach ($GLOBALS['pf_calls'] as $call) {
+		if (in_array($call['method'], array('addChain', 'editChain', 'delChainByName'), true)) {
+			++$upWrites;
+		}
+	}
+	preset_check('版本刷新后再次应用恢复幂等零写入/零同步且 15 项 skipped',
+		is_array($up3) && !empty($up3['ok']) && empty($up3['changed'])
+		&& count(array_keys($up3['features'], 'skipped', true)) === 15
+		&& $upWrites === 0 && count($GLOBALS['pf_apicalls']) === 0);
 }
 
 /* ── 后台/模板/建站/宿主脚本接线 ── */

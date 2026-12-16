@@ -57,6 +57,7 @@ class SecpresetAPI extends API
 	const CHAIN_HTTPS_REDIRECT = 'secpreset_https_redirect_v1';
 	const META_STRICT = 'secpreset_mode_strict_v1';
 	const META_BALANCED = 'secpreset_mode_balanced_v1';
+	const META_VERSION = 'secpreset_version_v2';
 
 	const STATIC_EXTS = 'css|js|jpg|jpeg|png|gif|ico|svg|webp|woff|woff2|ttf|eot|map';
 
@@ -286,6 +287,18 @@ class SecpresetAPI extends API
 			}
 		}
 
+		if (empty($errors) && !$access->findChain(self::TABLE_META, self::META_VERSION)) {
+			if ($access->addChain(self::TABLE_META, array(
+				'action' => 'continue',
+				'name' => self::META_VERSION,
+			))) {
+				$res['changed'] = true;
+			}
+			else {
+				$errors[] = '记录预设版本标记失败';
+			}
+		}
+
 		if (!empty($errors)) {
 			$res['errors'] = array_merge($res['errors'], $errors);
 			$res['ok'] = false;
@@ -325,17 +338,14 @@ class SecpresetAPI extends API
 
 			$name = strtolower(trim(strval($row['name'])));
 
-			if ($name === '' || $name === '*' || $name === '*.' || strlen($name) > 253
-				|| !preg_match('/^[a-z0-9*._-]+$/', $name)) {
+			if ($name === '' || $name === '*' || $name === '*.' || strlen($name) > 253) {
 				if ($name === '*' || $name === '*.') {
 					return '';
 				}
 				continue;
 			}
 
-			if (strpos($name, '*') !== false && strpos($name, '*.') !== 0) {
-				continue;
-			}
+			$base = '';
 
 			if (strpos($name, '*.') === 0) {
 				$base = substr($name, 2);
@@ -343,8 +353,21 @@ class SecpresetAPI extends API
 				if ($base === '' || strpos($base, '*') !== false) {
 					continue;
 				}
+			}
+			else if (strpos($name, '*') !== false) {
+				continue;
+			}
 
-				$pat = '[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?\.' . preg_quote($base, '/');
+			/* 域名标签严格校验：拒绝连续点、首尾连字符等畸形 Host，避免白名单
+			 * 正则接受可被上游路由误解的 Host。 */
+			$hostToCheck = $base !== '' ? $base : $name;
+
+			if (!preg_match('/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/', $hostToCheck)) {
+				continue;
+			}
+
+			if ($base !== '') {
+				$pat = '(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+' . preg_quote($base, '/');
 			}
 			else {
 				$pat = preg_quote($name, '/');
@@ -360,7 +383,8 @@ class SecpresetAPI extends API
 			return '';
 		}
 
-		return '^(?:' . implode('|', $alts) . ')(?::[0-9]{1,5})?$';
+		/* 端口仅允许 1-65535，拒绝 :0 / :65536+ 等非法端口。 */
+		return '^(?:' . implode('|', $alts) . ')(?::(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?$';
 	}
 
 	/**
@@ -533,11 +557,16 @@ class SecpresetAPI extends API
 
 		$currentMarker = $this->currentPresetMarker($access, $tableMap);
 		$modeChanged = ($currentMarker !== $mode);
-		// 模式切换时预设管理的独立链（上传/频控等）必须原子更新到新档位；
-		// !anticc 与用户面板共用同名链，仅在确有预设标记（或双标记冲突）时更新，
+		/* 版本标记缺失说明站点由旧版预设下发（或从未应用）：需要将既有预设链
+		 * 通过 editChain 刷新到当前规则内容，否则新增/调整的规则不会生效。 */
+		$hasVersion = isset($tableMap[self::TABLE_META])
+			&& $access->findChain(self::TABLE_META, self::META_VERSION);
+		$needRefresh = !$hasVersion;
+		// 模式切换或版本升级时预设管理的独立链（上传/频控等）必须原子更新；
+		// !anticc 与用户面板共用同名链，仅在确有预设标记时更新，
 		// 避免首次应用覆盖站点既有的自定义 CC 配置。
-		$updateManaged = $modeChanged;
-		$updateCC = ($currentMarker !== '' && $currentMarker !== $mode);
+		$updateManaged = $modeChanged || $needRefresh;
+		$updateCC = ($currentMarker !== '' && ($currentMarker !== $mode || $needRefresh));
 		$hostPattern = $this->hostAllowPattern($vhost);
 
 		/* ── 1. 防 CC ─────────────────────────────────────────── */
@@ -652,17 +681,28 @@ class SecpresetAPI extends API
 
 		if (!empty($cfg['sql'])) {
 			if ($this->ensureTable($access, $tableMap, self::TABLE_SQL, $sqlErrors)) {
-				if (!$access->findChain(self::TABLE_SQL, self::CHAIN_SQL)) {
-					$sqlModels = array(
-						'mark_param' => array(
-							'value' => $this->sqlPattern(),
-							'charset' => 'utf-8',
-							'get' => 1,
-							'post' => 1,
-							'icase' => 1,
-						),
-					);
+				$sqlPid = $this->sqlPattern();
+				$sqlModels = array(
+					'mark_param' => array(
+						'value' => $sqlPid,
+						'charset' => 'utf-8',
+						'get' => 1,
+						'post' => 1,
+						'icase' => 1,
+					),
+				);
+				$sqlNameModels = array('acl_reg_param' => array(
+					'param' => $sqlPid,
+					'nc' => 1,
+				));
+				$sqlCookieModels = array('acl_header' => array(
+					'header' => 'Cookie',
+					'regex' => 1,
+					'nc' => 1,
+					'val' => $sqlPid,
+				));
 
+				if (!$access->findChain(self::TABLE_SQL, self::CHAIN_SQL)) {
 					if ($access->addChain(self::TABLE_SQL, array(
 						'action' => 'deny',
 						'name' => self::CHAIN_SQL,
@@ -673,6 +713,17 @@ class SecpresetAPI extends API
 						$sqlErrors[] = 'SQL 注入拦截规则写入失败';
 					}
 				}
+				else if ($needRefresh) {
+					if ($access->editChain(self::TABLE_SQL, array(
+						'action' => 'deny',
+						'name' => self::CHAIN_SQL,
+					), $sqlModels)) {
+						$sqlAdded = true;
+					}
+					else {
+						$sqlErrors[] = 'SQL 注入拦截规则更新失败';
+					}
+				}
 
 				/* 参数名注入（HTTP 参数污染 HPP）：mark_param 只校验参数值，
 				 * 参数名中拼接 SQL 语法会被常规值过滤漏掉。 */
@@ -680,14 +731,22 @@ class SecpresetAPI extends API
 					if ($access->addChain(self::TABLE_SQL, array(
 						'action' => 'deny',
 						'name' => self::CHAIN_PARAM_NAME,
-					), array('acl_reg_param' => array(
-						'param' => $this->sqlPattern(),
-						'nc' => 1,
-					)))) {
+					), $sqlNameModels)) {
 						$sqlAdded = true;
 					}
 					else {
 						$sqlErrors[] = 'SQL 参数名注入拦截规则写入失败';
+					}
+				}
+				else if (empty($sqlErrors) && $needRefresh) {
+					if ($access->editChain(self::TABLE_SQL, array(
+						'action' => 'deny',
+						'name' => self::CHAIN_PARAM_NAME,
+					), $sqlNameModels)) {
+						$sqlAdded = true;
+					}
+					else {
+						$sqlErrors[] = 'SQL 参数名注入拦截规则更新失败';
 					}
 				}
 
@@ -696,16 +755,22 @@ class SecpresetAPI extends API
 					if ($access->addChain(self::TABLE_SQL, array(
 						'action' => 'deny',
 						'name' => self::CHAIN_SQL_COOKIE,
-					), array('acl_header' => array(
-						'header' => 'Cookie',
-						'regex' => 1,
-						'nc' => 1,
-						'val' => $this->sqlPattern(),
-					)))) {
+					), $sqlCookieModels)) {
 						$sqlAdded = true;
 					}
 					else {
 						$sqlErrors[] = 'Cookie SQL 注入拦截规则写入失败';
+					}
+				}
+				else if (empty($sqlErrors) && $needRefresh) {
+					if ($access->editChain(self::TABLE_SQL, array(
+						'action' => 'deny',
+						'name' => self::CHAIN_SQL_COOKIE,
+					), $sqlCookieModels)) {
+						$sqlAdded = true;
+					}
+					else {
+						$sqlErrors[] = 'Cookie SQL 注入拦截规则更新失败';
 					}
 				}
 
@@ -812,16 +877,28 @@ class SecpresetAPI extends API
 					$rule = $denyRules[$key];
 					$oneErrors = array();
 					$oneAdded = false;
+					$pathModels = array('acl_reg_path' => array('path' => $rule['path'], 'nc' => 1));
 
 					if (!$access->findChain(self::TABLE_DENY, $rule['chain'])) {
 						if ($access->addChain(self::TABLE_DENY, array(
 							'action' => 'deny',
 							'name' => $rule['chain'],
-						), array('acl_reg_path' => array('path' => $rule['path'], 'nc' => 1)))) {
+						), $pathModels)) {
 							$oneAdded = true;
 						}
 						else {
 							$oneErrors[] = '敏感路径规则写入失败: ' . $rule['feature'];
+						}
+					}
+					else if ($needRefresh) {
+						if ($access->editChain(self::TABLE_DENY, array(
+							'action' => 'deny',
+							'name' => $rule['chain'],
+						), $pathModels)) {
+							$oneAdded = true;
+						}
+						else {
+							$oneErrors[] = '敏感路径规则更新失败: ' . $rule['feature'];
 						}
 					}
 
@@ -868,18 +945,31 @@ class SecpresetAPI extends API
 		$pathAdded = false;
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $pathErrors)) {
+			$passModels = array('acl_reg_path' => array(
+				'path' => '(^|/)\.\.(/|$)|%2e%2e|%00|%5c',
+				'nc' => 1,
+			));
+
 			if (!$access->findChain(self::TABLE_DENY, self::CHAIN_PATH_GUARD)) {
 				if ($access->addChain(self::TABLE_DENY, array(
 					'action' => 'deny',
 					'name' => self::CHAIN_PATH_GUARD,
-				), array('acl_reg_path' => array(
-					'path' => '(^|/)\.\.(/|$)|%2e%2e|%00|%5c',
-					'nc' => 1,
-				)))) {
+				), $passModels)) {
 					$pathAdded = true;
 				}
 				else {
 					$pathErrors[] = '路径穿越污染拦截规则写入失败';
+				}
+			}
+			else if ($needRefresh) {
+				if ($access->editChain(self::TABLE_DENY, array(
+					'action' => 'deny',
+					'name' => self::CHAIN_PATH_GUARD,
+				), $passModels)) {
+					$pathAdded = true;
+				}
+				else {
+					$pathErrors[] = '路径穿越污染拦截规则更新失败';
 				}
 			}
 
@@ -1043,15 +1133,28 @@ class SecpresetAPI extends API
 
 					$chainName = self::CHAIN_METHOD_PREFIX . strtolower($meth) . '_v1';
 
+					$methModels = array('acl_meth' => array('meth' => $meth));
+
 					if (!$access->findChain(self::TABLE_DENY, $chainName)) {
 						if ($access->addChain(self::TABLE_DENY, array(
 							'action' => 'deny',
 							'name' => $chainName,
-						), array('acl_meth' => array('meth' => $meth)))) {
+						), $methModels)) {
 							$methodAdded = true;
 						}
 						else {
 							$methodErrors[] = '危险方法拦截规则写入失败: ' . $meth;
+						}
+					}
+					else if ($needRefresh) {
+						if ($access->editChain(self::TABLE_DENY, array(
+							'action' => 'deny',
+							'name' => $chainName,
+						), $methModels)) {
+							$methodAdded = true;
+						}
+						else {
+							$methodErrors[] = '危险方法拦截规则更新失败: ' . $meth;
 						}
 					}
 				}
@@ -1084,20 +1187,33 @@ class SecpresetAPI extends API
 
 		if ($scanners !== '') {
 			if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $scanErrors)) {
+				$scanModels = array('acl_header' => array(
+					'header' => 'User-Agent',
+					'regex' => 1,
+					'nc' => 1,
+					'val' => $scanners,
+				));
+
 				if (!$access->findChain(self::TABLE_DENY, self::CHAIN_SCANNER)) {
 					if ($access->addChain(self::TABLE_DENY, array(
 						'action' => 'deny',
 						'name' => self::CHAIN_SCANNER,
-					), array('acl_header' => array(
-						'header' => 'User-Agent',
-						'regex' => 1,
-						'nc' => 1,
-						'val' => $scanners,
-					)))) {
+					), $scanModels)) {
 						$scanAdded = true;
 					}
 					else {
 						$scanErrors[] = '扫描器 User-Agent 拦截规则写入失败';
+					}
+				}
+				else if ($needRefresh) {
+					if ($access->editChain(self::TABLE_DENY, array(
+						'action' => 'deny',
+						'name' => self::CHAIN_SCANNER,
+					), $scanModels)) {
+						$scanAdded = true;
+					}
+					else {
+						$scanErrors[] = '扫描器 User-Agent 拦截规则更新失败';
 					}
 				}
 
@@ -1129,21 +1245,34 @@ class SecpresetAPI extends API
 
 		if ($hostPattern !== '') {
 			if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $hostErrors)) {
+				$hostModels = array('acl_header' => array(
+					'header' => 'Host',
+					'revers' => 1,
+					'regex' => 1,
+					'nc' => 1,
+					'val' => $hostPattern,
+				));
+
 				if (!$hostExists) {
 					if ($access->addChain(self::TABLE_DENY, array(
 						'action' => 'deny',
 						'name' => self::CHAIN_HOST_GUARD,
-					), array('acl_header' => array(
-						'header' => 'Host',
-						'revers' => 1,
-						'regex' => 1,
-						'nc' => 1,
-						'val' => $hostPattern,
-					)))) {
+					), $hostModels)) {
 						$hostAdded = true;
 					}
 					else {
 						$hostErrors[] = 'Host 白名单规则写入失败';
+					}
+				}
+				else if ($needRefresh) {
+					if ($access->editChain(self::TABLE_DENY, array(
+						'action' => 'deny',
+						'name' => self::CHAIN_HOST_GUARD,
+					), $hostModels)) {
+						$hostAdded = true;
+					}
+					else {
+						$hostErrors[] = 'Host 白名单规则更新失败';
 					}
 				}
 
@@ -1193,20 +1322,33 @@ class SecpresetAPI extends API
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $poisonErrors)) {
 			foreach ($poisonRules as $chainName => $headerName) {
+				$poisonModels = array('acl_header' => array(
+					'header' => $headerName,
+					'regex' => 1,
+					'nc' => 1,
+					'val' => '.*',
+				));
+
 				if (!$access->findChain(self::TABLE_DENY, $chainName)) {
 					if ($access->addChain(self::TABLE_DENY, array(
 						'action' => 'deny',
 						'name' => $chainName,
-					), array('acl_header' => array(
-						'header' => $headerName,
-						'regex' => 1,
-						'nc' => 1,
-						'val' => '.*',
-					)))) {
+					), $poisonModels)) {
 						$poisonAdded = true;
 					}
 					else {
 						$poisonErrors[] = '污染头拦截规则写入失败: ' . $headerName;
+					}
+				}
+				else if ($needRefresh) {
+					if ($access->editChain(self::TABLE_DENY, array(
+						'action' => 'deny',
+						'name' => $chainName,
+					), $poisonModels)) {
+						$poisonAdded = true;
+					}
+					else {
+						$poisonErrors[] = '污染头拦截规则更新失败: ' . $headerName;
 					}
 				}
 			}
@@ -1238,18 +1380,17 @@ class SecpresetAPI extends API
 		$cacheErrors = array();
 		$cacheAdded = false;
 		$respAccess = new Access($vhost, 'response');
+		$cacheModels = array(
+			'acl_header' => array(
+				'header' => 'Set-Cookie',
+				'regex' => 1,
+				'nc' => 1,
+				'val' => '.*',
+			),
+			'mark_response_flag' => array('flagvalue' => 'nocache,nodiskcache,'),
+		);
 
 		if (!$respAccess->findChain('BEGIN', self::CHAIN_CACHE_GUARD)) {
-			$cacheModels = array(
-				'acl_header' => array(
-					'header' => 'Set-Cookie',
-					'regex' => 1,
-					'nc' => 1,
-					'val' => '.*',
-				),
-				'mark_response_flag' => array('flagvalue' => 'nocache,nodiskcache,'),
-			);
-
 			if ($respAccess->addChain('BEGIN', array(
 				'action' => 'continue',
 				'name' => self::CHAIN_CACHE_GUARD,
@@ -1260,26 +1401,37 @@ class SecpresetAPI extends API
 				$cacheErrors[] = 'Set-Cookie 防缓存响应链写入失败';
 			}
 		}
+		else if ($needRefresh) {
+			if ($respAccess->editChain('BEGIN', array(
+				'action' => 'continue',
+				'name' => self::CHAIN_CACHE_GUARD,
+			), $cacheModels)) {
+				$cacheAdded = true;
+			}
+			else {
+				$cacheErrors[] = 'Set-Cookie 防缓存响应链更新失败';
+			}
+		}
 
 		if (empty($cacheErrors)) {
 			if ($this->ensureTable($access, $tableMap, self::TABLE_LIMIT, $cacheErrors)) {
-				if (!$access->findChain(self::TABLE_LIMIT, self::CHAIN_REQ_COOKIE_NOCACHE)) {
-					$reqCacheModels = array(
-						'acl_header' => array(
-							'header' => 'Cookie',
-							'regex' => 1,
-							'nc' => 1,
-							'val' => '.*',
-						),
-						'acl_file_ext' => array(
-							'revers' => 1,
-							'icase' => 1,
-							'split' => '|',
-							'v' => self::STATIC_EXTS,
-						),
-						'mark_flag' => array('no_cache' => 1, 'no_disk_cache' => 1),
-					);
+				$reqCacheModels = array(
+					'acl_header' => array(
+						'header' => 'Cookie',
+						'regex' => 1,
+						'nc' => 1,
+						'val' => '.*',
+					),
+					'acl_file_ext' => array(
+						'revers' => 1,
+						'icase' => 1,
+						'split' => '|',
+						'v' => self::STATIC_EXTS,
+					),
+					'mark_flag' => array('no_cache' => 1, 'no_disk_cache' => 1),
+				);
 
+				if (!$access->findChain(self::TABLE_LIMIT, self::CHAIN_REQ_COOKIE_NOCACHE)) {
 					if ($access->addChain(self::TABLE_LIMIT, array(
 						'action' => 'continue',
 						'name' => self::CHAIN_REQ_COOKIE_NOCACHE,
@@ -1288,6 +1440,17 @@ class SecpresetAPI extends API
 					}
 					else {
 						$cacheErrors[] = 'Cookie 防缓存污染请求链写入失败';
+					}
+				}
+				else if ($needRefresh) {
+					if ($access->editChain(self::TABLE_LIMIT, array(
+						'action' => 'continue',
+						'name' => self::CHAIN_REQ_COOKIE_NOCACHE,
+					), $reqCacheModels)) {
+						$cacheAdded = true;
+					}
+					else {
+						$cacheErrors[] = 'Cookie 防缓存污染请求链更新失败';
 					}
 				}
 
@@ -1318,16 +1481,15 @@ class SecpresetAPI extends API
 		 * 降低版本指纹定位；补充 nosniff/Referrer-Policy 防 MIME 嗅探与跨站泄露。 */
 		$blockErrors = array();
 		$blockAdded = false;
+		$hstsModels = array(
+			'mark_add_header' => array(
+				'attr' => 'Strict-Transport-Security',
+				'val' => 'max-age=31536000',
+				'force' => 0,
+			),
+		);
 
 		if (!$respAccess->findChain('BEGIN', self::CHAIN_RESP_HSTS)) {
-			$hstsModels = array(
-				'mark_add_header' => array(
-					'attr' => 'Strict-Transport-Security',
-					'val' => 'max-age=31536000',
-					'force' => 0,
-				),
-			);
-
 			if ($respAccess->addChain('BEGIN', array(
 				'action' => 'continue',
 				'name' => self::CHAIN_RESP_HSTS,
@@ -1338,23 +1500,38 @@ class SecpresetAPI extends API
 				$blockErrors[] = 'HSTS 防劫持响应链写入失败';
 			}
 		}
+		else if ($needRefresh) {
+			if ($respAccess->editChain('BEGIN', array(
+				'action' => 'continue',
+				'name' => self::CHAIN_RESP_HSTS,
+			), $hstsModels)) {
+				$blockAdded = true;
+			}
+			else {
+				$blockErrors[] = 'HSTS 防劫持响应链更新失败';
+			}
+		}
+
+		$hardModels = array(
+			'mark_remove_header#server' => array('attr' => 'Server', 'val' => '.*'),
+			'mark_remove_header#xpowered' => array('attr' => 'X-Powered-By', 'val' => '.*'),
+			'mark_remove_header#aspnet' => array('attr' => 'X-AspNet-Version', 'val' => '.*'),
+			'mark_remove_header#aspnetmvc' => array('attr' => 'X-AspNetMvc-Version', 'val' => '.*'),
+			'mark_remove_header#generator' => array('attr' => 'X-Generator', 'val' => '.*'),
+			'mark_remove_header#runtime' => array('attr' => 'X-Runtime', 'val' => '.*'),
+			'mark_add_header#nosniff' => array(
+				'attr' => 'X-Content-Type-Options',
+				'val' => 'nosniff',
+				'force' => 0,
+			),
+			'mark_add_header#referrer' => array(
+				'attr' => 'Referrer-Policy',
+				'val' => 'strict-origin-when-cross-origin',
+				'force' => 0,
+			),
+		);
 
 		if (empty($blockErrors) && !$respAccess->findChain('BEGIN', self::CHAIN_RESP_HARDENING)) {
-			$hardModels = array(
-				'mark_remove_header#server' => array('attr' => 'Server', 'val' => '.*'),
-				'mark_remove_header#xpowered' => array('attr' => 'X-Powered-By', 'val' => '.*'),
-				'mark_add_header#nosniff' => array(
-					'attr' => 'X-Content-Type-Options',
-					'val' => 'nosniff',
-					'force' => 0,
-				),
-				'mark_add_header#referrer' => array(
-					'attr' => 'Referrer-Policy',
-					'val' => 'strict-origin-when-cross-origin',
-					'force' => 0,
-				),
-			);
-
 			if ($respAccess->addChain('BEGIN', array(
 				'action' => 'continue',
 				'name' => self::CHAIN_RESP_HARDENING,
@@ -1365,32 +1542,58 @@ class SecpresetAPI extends API
 				$blockErrors[] = '隐藏服务器指纹/安全响应头链写入失败';
 			}
 		}
-
-		if (empty($blockErrors) && $this->siteHasSsl($vhost)
-			&& !$access->findChain(self::TABLE_BEGIN, self::CHAIN_HTTPS_REDIRECT)) {
-			if ($access->addChain(self::TABLE_BEGIN, array(
+		else if (empty($blockErrors) && $needRefresh) {
+			if ($respAccess->editChain('BEGIN', array(
 				'action' => 'continue',
-				'name' => self::CHAIN_HTTPS_REDIRECT,
-			), array('mark_url_rewrite' => array(
+				'name' => self::CHAIN_RESP_HARDENING,
+			), $hardModels)) {
+				$blockAdded = true;
+			}
+			else {
+				$blockErrors[] = '隐藏服务器指纹/安全响应头链更新失败';
+			}
+		}
+
+		if (empty($blockErrors)) {
+			$hasSsl = $this->siteHasSsl($vhost);
+			$redirExists = $access->findChain(self::TABLE_BEGIN, self::CHAIN_HTTPS_REDIRECT);
+			$redirModels = array('mark_url_rewrite' => array(
 				'url' => '^http://(.*)$',
 				'dst' => 'https://$1',
 				'nc' => '1',
 				'code' => '301',
-			)))) {
-				$blockAdded = true;
+			));
+
+			if ($hasSsl && !$redirExists) {
+				if ($access->addChain(self::TABLE_BEGIN, array(
+					'action' => 'continue',
+					'name' => self::CHAIN_HTTPS_REDIRECT,
+				), $redirModels)) {
+					$blockAdded = true;
+				}
+				else {
+					$blockErrors[] = 'HTTP→HTTPS 强制跳转链写入失败';
+				}
 			}
-			else {
-				$blockErrors[] = 'HTTP→HTTPS 强制跳转链写入失败';
+			else if ($hasSsl && $needRefresh && $redirExists) {
+				if ($access->editChain(self::TABLE_BEGIN, array(
+					'action' => 'continue',
+					'name' => self::CHAIN_HTTPS_REDIRECT,
+				), $redirModels)) {
+					$blockAdded = true;
+				}
+				else {
+					$blockErrors[] = 'HTTP→HTTPS 强制跳转链更新失败';
+				}
 			}
-		}
-		else if (empty($blockErrors) && !$this->siteHasSsl($vhost)
-			&& $access->findChain(self::TABLE_BEGIN, self::CHAIN_HTTPS_REDIRECT)) {
-			/* 站点关闭 SSL 端口后移除旧强制跳转，避免 HTTP 访客被跳到不可达的 443。 */
-			if ($access->delChainByName(self::TABLE_BEGIN, self::CHAIN_HTTPS_REDIRECT)) {
-				$blockAdded = true;
-			}
-			else {
-				$blockErrors[] = '清理失效 HTTP→HTTPS 强制跳转链失败';
+			else if (!$hasSsl && $redirExists) {
+				/* 站点关闭 SSL 端口后移除旧强制跳转，避免 HTTP 访客被跳到不可达的 443。 */
+				if ($access->delChainByName(self::TABLE_BEGIN, self::CHAIN_HTTPS_REDIRECT)) {
+					$blockAdded = true;
+				}
+				else {
+					$blockErrors[] = '清理失效 HTTP→HTTPS 强制跳转链失败';
+				}
 			}
 		}
 

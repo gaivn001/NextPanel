@@ -113,6 +113,14 @@ class ExtEdgeFakeAccess
 		$GLOBALS[$this->key]['chains'][$table][$name] = array('arr' => $arr, 'models' => $models);
 		return true;
 	}
+
+	public function editChain($table, $arr, $models = null)
+	{
+		$GLOBALS['ext_edge_calls'][] = array('editChain', $table, $arr, $models);
+		$name = isset($arr['name']) ? strval($arr['name']) : '';
+		$GLOBALS[$this->key]['chains'][$table][$name] = array('arr' => $arr, 'models' => $models);
+		return true;
+	}
 }
 
 if (!class_exists('Access')) {
@@ -404,18 +412,57 @@ if (class_exists('CdnpresetAPI')) {
 	}
 	ext_check('CDN 边缘响应防护作用于全局 response access', $respCtor);
 	$edgeHardChain = isset($edgeChains['secpreset_cdn_resp_hardening_v1']) ? $edgeChains['secpreset_cdn_resp_hardening_v1'] : null;
-	ext_check('CDN 全局响应链隐藏 Server/X-Powered-By 指纹并补充安全响应头',
+	ext_check('CDN 全局响应链隐藏 Server/X-Powered-By 等指纹并补充安全响应头',
 		is_array($edgeHardChain) && $edgeHardChain['table'] === '!sec_cdn_edge_resp'
 		&& $edgeHardChain['arr']['action'] === 'continue'
 		&& isset($edgeHardChain['models']['mark_remove_header#server'], $edgeHardChain['models']['mark_remove_header#xpowered'])
 		&& $edgeHardChain['models']['mark_remove_header#server']['attr'] === 'Server'
 		&& $edgeHardChain['models']['mark_remove_header#server']['val'] === '.*'
 		&& $edgeHardChain['models']['mark_remove_header#xpowered']['attr'] === 'X-Powered-By'
+		&& isset($edgeHardChain['models']['mark_remove_header#aspnet'], $edgeHardChain['models']['mark_remove_header#aspnetmvc'],
+			$edgeHardChain['models']['mark_remove_header#generator'], $edgeHardChain['models']['mark_remove_header#runtime'])
+		&& $edgeHardChain['models']['mark_remove_header#aspnet']['attr'] === 'X-AspNet-Version'
+		&& $edgeHardChain['models']['mark_remove_header#aspnetmvc']['attr'] === 'X-AspNetMvc-Version'
+		&& $edgeHardChain['models']['mark_remove_header#generator']['attr'] === 'X-Generator'
+		&& $edgeHardChain['models']['mark_remove_header#runtime']['attr'] === 'X-Runtime'
 		&& isset($edgeHardChain['models']['mark_add_header#nosniff'], $edgeHardChain['models']['mark_add_header#referrer'])
 		&& $edgeHardChain['models']['mark_add_header#nosniff']['attr'] === 'X-Content-Type-Options'
 		&& $edgeHardChain['models']['mark_add_header#nosniff']['val'] === 'nosniff'
 		&& $edgeHardChain['models']['mark_add_header#referrer']['attr'] === 'Referrer-Policy'
 		&& strpos($edgeHardChain['models']['mark_add_header#referrer']['val'], 'strict-origin-when-cross-origin') !== false);
+	ext_check('CDN 边缘预设写入版本标记用于后续升级迁移',
+		isset($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge_meta']['secpreset_cdn_version_v2']));
+
+	/* 模拟旧版边缘链（缺版本标记、旧规则内容）：再次应用应 editChain 刷新并触发同步 */
+	unset($GLOBALS['ext_edge_state']['tables']['!sec_cdn_edge_meta']);
+	unset($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge_meta']);
+	$GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge']['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'] = '^/(\\.git)$';
+	$GLOBALS['ext_edge_calls'] = array();
+	$GLOBALS['ext_api_calls'] = array();
+	$GLOBALS['ext_handlers']['secpreset::applyToVhost'] = function ($args) {
+		return array('ok' => true, 'changed' => false,
+			'features' => array_fill_keys(array('anticc', 'sql', 'upload', 'vcs', 'env', 'backup', 'ip_rate', 'methods', 'scanners'), 'skipped'));
+	};
+	$rm = $cdn->apply('strict');
+	$editSeen = array();
+	foreach ($GLOBALS['ext_edge_calls'] as $call) {
+		if ($call[0] === 'editChain') {
+			$editSeen[] = $call[1] . ':' . (isset($call[2]['name']) ? $call[2]['name'] : '');
+		}
+	}
+	$syncMig = 0;
+	foreach ($GLOBALS['ext_api_calls'] as $c) {
+		if ($c[0] === 'cdnPrimary' && $c[1] === 'sync_all') {
+			++$syncMig;
+		}
+	}
+	ext_check('CDN 边缘旧链缺少版本标记时 editChain 刷新并同步节点',
+		is_array($rm) && !empty($rm['ok']) && !empty($rm['changed'])
+		&& in_array('!sec_cdn_edge:secpreset_cdn_paths_v1', $editSeen, true)
+		&& in_array('!sec_cdn_edge_resp:secpreset_cdn_resp_hardening_v1', $editSeen, true)
+		&& strpos($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge']['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'], '%2e%2e') !== false
+		&& isset($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge_meta']['secpreset_cdn_version_v2'])
+		&& $syncMig === 1);
 
 	/* 幂等重复：站点全 skipped、边缘链已存在、无新同步 */
 	$GLOBALS['ext_api_calls'] = array();

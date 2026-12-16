@@ -21,6 +21,8 @@ class CdnpresetAPI extends API
 
 	const TABLE_EDGE = '!sec_cdn_edge';
 	const TABLE_EDGE_RESP = '!sec_cdn_edge_resp';
+	const TABLE_EDGE_META = '!sec_cdn_edge_meta';
+	const META_VERSION = 'secpreset_cdn_version_v2';
 	const CHAIN_METHOD_PREFIX = 'secpreset_cdn_method_';
 	const CHAIN_SCANNER = 'secpreset_cdn_scanner_v1';
 	const CHAIN_PATHS = 'secpreset_cdn_paths_v1';
@@ -143,6 +145,11 @@ class CdnpresetAPI extends API
 			return $out;
 		}
 
+		/* 版本标记表不挂 BEGIN，仅用于升级时识别旧版边缘链并 editChain 刷新。 */
+		$metaErrors = array();
+		$metaOk = $this->ensureTable($access, $tableMap, self::TABLE_EDGE_META, $metaErrors);
+		$edgeNeedRefresh = $metaOk && !$access->findChain(self::TABLE_EDGE_META, self::META_VERSION);
+
 		$rules = array();
 
 		foreach ($cfg['block_methods'] as $meth) {
@@ -195,20 +202,32 @@ class CdnpresetAPI extends API
 		$states = array();
 		$failed = false;
 
+		if (!$metaOk) {
+			$errors = array_merge($errors, $metaErrors);
+			$failed = true;
+		}
+
 		foreach ($rules as $feature => $rule) {
 			$oneErrors = array();
 			$added = false;
+			$ruleArr = array('action' => 'deny', 'name' => $rule['chain']);
 
 			if (!$access->findChain(self::TABLE_EDGE, $rule['chain'])) {
-				if ($access->addChain(self::TABLE_EDGE, array(
-					'action' => 'deny',
-					'name' => $rule['chain'],
-				), $rule['models'])) {
+				if ($access->addChain(self::TABLE_EDGE, $ruleArr, $rule['models'])) {
 					$added = true;
 					$out['changed'] = true;
 				}
 				else {
 					$oneErrors[] = 'CDN 边缘规则写入失败: ' . $feature;
+				}
+			}
+			else if ($edgeNeedRefresh) {
+				if ($access->editChain(self::TABLE_EDGE, $ruleArr, $rule['models'])) {
+					$added = true;
+					$out['changed'] = true;
+				}
+				else {
+					$oneErrors[] = 'CDN 边缘规则更新失败: ' . $feature;
 				}
 			}
 
@@ -284,6 +303,10 @@ class CdnpresetAPI extends API
 					'models' => array(
 						'mark_remove_header#server' => array('attr' => 'Server', 'val' => '.*'),
 						'mark_remove_header#xpowered' => array('attr' => 'X-Powered-By', 'val' => '.*'),
+						'mark_remove_header#aspnet' => array('attr' => 'X-AspNet-Version', 'val' => '.*'),
+						'mark_remove_header#aspnetmvc' => array('attr' => 'X-AspNetMvc-Version', 'val' => '.*'),
+						'mark_remove_header#generator' => array('attr' => 'X-Generator', 'val' => '.*'),
+						'mark_remove_header#runtime' => array('attr' => 'X-Runtime', 'val' => '.*'),
 						'mark_add_header#nosniff' => array(
 							'attr' => 'X-Content-Type-Options',
 							'val' => 'nosniff',
@@ -301,17 +324,25 @@ class CdnpresetAPI extends API
 
 			foreach ($respRules as $feature => $rule) {
 				$added = false;
+				$ruleArr = array('action' => 'continue', 'name' => $rule['chain']);
 
 				if (!$respAccess->findChain(self::TABLE_EDGE_RESP, $rule['chain'])) {
-					if ($respAccess->addChain(self::TABLE_EDGE_RESP, array(
-						'action' => 'continue',
-						'name' => $rule['chain'],
-					), $rule['models'])) {
+					if ($respAccess->addChain(self::TABLE_EDGE_RESP, $ruleArr, $rule['models'])) {
 						$added = true;
 						$out['changed'] = true;
 					}
 					else {
 						$respErrors[] = 'CDN 全局响应规则写入失败: ' . $feature;
+						$respStates[$feature] = 'failed';
+					}
+				}
+				else if ($edgeNeedRefresh) {
+					if ($respAccess->editChain(self::TABLE_EDGE_RESP, $ruleArr, $rule['models'])) {
+						$added = true;
+						$out['changed'] = true;
+					}
+					else {
+						$respErrors[] = 'CDN 全局响应规则更新失败: ' . $feature;
 						$respStates[$feature] = 'failed';
 					}
 				}
@@ -361,6 +392,19 @@ class CdnpresetAPI extends API
 
 			if (!empty($respErrors)) {
 				$errors = array_merge($errors, $respErrors);
+			}
+		}
+
+		if (!$failed && $metaOk && !$access->findChain(self::TABLE_EDGE_META, self::META_VERSION)) {
+			if ($access->addChain(self::TABLE_EDGE_META, array(
+				'action' => 'continue',
+				'name' => self::META_VERSION,
+			))) {
+				$out['changed'] = true;
+			}
+			else {
+				$errors[] = '记录 CDN 预设版本标记失败';
+				$failed = true;
 			}
 		}
 

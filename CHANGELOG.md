@@ -7,6 +7,21 @@
 ## [Unreleased]
 
 ### Added
+- 安全：预设增加版本升级迁移、Host 白名单正则加固与指纹隐藏扩展：
+  - 预设版本升级自动刷新：Web 预设新增 `!sec_preset_meta` 版本标记链
+    `secpreset_version_v2`，CDN 边缘新增 `!sec_cdn_edge_meta` 版本标记链
+    `secpreset_cdn_version_v2`。已由旧版预设下发（有旧链但缺版本标记）的站点/边缘节点
+    再次应用时，通过 `editChain` 原子刷新所有既有预设链到当前规则内容（新增/调整的
+    防护头、路径正则、阈值等立即生效，不再因同名链已存在而被跳过），随后恢复零写链/
+    零同步幂等；标记表不挂 BEGIN，不参与请求匹配。
+  - Host 白名单正则加固：端口仅允许 `1-65535`（拒绝 `:0`、`:65536+` 等非法端口）；
+    泛域名 `*.example.com` 使用严格域名标签正则（拒绝连续点、首尾连字符等畸形 Host），
+    绑定域名同样做标签校验后再加入白名单。
+  - 指纹隐藏扩展：Web 站点与 CDN 全局响应链新增移除 `X-AspNet-Version`、
+    `X-AspNetMvc-Version`、`X-Generator`、`X-Runtime`（与既有 `Server` /
+    `X-Powered-By` 一并下发，`force=0` 安全头不覆盖已有值）。
+  - 安全页文案同步说明端口范围、扩展指纹隐藏与旧版规则自动刷新。
+  - 回归：`security_preset_test` 81 PASS、`security_preset_ext_test` 51 PASS。
 - 安全：预设新增「防国内屏蔽/抗劫持」与路径污染防护：
   - Web 预设新增 `path_guard`（严格 15 项 / 均衡 14 项）：在 `!sec_preset_deny` 写入
     `secpreset_path_guard_v1`（`acl_reg_path` 拒绝 `../`、`%2e%2e`、`%00`、`%5c`
