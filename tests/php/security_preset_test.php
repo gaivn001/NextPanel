@@ -498,9 +498,29 @@ if (class_exists('SecpresetAPI')) {
 		is_string($exploit)
 		&& preg_match($exploitRe, '/etc/group') === 1
 		&& preg_match($exploitRe, 'normal-value') === 0);
+	preset_check('漏洞利用正则扩展覆盖 Commons Text script/url/dns/file Lookup',
+		is_string($exploit)
+		&& preg_match($exploitRe, '${script:javascript:java.lang.System.exit(1)}') === 1
+		&& preg_match($exploitRe, '${url:UTF-8:http://evil/a}') === 1
+		&& preg_match($exploitRe, '${dns:address|evil.example}') === 1
+		&& preg_match($exploitRe, '${file:UTF-8:/tmp/x}') === 1
+		&& preg_match($exploitRe, 'normal-value') === 0);
 	preset_check('防 CC 挑战页包含引擎占位符与 HTTP 头',
 		strpos($api->challengeHtml(), 'HTTP/1.1 200 OK') === 0
 		&& strpos($api->challengeHtml(), 'cbk_defender_') !== false);
+	preset_check('防 CC 挑战页附加 nosniff/SAMEORIGIN/no-referrer 安全头',
+		strpos($api->challengeHtml(), 'X-Content-Type-Options: nosniff') !== false
+		&& strpos($api->challengeHtml(), 'X-Frame-Options: SAMEORIGIN') !== false
+		&& strpos($api->challengeHtml(), 'Referrer-Policy: no-referrer') !== false);
+	preset_check('动态静态资源白名单覆盖现代媒体字体',
+		strpos(SecpresetAPI::STATIC_EXTS, 'avif') !== false
+		&& strpos(SecpresetAPI::STATIC_EXTS, 'bmp') !== false
+		&& strpos(SecpresetAPI::STATIC_EXTS, 'otf') !== false
+		&& strpos(SecpresetAPI::STATIC_EXTS, 'webm') !== false
+		&& strpos(SecpresetAPI::STATIC_EXTS, 'mp4') !== false
+		&& strpos(SecpresetAPI::STATIC_EXTS, 'mp3') !== false
+		&& strpos(SecpresetAPI::STATIC_EXTS, 'ogg') !== false
+		&& strpos(SecpresetAPI::STATIC_EXTS, 'wav') !== false);
 
 	/* ── 首次应用 ── */
 	$GLOBALS['pf_state'] = array();
@@ -686,6 +706,11 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($upPat, 'shell.phtml%00.jpg') === 1
 		&& preg_match($upPat, 'normal.jpg') === 0
 		&& preg_match($upPat, 'archive.zip') === 0);
+	preset_check('上传规则拦截 ColdFusion .cfm/.cfc 脚本',
+		$upPat !== ''
+		&& preg_match($upPat, 'shell.cfm') === 1
+		&& preg_match($upPat, 'shell.cfc') === 1
+		&& preg_match($upPat, 'normal.jpg') === 0);
 	preset_check('上传规则拒绝 .htaccess/.user.ini/web.config 等执行配置上传',
 		$upPat !== ''
 		&& preg_match($upPat, '.htaccess') === 1

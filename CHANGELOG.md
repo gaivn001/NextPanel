@@ -185,6 +185,16 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：挑战页安全头、现代媒体静态白名单、Commons Text Lookup 与 ColdFusion 上传拦截：
+  - Web 防 CC 挑战页响应补充 `X-Content-Type-Options: nosniff`、`X-Frame-Options: SAMEORIGIN`、
+    `Referrer-Policy: no-referrer`，防止挑战页被 MIME 嗅探或点击劫持。
+  - Web 静态资源白名单（防 CC/缓存绕过）与 CDN 动态缓存绕过白名单扩展 `avif`/`bmp`/`otf`/
+    `webm`/`mp4`/`mp3`/`ogg`/`wav`，减少现代媒体资源被误拦。
+  - Web 与 CDN `exploitPattern()` 新增 Apache Commons Text Lookup 拦截：
+    `${script:...}`、`${url:...}`、`${dns:...}`、`${file:...}`。
+  - Web 严格上传列表与 CDN 上传规则新增 ColdFusion `.cfm`/`.cfc` 脚本后缀拦截。
+  - 预设版本号保持 V1 不变，规则变化由规则指纹自动刷新既有链。
+  - 回归：`security_preset_test` 176 PASS、`security_preset_ext_test` 122 PASS。
 - 安全保护：/etc/group 读取、Overlong 斜杠、访问日志暴露、X-Original-Query 与宿主 SysRq 禁用：
   - Web 与 CDN `exploitPattern()` 敏感文件读取补充 `/etc/group`。
   - Web/CDN 路径污染规则补充 Overlong 斜杠变体 `%c0%2f`/`%c1%1c`。

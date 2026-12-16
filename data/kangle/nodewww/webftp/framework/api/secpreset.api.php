@@ -87,7 +87,7 @@ class SecpresetAPI extends API
 	/* 版本号固定为 V1 不再随迭代递增；规则升级通过 rulesFingerprint() 识别。 */
 	const META_VERSION = 'secpreset_version_v1';
 
-	const STATIC_EXTS = 'css|js|jpg|jpeg|png|gif|ico|svg|webp|woff|woff2|ttf|eot|map';
+	const STATIC_EXTS = 'css|js|jpg|jpeg|png|gif|ico|svg|webp|avif|bmp|woff|woff2|ttf|otf|eot|map|webm|mp4|mp3|ogg|wav';
 
 	/**
 	 * 规则内容指纹：版本号固定 V1，用当前预设实现文件摘要识别规则变化，
@@ -123,6 +123,7 @@ class SecpresetAPI extends API
 					'php', 'phtml', 'php2', 'php3', 'php4', 'php5', 'php6', 'php7', 'php8', 'phar',
 					'pht', 'phtm', 'phps', 'jsp', 'jspx', 'jspf', 'asp', 'aspx', 'cer', 'asa', 'cdx',
 					'shtml', 'shtm', 'cgi', 'sh', 'bash', 'pl', 'py', 'exe', 'bat', 'cmd', 'ps1', 'war',
+					'cfm', 'cfc',
 				),
 				'sensitive' => array('vcs', 'env', 'backup'),
 				'ip_rate' => array('request' => 600, 'second' => 10),
@@ -150,7 +151,7 @@ class SecpresetAPI extends API
 	 */
 	public function challengeHtml()
 	{
-		return "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: keep-alive\r\nCache-Control: no-cache,no-store\r\n\r\n<html id='anticc_redirect'><body><script language='javascript'>{{revert:cbk_var}};cbk_defender_{{session_key}}=cbk_var;cbk_var='';window.location=cbk_defender_{{session_key}};</script></body></html>";
+		return "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: SAMEORIGIN\r\nReferrer-Policy: no-referrer\r\nConnection: keep-alive\r\nCache-Control: no-cache,no-store\r\n\r\n<html id='anticc_redirect'><body><script language='javascript'>{{revert:cbk_var}};cbk_defender_{{session_key}}=cbk_var;cbk_var='';window.location=cbk_defender_{{session_key}};</script></body></html>";
 	}
 
 	/**
@@ -243,6 +244,7 @@ class SecpresetAPI extends API
 	{
 		$alts = array(
 			'\$\{[^}]{0,120}(?:jndi|lower:j|upper:j|env:|sys:|date:|ctx:|main:|marker:)',
+			'\$\{[^}]{0,120}(?:script:|url:|dns:|file:)',
 			'\$\{jndi',
 			'php://(?:filter|input|expect|fd)',
 			'(?:expect|phar|zip|data)://[^/]',

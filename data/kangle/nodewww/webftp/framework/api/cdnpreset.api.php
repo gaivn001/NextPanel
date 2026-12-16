@@ -143,6 +143,7 @@ class CdnpresetAPI extends API
 			'php', 'phtml', 'php2', 'php3', 'php4', 'php5', 'php6', 'php7', 'php8', 'phar',
 			'pht', 'phtm', 'phps', 'jsp', 'jspx', 'jspf', 'asp', 'aspx', 'cer', 'asa', 'cdx',
 			'shtml', 'shtm', 'cgi', 'sh', 'bash', 'pl', 'py', 'exe', 'bat', 'cmd', 'ps1', 'war',
+			'cfm', 'cfc',
 		);
 
 		return '\\.(' . implode('|', $exts) . ')(?:[. %;:].*)?$|\\.(?:htaccess|htpasswd|user\\.ini|vimrc|bashrc|profile|env)(?:[. %;:].*)?$|php\\.ini(?:[. %;:].*)?$|web\\.config$';
@@ -152,6 +153,7 @@ class CdnpresetAPI extends API
 	{
 		$alts = array(
 			'\$\{[^}]{0,120}(?:jndi|lower:j|upper:j|env:|sys:|date:|ctx:|main:|marker:)',
+			'\$\{[^}]{0,120}(?:script:|url:|dns:|file:)',
 			'\$\{jndi',
 			'php://(?:filter|input|expect|fd)',
 			'(?:expect|phar|zip|data)://[^/]',
@@ -496,7 +498,7 @@ class CdnpresetAPI extends API
 					'revers' => 1,
 					'icase' => 1,
 					'split' => '|',
-					'v' => 'css|js|jpg|jpeg|png|gif|ico|svg|webp|woff|woff2|ttf|eot|map',
+					'v' => 'css|js|jpg|jpeg|png|gif|ico|svg|webp|avif|bmp|woff|woff2|ttf|otf|eot|map|webm|mp4|mp3|ogg|wav',
 				),
 				'mark_flag' => array('no_cache' => 1, 'no_disk_cache' => 1),
 			),
@@ -516,7 +518,7 @@ class CdnpresetAPI extends API
 					'revers' => 1,
 					'icase' => 1,
 					'split' => '|',
-					'v' => 'css|js|jpg|jpeg|png|gif|ico|svg|webp|woff|woff2|ttf|eot|map',
+					'v' => 'css|js|jpg|jpeg|png|gif|ico|svg|webp|avif|bmp|woff|woff2|ttf|otf|eot|map|webm|mp4|mp3|ogg|wav',
 				),
 				'mark_flag' => array('no_cache' => 1, 'no_disk_cache' => 1),
 			),
