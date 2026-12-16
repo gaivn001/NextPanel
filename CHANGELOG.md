@@ -26,6 +26,24 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 低负载：产品删除引用检查改用新增 `VhostDAO::countVhostByProduct()` 单条
+  `SELECT COUNT(*)`，替换 `getAllVhostByProduct_id()` 取回该产品下全部站点完整行
+  再 `count()`；查询失败仍返回 `false` 由控制器中止删除（保持 fail-closed，不能
+  当成 0 引用误删仍被站点使用的产品）。`vhostproduct_ref_test` 旧实现 RED
+  `PASS=1 FAIL=3` → `PASS=10 FAIL=0`。
+- 高并发 + 可用性：站点 HTTP 认证 `httpauth::add` / `del` / `changePassword` /
+  `sync` 写 `.htpasswd` 前释放文件会话锁；四个动作原先完全忽略 `HttpauthAPI`
+  返回值，校验失败、数据库异常或 `.htpasswd` 临时文件短写/rename 失败时仍刷新
+  列表，用户误以为已添加/删除/改密/重建，实际认证文件未更新。现失败时把 API
+  `last_error`（或兜底说明）写入 `msg` 在 [httpauth/index.html](file:///workspace/NextPanel/data/kangle/nodewww/webftp/vhost/view/default/httpauth/index.html) 显示，列表对 DAO false 兜底为空数组。
+  `httpauth_feedback_test` 旧实现 RED `PASS=8 FAIL=15` → `PASS=23 FAIL=0`；
+  `polling_session_lock_test` 扩至 `PASS=424 FAIL=0`（新增用例旧实现 RED
+  `PASS=416 FAIL=8`）。
+- 安全：通知发送 `NotifyApi::httpRequest()` 与远程备份 WebDAV `request()` 启用
+  `CURLOPT_FOLLOWLOCATION` 跟随最多 3 次跳转但未限制协议，被控远端返回 30x 到
+  `gopher://`/`dict://` 等时可能触发非预期协议请求；现与 `curl.lib.php` 同口径
+  显式设置 `CURLOPT_PROTOCOLS` / `CURLOPT_REDIR_PROTOCOLS` 为 HTTP|HTTPS。
+  `notify_protocol_test` 旧实现 RED `PASS=3 FAIL=3` → `PASS=6 FAIL=0`。
 - 可靠性：新增 `ep_write_file_atomic()`（同目录随机临时文件 + 完整写入 + 权限
   设置 + rename 原子替换，失败只清理临时文件并保留旧目标）并接入 5 个文件 7 处
   关键写入——首次登录生成 `config.php`（并发首次登录/短写不再留下半截配置或

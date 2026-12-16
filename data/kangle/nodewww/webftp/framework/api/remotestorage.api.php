@@ -1289,6 +1289,12 @@ class WebdavStorage extends RemoteStorage
 		curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
 		curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
 		curl_setopt($ch, CURLOPT_MAXREDIRS, 3);
+		// 与常规 HTTP 客户端同口径：跟随 30x 时只允许 HTTP/HTTPS，避免被控
+		// WebDAV 服务端把面板重定向到 gopher:// 等非预期协议。
+		if (defined('CURLPROTO_HTTP') && defined('CURLPROTO_HTTPS')) {
+			curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+			curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+		}
 
 		if ($this->user !== '') {
 			curl_setopt($ch, CURLOPT_USERPWD, $this->user . ':' . $this->pass);

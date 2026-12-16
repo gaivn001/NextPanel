@@ -528,6 +528,29 @@ class VhostDAO extends DAO
 		return $this->executex($sql, 'result');
 	}
 
+	/**
+	 * 统计引用指定产品的站点数（产品删除前引用检查）。
+	 *
+	 * 低负载：旧调用 getAllVhostByProduct_id() 把该产品下全部站点完整行取回 PHP
+	 * 再 count()；这里用单条 COUNT(*) 只回传 1 行。查询失败返回 false 而不是 0，
+	 * 由调用方中止删除，避免数据库异常时误删仍被引用的产品（fail-closed）。
+	 *
+	 * @param int $product_id
+	 * @return int|false
+	 */
+	public function countVhostByProduct($product_id)
+	{
+		$sql = 'SELECT COUNT(*) AS `count` FROM ' . $this->_TABLE
+			. ' WHERE ' . $this->getFieldValue2('product_id', intval($product_id));
+		$row = $this->executex($sql, 'row');
+
+		if (!is_array($row) || !isset($row['count'])) {
+			return false;
+		}
+
+		return intval($row['count']);
+	}
+
 	public function getAllVhostByProduct_id($product_id = null)
 	{
 		$where = '';

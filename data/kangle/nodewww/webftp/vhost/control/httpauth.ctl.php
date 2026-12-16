@@ -7,16 +7,24 @@ class HttpauthControl extends Control
 		parent::__construct();
 	}
 
+	private function lastError()
+	{
+		return !empty($GLOBALS['last_error']) ? strval($GLOBALS['last_error']) : '';
+	}
+
 	public function index()
 	{
 		$httpusers = daocall('httpauth', 'getAll', array(getRole('vhost')));
-		$this->assign('httpusers', $httpusers);
+		// DAO 失败返回 false，模板 foreach(false) 在 PHP 8 告警；统一兜底为空数组。
+		$this->assign('httpusers', is_array($httpusers) ? $httpusers : array());
 		return $this->_tpl->fetch('httpauth/index.html');
 	}
 
 	public function add()
 	{
 		$this->require_post();
+		// 写 .htpasswd 需落盘（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$user = filterParam(isset($_REQUEST['httpuser']) ? $_REQUEST['httpuser'] : '');
 		$passwd = filterParam(isset($_REQUEST['passwd']) ? $_REQUEST['passwd'] : '');
 
@@ -26,26 +34,44 @@ class HttpauthControl extends Control
 			exit('用户名或密码不合法（密码至少 8 位）');
 		}
 
-		apicall('httpauth', 'add', array(getRole('vhost'), $user, $passwd));
+		$GLOBALS['last_error'] = '';
+		$ok = apicall('httpauth', 'add', array(getRole('vhost'), $user, $passwd));
+
+		if (!$ok) {
+			$err = $this->lastError();
+			$this->assign('msg', '添加 HTTP 认证用户失败：' . ($err !== '' ? $err : '请检查输入或 .htpasswd 写入权限'));
+		}
+
 		return $this->index();
 	}
 
 	public function del()
 	{
 		$this->require_post();
+		// 删除后需重写 .htpasswd（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$user = filterParam(isset($_REQUEST['httpuser']) ? $_REQUEST['httpuser'] : '');
 
 		if (!$this->validUser($user)) {
 			exit('用户名不合法');
 		}
 
-		apicall('httpauth', 'del', array(getRole('vhost'), $user));
+		$GLOBALS['last_error'] = '';
+		$ok = apicall('httpauth', 'del', array(getRole('vhost'), $user));
+
+		if (!$ok) {
+			$err = $this->lastError();
+			$this->assign('msg', '删除 HTTP 认证用户失败：' . ($err !== '' ? $err : '请检查 .htpasswd 写入权限'));
+		}
+
 		return $this->index();
 	}
 
 	public function changePassword()
 	{
 		$this->require_post();
+		// 修改口令需重写 .htpasswd（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$user = filterParam(isset($_REQUEST['httpuser']) ? $_REQUEST['httpuser'] : '');
 		$passwd = filterParam(isset($_REQUEST['passwd']) ? $_REQUEST['passwd'] : '');
 
@@ -53,7 +79,14 @@ class HttpauthControl extends Control
 			exit('用户名或密码不合法（密码至少 8 位）');
 		}
 
-		apicall('httpauth', 'changePassword', array(getRole('vhost'), $user, $passwd));
+		$GLOBALS['last_error'] = '';
+		$ok = apicall('httpauth', 'changePassword', array(getRole('vhost'), $user, $passwd));
+
+		if (!$ok) {
+			$err = $this->lastError();
+			$this->assign('msg', '修改 HTTP 认证密码失败：' . ($err !== '' ? $err : '请检查 .htpasswd 写入权限'));
+		}
+
 		return $this->index();
 	}
 
@@ -69,7 +102,16 @@ class HttpauthControl extends Control
 	public function sync()
 	{
 		$this->require_post();
-		apicall('httpauth', 'sync', array(getRole('vhost')));
+		// 重建 .htpasswd（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
+		$GLOBALS['last_error'] = '';
+		$ok = apicall('httpauth', 'sync', array(getRole('vhost')));
+
+		if (!$ok) {
+			$err = $this->lastError();
+			$this->assign('msg', '重建 HTTP 认证文件失败：' . ($err !== '' ? $err : '请检查 .htpasswd 写入权限'));
+		}
+
 		return $this->index();
 	}
 }

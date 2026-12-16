@@ -171,7 +171,8 @@ php-test: ## PHP 纯函数单元测试（pathguard / urlguard / process 等零�
 		php tests/php/certdeploy_vhost_test.php && \
 		php tests/php/setting_add_many_test.php && php tests/php/dns_dao_query_test.php && \
 		php tests/php/cron_control_feedback_test.php && php tests/php/admin_dns_js_escape_test.php && \
-		php tests/php/atomic_write_test.php && \
+		php tests/php/atomic_write_test.php && php tests/php/httpauth_feedback_test.php && \
+		php tests/php/vhostproduct_ref_test.php && php tests/php/notify_protocol_test.php && \
 		if command -v timeout >/dev/null 2>&1; then timeout 60 php tests/php/process_test.php; \
 		else php tests/php/process_test.php; fi; \
 	else echo "php 未安装，已跳过 php-test"; fi

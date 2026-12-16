@@ -1292,6 +1292,12 @@ class NotifyApi extends API
 			curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
 			curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
 			curl_setopt($ch, CURLOPT_MAXREDIRS, 3);
+			// 跟随重定向时显式限定主协议与跳转协议为 HTTP/HTTPS：防止被控
+			// 远端 30x 到 gopher:// / dict:// 等非预期协议。
+			if (defined('CURLPROTO_HTTP') && defined('CURLPROTO_HTTPS')) {
+				curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+				curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+			}
 			curl_setopt($ch, CURLOPT_HEADER, false);
 			curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
 			// 通知会把告警正文与 webhook 签名发往外部服务，必须校验证书：

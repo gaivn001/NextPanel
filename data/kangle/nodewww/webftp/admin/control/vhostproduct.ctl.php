@@ -239,18 +239,18 @@ class VhostproductControl extends Control
 			return false;
 		}
 
-		$vh = daocall('vhost', 'getAllVhostByProduct_id', array(intval(ep_request_str('id'))));
+		// 低负载：只需知道是否有站点引用，用单条 SELECT COUNT(*) 代替取回该产品
+		// 下全部站点完整行再 count()；查询失败返回 false 必须中止删除（不得当 0）。
+		$ref_count = daocall('vhost', 'countVhostByProduct', array(intval(ep_request_str('id'))));
 
-		// 查询失败时不能当成「无引用」继续删除：count(false) 在 PHP 8 还会抛
-		// TypeError，原实现要么 500，要么误删仍被引用的产品。
-		if (!is_array($vh)) {
+		if ($ref_count === false) {
 			$_SESSION['last_error'] = '查询产品引用失败，已中止删除';
 			header('Location:?c=vhostproduct&a=pageListProduct&error=1');
 			exit();
 		}
 
-		if (0 < count($vh)) {
-			$_SESSION['last_error'] = '该产品已有引用，不能删除,引用数 ' . count($vh);
+		if (0 < $ref_count) {
+			$_SESSION['last_error'] = '该产品已有引用，不能删除,引用数 ' . $ref_count;
 			header('Location:?c=vhostproduct&a=pageListProduct&error=1');
 			exit();
 		}
