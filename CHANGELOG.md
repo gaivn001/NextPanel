@@ -185,6 +185,17 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：socat/解释器/LOLBins 载荷、CC 点号/空字节截断、日志暴露与 Front-End-Https 校验：
+  - Web 与 CDN `exploitPattern()` 同步扩展：`socat ... exec:/system:/tcp:`、`php -r`/`python -c`/
+    `perl -e`/`ruby -e`/`node -e` 解释器执行、`mshta`/`rundll32`/`regsvr32`/`wscript`/`cscript`
+    与 `wmic process call create` Windows LOLBins。
+  - Web 防 CC `secpreset_cc_pathinfo_v1` 补丁增加点号与 NUL 截断分隔符（`.php.css`、`.php%00.css`、
+    `.phtml.bak` 等），防止借助点号/空字节截断绕过静态资源白名单。
+  - Web/CDN 暴露拦截新增 `error_log`/`php_errorlog`/`debug.log` 日志文件，避免错误日志泄露路径与堆栈。
+  - Web 与 CDN 新增 `Front-End-Https` 布尔值白名单校验（缺头放行，仅允许 on/off/true/false/1/0）；
+    CDN 聚合到已有 `xorig` 特性，保持 16 项边缘特性计数不变。
+  - Web/CDN 预设版本标记升级为 v17，旧版再应用自动 editChain 刷新既有链；安全页文案同步更新。
+  - 回归：`security_preset_test` 160 PASS、`security_preset_ext_test` 110 PASS。
 - 安全保护：扩展扫描器 UA、shell/nc/管道下载执行载荷、面板 Permissions-Policy 与 SSH 空密码体检：
   - Web 与 CDN 扫描器 UA 规则同步扩展 `katana`/`httpx`/`naabu`/`dnsx`/`gau`/`waybackurls`/
     `assetfinder`/`shuffledns`/`theharvester`/`metasploit`。
