@@ -7,6 +7,16 @@
 ## [Unreleased]
 
 ### Added
+- 安全：预设深化请求头 SQL 注入扫描，宿主严格基线新增 ARP 抗污染加固：
+  - Web 预设 `!anti_sql` 在 Cookie SQL 扫描之外新增 `Referer`、`User-Agent`、
+    `X-Forwarded-For` 三个请求头的 SQL 注入扫描链（`secpreset_sql_referer_v1` /
+    `secpreset_sql_ua_v1` / `secpreset_sql_xff_v1`，与 GET/POST 值使用同一注入正则），
+    版本升级时随既有链自动刷新。
+  - 宿主 `lib/security.sh` 严格预设 sysctl 基线新增 ARP 欺骗/代理 ARP 抗污染项：
+    `arp_ignore=1`（仅回应目标为本机接口地址的 ARP）、`arp_announce=2`（宣告最佳本地
+    地址）、`proxy_arp=0`（禁止主机充当跨网段代理 ARP 跳板），同时覆盖 all 与 default。
+  - 安全页文案补充请求头 SQL 扫描说明。
+  - 回归：`security_preset_test` 83 PASS、`security-test.sh` 84 PASS。
 - 安全：预设增加版本升级迁移、Host 白名单正则加固与指纹隐藏扩展：
   - 预设版本升级自动刷新：Web 预设新增 `!sec_preset_meta` 版本标记链
     `secpreset_version_v2`，CDN 边缘新增 `!sec_cdn_edge_meta` 版本标记链

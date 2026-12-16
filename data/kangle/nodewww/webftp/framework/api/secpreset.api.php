@@ -49,6 +49,9 @@ class SecpresetAPI extends API
 	const CHAIN_PARAM_COUNT = 'secpreset_param_count_v1';
 	const CHAIN_PARAM_NAME = 'secpreset_sql_name_v1';
 	const CHAIN_SQL_COOKIE = 'secpreset_sql_cookie_v1';
+	const CHAIN_SQL_REFERER = 'secpreset_sql_referer_v1';
+	const CHAIN_SQL_UA = 'secpreset_sql_ua_v1';
+	const CHAIN_SQL_XFF = 'secpreset_sql_xff_v1';
 	const CHAIN_REQ_COOKIE_NOCACHE = 'secpreset_req_cookie_nocache_v1';
 	const CHAIN_CACHE_GUARD = 'secpreset_resp_nocache_v1';
 	const CHAIN_PATH_GUARD = 'secpreset_path_guard_v1';
@@ -771,6 +774,49 @@ class SecpresetAPI extends API
 					}
 					else {
 						$sqlErrors[] = 'Cookie SQL 注入拦截规则更新失败';
+					}
+				}
+
+				/* 其余常见被应用/日志/统计使用的请求头同样扫描 SQL 注入。 */
+				$sqlHeaderRules = array(
+					self::CHAIN_SQL_REFERER => 'Referer',
+					self::CHAIN_SQL_UA => 'User-Agent',
+					self::CHAIN_SQL_XFF => 'X-Forwarded-For',
+				);
+
+				if (empty($sqlErrors)) {
+					foreach ($sqlHeaderRules as $chainName => $headerName) {
+						$headerModels = array('acl_header' => array(
+							'header' => $headerName,
+							'regex' => 1,
+							'nc' => 1,
+							'val' => $sqlPid,
+						));
+
+						if (!$access->findChain(self::TABLE_SQL, $chainName)) {
+							if ($access->addChain(self::TABLE_SQL, array(
+								'action' => 'deny',
+								'name' => $chainName,
+							), $headerModels)) {
+								$sqlAdded = true;
+							}
+							else {
+								$sqlErrors[] = $headerName . ' SQL 注入拦截规则写入失败';
+								break;
+							}
+						}
+						else if ($needRefresh) {
+							if ($access->editChain(self::TABLE_SQL, array(
+								'action' => 'deny',
+								'name' => $chainName,
+							), $headerModels)) {
+								$sqlAdded = true;
+							}
+							else {
+								$sqlErrors[] = $headerName . ' SQL 注入拦截规则更新失败';
+								break;
+							}
+						}
 					}
 				}
 

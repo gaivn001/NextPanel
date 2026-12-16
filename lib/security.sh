@@ -71,6 +71,17 @@ net.ipv4.tcp_fin_timeout = 30
 net.ipv4.tcp_keepalive_time = 600
 net.ipv4.tcp_keepalive_intvl = 30
 net.ipv4.tcp_keepalive_probes = 3
+
+# ── ARP 欺骗 / 代理 ARP 抗污染加固 ─────────────────────────────
+# 仅对目标地址属于本机接口的 ARP 请求回应，减少中间人 ARP 投毒；
+# 使用最佳本地地址宣告，避免多余本地地址泄露；显式关闭 proxy_arp，
+# 防止主机被利用为跨网段代理/劫持跳板。
+net.ipv4.conf.all.arp_ignore = 1
+net.ipv4.conf.default.arp_ignore = 1
+net.ipv4.conf.all.arp_announce = 2
+net.ipv4.conf.default.arp_announce = 2
+net.ipv4.conf.all.proxy_arp = 0
+net.ipv4.conf.default.proxy_arp = 0
 EOF
   fi
 }

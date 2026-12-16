@@ -314,6 +314,25 @@ if (class_exists('SecpresetAPI')) {
 		&& intval($sqlCookieChain['models']['acl_header']['regex']) === 1
 		&& intval($sqlCookieChain['models']['acl_header']['nc']) === 1
 		&& $sqlCookieChain['models']['acl_header']['val'] === $sql);
+	$sqlHeaderRules = array(
+		'secpreset_sql_referer_v1' => 'Referer',
+		'secpreset_sql_ua_v1' => 'User-Agent',
+		'secpreset_sql_xff_v1' => 'X-Forwarded-For',
+	);
+	$sqlHeaderOk = true;
+	foreach ($sqlHeaderRules as $chainName => $headerName) {
+		if (!isset($chains[$chainName])
+			|| $chains[$chainName]['table'] !== '!anti_sql'
+			|| $chains[$chainName]['arr']['action'] !== 'deny'
+			|| !isset($chains[$chainName]['models']['acl_header'])
+			|| $chains[$chainName]['models']['acl_header']['header'] !== $headerName
+			|| intval($chains[$chainName]['models']['acl_header']['regex']) !== 1
+			|| intval($chains[$chainName]['models']['acl_header']['nc']) !== 1
+			|| $chains[$chainName]['models']['acl_header']['val'] !== $sql) {
+			$sqlHeaderOk = false;
+		}
+	}
+	preset_check('Referer/User-Agent/X-Forwarded-For 头 SQL 注入扫描链已写入', $sqlHeaderOk);
 
 	$upChain = isset($chains['secpreset_upload_v1']) ? $chains['secpreset_upload_v1'] : null;
 	$upFile = is_array($upChain) && isset($upChain['models']['mark_post_file']['filename'])
@@ -843,6 +862,10 @@ preset_check('宿主严格基线包含 DDoS/CC 连接与 SYN 队列加固',
 	strpos($libSecurity, 'net.ipv4.tcp_max_syn_backlog = 4096') !== false
 	&& strpos($libSecurity, 'net.core.somaxconn = 4096') !== false
 	&& strpos($libSecurity, 'net.ipv4.tcp_synack_retries = 2') !== false);
+preset_check('宿主严格基线包含 ARP 欺骗/代理 ARP 抗污染加固',
+	strpos($libSecurity, 'net.ipv4.conf.all.arp_ignore = 1') !== false
+	&& strpos($libSecurity, 'net.ipv4.conf.all.arp_announce = 2') !== false
+	&& strpos($libSecurity, 'net.ipv4.conf.all.proxy_arp = 0') !== false);
 $mk = (string) @file_get_contents($root . '/Makefile');
 preset_check('Makefile 提供 security-preset 一键入口',
 	strpos($mk, 'security-preset:') !== false);
