@@ -7,6 +7,17 @@
 ## [Unreleased]
 
 ### Added
+- 安全：预设新增部署配置文件暴露防护，宿主严格基线新增 FIFO/普通文件篡改防护：
+  - Web 预设新增 `expose_guard`（严格 16 项 / 均衡 15 项）：在 `!sec_preset_deny` 写入
+    `secpreset_expose_guard_v1`（`acl_reg_path` 拒绝 `.DS_Store`、`Thumbs.db`、`.htaccess`、
+    `.htpasswd`、`.user.ini`、`.dockerignore`、`.editorconfig`、`composer.json/lock`、
+    `package.json`/`package-lock.json`、`yarn.lock`、`web.config`、`Dockerfile`、
+    `docker-compose.yml/yaml` 的公开下载），减少依赖清单与部署元数据泄露；版本升级时随
+    既有预设链自动刷新。
+  - 宿主 `lib/security.sh` 严格预设 sysctl 基线新增 `fs.protected_fifos = 2` 与
+    `fs.protected_regular = 2`，防止非特权用户在共享可写目录预置 FIFO/普通文件诱导特权
+    进程读写（Linux 4.19+；旧内核忽略该键不影响启动）。
+  - 回归：`security_preset_test` 88 PASS、`security-test.sh` 86 PASS。
 - 安全：预设深化抗污染/抗劫持（X-Forwarded-Host 校验、编码路径穿越、双扩展名上传与路径 SQL 注入）：
   - `X-Forwarded-Host` 污染校验：Web 预设在 `!sec_preset_deny` 新增
     `secpreset_poison_xfwdhost_v1`（双模型 AND：请求头存在且不匹配绑定域名白名单才拒绝，

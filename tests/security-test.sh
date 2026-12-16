@@ -103,7 +103,8 @@ for needle in "net.ipv4.conf.all.secure_redirects = 0" "net.ipv4.conf.default.se
               "net.core.netdev_max_backlog = 5000" "net.ipv4.tcp_fin_timeout = 30" \
               "net.ipv4.conf.all.arp_ignore = 1" "net.ipv4.conf.default.arp_ignore = 1" \
               "net.ipv4.conf.all.arp_announce = 2" "net.ipv4.conf.default.arp_announce = 2" \
-              "net.ipv4.conf.all.proxy_arp = 0" "net.ipv4.conf.default.proxy_arp = 0"; do
+              "net.ipv4.conf.all.proxy_arp = 0" "net.ipv4.conf.default.proxy_arp = 0" \
+              "fs.protected_fifos = 2" "fs.protected_regular = 2"; do
   [[ "$sec_strict" == *"$needle"* ]] && ok "严格 DDoS/CC 网络基线包含: $needle" || bad "严格 DDoS/CC 网络基线缺少: $needle"
 done
 if [[ "$sec" == *"kernel.randomize_va_space"* ]]; then

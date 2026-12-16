@@ -57,6 +57,7 @@ class SecpresetAPI extends API
 	const CHAIN_REQ_COOKIE_NOCACHE = 'secpreset_req_cookie_nocache_v1';
 	const CHAIN_CACHE_GUARD = 'secpreset_resp_nocache_v1';
 	const CHAIN_PATH_GUARD = 'secpreset_path_guard_v1';
+	const CHAIN_EXPOSE_GUARD = 'secpreset_expose_guard_v1';
 	const CHAIN_RESP_HSTS = 'secpreset_resp_hsts_v1';
 	const CHAIN_RESP_HARDENING = 'secpreset_resp_hardening_v1';
 	const CHAIN_HTTPS_REDIRECT = 'secpreset_https_redirect_v1';
@@ -1112,6 +1113,61 @@ class SecpresetAPI extends API
 		}
 		else {
 			$this->applyFeatureState($res, 'path_guard', $pathAdded ? 'applied' : 'skipped');
+		}
+
+		/* ── 4c. 部署/配置文件暴露拒绝 ───────────────────────────
+		 * 阻止 .htaccess/.user.ini/.DS_Store/Thumbs.db、composer/package 清单、
+		 * Dockerfile/docker-compose 等部署元数据被直接下载，减少依赖与配置泄露。 */
+		$exposeErrors = array();
+		$exposeAdded = false;
+
+		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $exposeErrors)) {
+			$exposeModels = array('acl_reg_path' => array(
+				'path' => '(^|/)(\.DS_Store|Thumbs\.db|\.htaccess|\.htpasswd|\.user\.ini|\.dockerignore|\.editorconfig|composer\.(?:json|lock)|package(?:-lock)?\.json|yarn\.lock|web\.config|Dockerfile|docker-compose\.ya?ml)$',
+				'nc' => 1,
+			));
+
+			if (!$access->findChain(self::TABLE_DENY, self::CHAIN_EXPOSE_GUARD)) {
+				if ($access->addChain(self::TABLE_DENY, array(
+					'action' => 'deny',
+					'name' => self::CHAIN_EXPOSE_GUARD,
+				), $exposeModels)) {
+					$exposeAdded = true;
+				}
+				else {
+					$exposeErrors[] = '部署配置文件暴露防护规则写入失败';
+				}
+			}
+			else if ($needRefresh) {
+				if ($access->editChain(self::TABLE_DENY, array(
+					'action' => 'deny',
+					'name' => self::CHAIN_EXPOSE_GUARD,
+				), $exposeModels)) {
+					$exposeAdded = true;
+				}
+				else {
+					$exposeErrors[] = '部署配置文件暴露防护规则更新失败';
+				}
+			}
+
+			if (empty($exposeErrors)) {
+				$mount = $this->ensureMount($access, self::TABLE_DENY, $exposeErrors);
+
+				if ($mount === false) {
+					$exposeErrors[] = '挂载部署配置暴露防护表失败';
+				}
+				else if ($mount === 'added') {
+					$exposeAdded = true;
+				}
+			}
+		}
+
+		if (!empty($exposeErrors)) {
+			$res['errors'] = array_merge($res['errors'], $exposeErrors);
+			$this->applyFeatureState($res, 'expose_guard', 'failed');
+		}
+		else {
+			$this->applyFeatureState($res, 'expose_guard', $exposeAdded ? 'applied' : 'skipped');
 		}
 
 		/* ── 5. DDoS 连接层频率上限（排除静态资源，避免误杀正常静态访问）── */

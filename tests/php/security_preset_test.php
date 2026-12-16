@@ -236,9 +236,9 @@ if (class_exists('SecpresetAPI')) {
 	$res = $api->applyToVhost('site1', 'strict');
 	preset_check('首次严格应用成功', is_array($res) && !empty($res['ok']));
 	preset_check('首次严格应用标记 changed', !empty($res['changed']));
-	preset_check('首次严格应用 15 项功能全部 applied',
-		isset($res['features']) && count($res['features']) === 15
-		&& count(array_keys($res['features'], 'applied', true)) === 15);
+	preset_check('首次严格应用 16 项功能全部 applied',
+		isset($res['features']) && count($res['features']) === 16
+		&& count(array_keys($res['features'], 'applied', true)) === 16);
 
 	$chains = array();
 	$mounts = array();
@@ -379,6 +379,16 @@ if (class_exists('SecpresetAPI')) {
 		&& strpos($pathGuard['models']['acl_reg_path']['path'], '%2e%2f') !== false
 		&& strpos($pathGuard['models']['acl_reg_path']['path'], '%00') !== false
 		&& intval($pathGuard['models']['acl_reg_path']['nc']) === 1);
+	$exposeGuard = isset($chains['secpreset_expose_guard_v1']) ? $chains['secpreset_expose_guard_v1'] : null;
+	preset_check('部署配置文件暴露（.htaccess/composer.json/Dockerfile 等）被拒绝',
+		is_array($exposeGuard) && $exposeGuard['table'] === '!sec_preset_deny'
+		&& $exposeGuard['arr']['action'] === 'deny'
+		&& isset($exposeGuard['models']['acl_reg_path'])
+		&& strpos($exposeGuard['models']['acl_reg_path']['path'], 'htaccess') !== false
+		&& strpos($exposeGuard['models']['acl_reg_path']['path'], 'composer') !== false
+		&& strpos($exposeGuard['models']['acl_reg_path']['path'], 'Dockerfile') !== false
+		&& strpos($exposeGuard['models']['acl_reg_path']['path'], 'docker-compose') !== false
+		&& intval($exposeGuard['models']['acl_reg_path']['nc']) === 1);
 	/* 新增：连接层 DDoS 频率上限（非静态请求） */
 	$rateChain = isset($chains['secpreset_ip_rate_v1']) ? $chains['secpreset_ip_rate_v1'] : null;
 	preset_check('DDoS 频率上限链写入 acl_ip_rate 严格 600/10 秒并排除静态资源',
@@ -554,8 +564,8 @@ if (class_exists('SecpresetAPI')) {
 	$GLOBALS['pf_apicalls'] = array();
 	$res2 = $api->applyToVhost('site1', 'strict');
 	preset_check('重复应用成功且 changed=false', is_array($res2) && !empty($res2['ok']) && empty($res2['changed']));
-	preset_check('重复应用 15 项全部 skipped',
-		isset($res2['features']) && count(array_keys($res2['features'], 'skipped', true)) === 15);
+	preset_check('重复应用 16 项全部 skipped',
+		isset($res2['features']) && count(array_keys($res2['features'], 'skipped', true)) === 16);
 	$newAdds = 0;
 	for ($i = $callsBefore; $i < count($GLOBALS['pf_calls']); ++$i) {
 		if ($GLOBALS['pf_calls'][$i]['method'] === 'addChain') {
@@ -570,10 +580,10 @@ if (class_exists('SecpresetAPI')) {
 	$GLOBALS['pf_calls'] = array();
 	$GLOBALS['pf_apicalls'] = array();
 	$mb = $api->applyToVhost('sitemode', 'balanced');
-	preset_check('均衡档首次应用 14 项 applied',
+	preset_check('均衡档首次应用 15 项 applied',
 		is_array($mb) && !empty($mb['ok']) && !empty($mb['changed'])
-		&& count($mb['features']) === 14
-		&& count(array_keys($mb['features'], 'applied', true)) === 14);
+		&& count($mb['features']) === 15
+		&& count(array_keys($mb['features'], 'applied', true)) === 15);
 	$state = $GLOBALS['pf_state']['sitemode']['chains'];
 	preset_check('均衡档防 CC/IP 频控/参数上限使用均衡阈值且不写备份后缀链',
 		intval($state['!anticc']['!anticc']['models']['mark_anti_cc']['request']) === 50
@@ -589,14 +599,14 @@ if (class_exists('SecpresetAPI')) {
 	$state = $GLOBALS['pf_state']['sitemode']['chains'];
 	preset_check('均衡→严格升级成功且 changed=true',
 		is_array($ms) && !empty($ms['ok']) && !empty($ms['changed']));
-	preset_check('均衡→严格升级 5 项更新/新增 + 10 项 skipped',
+	preset_check('均衡→严格升级 5 项更新/新增 + 11 项 skipped',
 		isset($ms['features']['anticc'], $ms['features']['upload'], $ms['features']['ip_rate'], $ms['features']['backup'], $ms['features']['param_guard'])
 		&& $ms['features']['anticc'] === 'applied'
 		&& $ms['features']['upload'] === 'applied'
 		&& $ms['features']['ip_rate'] === 'applied'
 		&& $ms['features']['backup'] === 'applied'
 		&& $ms['features']['param_guard'] === 'applied'
-		&& count(array_keys($ms['features'], 'skipped', true)) === 10);
+		&& count(array_keys($ms['features'], 'skipped', true)) === 11);
 	$strictUpload = isset($state['!anti_up_inject']['secpreset_upload_v1'])
 		? $state['!anti_up_inject']['secpreset_upload_v1']['models']['mark_post_file']['filename'] : '';
 	preset_check('严格档阈值/上传后缀/备份链/参数上限实际更新到访问控制链',
@@ -629,9 +639,9 @@ if (class_exists('SecpresetAPI')) {
 			++$writes;
 		}
 	}
-	preset_check('升级后重复严格应用零写入/零同步且 15 项 skipped',
+	preset_check('升级后重复严格应用零写入/零同步且 16 项 skipped',
 		is_array($ms2) && !empty($ms2['ok']) && empty($ms2['changed'])
-		&& count(array_keys($ms2['features'], 'skipped', true)) === 15
+		&& count(array_keys($ms2['features'], 'skipped', true)) === 16
 		&& $writes === 0 && count($GLOBALS['pf_apicalls']) === 0);
 
 	/* 严格→均衡降级：阈值回落、备份后缀链清理、标记切换 */
@@ -643,7 +653,7 @@ if (class_exists('SecpresetAPI')) {
 		? $state['!anti_up_inject']['secpreset_upload_v1']['models']['mark_post_file']['filename'] : '';
 	preset_check('严格→均衡降级更新阈值与上传后缀并清理备份后缀链',
 		is_array($md) && !empty($md['ok']) && !empty($md['changed'])
-		&& count($md['features']) === 14
+		&& count($md['features']) === 15
 		&& intval($state['!anticc']['!anticc']['models']['mark_anti_cc']['request']) === 50
 		&& intval($state['!anticc']['secpreset_cc_pathinfo_v1']['models']['mark_anti_cc']['request']) === 50
 		&& intval($state['!sec_preset_limit']['secpreset_ip_rate_v1']['models']['acl_ip_rate']['request']) === 1200
@@ -760,12 +770,12 @@ if (class_exists('SecpresetAPI')) {
 	preset_check('applyAll 忽略 CDN/空名并去重，2 个站点全部成功',
 		is_array($all) && !empty($all['success']) && intval($all['total']) === 2
 		&& intval($all['sites_ok']) === 2 && intval($all['sites_failed']) === 0);
-	preset_check('applyAll 汇总 30 项新应用',
-		intval($all['features_applied']) === 30 && intval($all['features_skipped']) === 0);
+	preset_check('applyAll 汇总 32 项新应用',
+		intval($all['features_applied']) === 32 && intval($all['features_skipped']) === 0);
 	$all2 = $api->applyAll('strict');
-	preset_check('applyAll 再次执行幂等 30 项 skipped',
+	preset_check('applyAll 再次执行幂等 32 项 skipped',
 		is_array($all2) && !empty($all2['success'])
-		&& intval($all2['features_applied']) === 0 && intval($all2['features_skipped']) === 30);
+		&& intval($all2['features_applied']) === 0 && intval($all2['features_skipped']) === 32);
 
 	$GLOBALS['pf_vhosts'] = false;
 	$allBad = $api->applyAll('strict');
@@ -856,9 +866,9 @@ if (class_exists('SecpresetAPI')) {
 			++$upWrites;
 		}
 	}
-	preset_check('版本刷新后再次应用恢复幂等零写入/零同步且 15 项 skipped',
+	preset_check('版本刷新后再次应用恢复幂等零写入/零同步且 16 项 skipped',
 		is_array($up3) && !empty($up3['ok']) && empty($up3['changed'])
-		&& count(array_keys($up3['features'], 'skipped', true)) === 15
+		&& count(array_keys($up3['features'], 'skipped', true)) === 16
 		&& $upWrites === 0 && count($GLOBALS['pf_apicalls']) === 0);
 }
 
@@ -904,6 +914,9 @@ preset_check('宿主严格基线包含 ARP 欺骗/代理 ARP 抗污染加固',
 	strpos($libSecurity, 'net.ipv4.conf.all.arp_ignore = 1') !== false
 	&& strpos($libSecurity, 'net.ipv4.conf.all.arp_announce = 2') !== false
 	&& strpos($libSecurity, 'net.ipv4.conf.all.proxy_arp = 0') !== false);
+preset_check('宿主严格基线包含共享目录 FIFO/普通文件篡改防护',
+	strpos($libSecurity, 'fs.protected_fifos = 2') !== false
+	&& strpos($libSecurity, 'fs.protected_regular = 2') !== false);
 $mk = (string) @file_get_contents($root . '/Makefile');
 preset_check('Makefile 提供 security-preset 一键入口',
 	strpos($mk, 'security-preset:') !== false);

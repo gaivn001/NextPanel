@@ -82,6 +82,12 @@ net.ipv4.conf.all.arp_announce = 2
 net.ipv4.conf.default.arp_announce = 2
 net.ipv4.conf.all.proxy_arp = 0
 net.ipv4.conf.default.proxy_arp = 0
+
+# ── 共享目录 FIFO / 普通文件篡改防护 ───────────────────────────
+# 避免非特权用户在 world-writable 目录预置 FIFO 或符号链接诱导特权进程
+# 读写其他文件（需 Linux 4.19+；旧内核忽略该键不影响启动）。
+fs.protected_fifos = 2
+fs.protected_regular = 2
 EOF
   fi
 }
