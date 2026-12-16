@@ -185,6 +185,32 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：利用载荷/上传/暴露/污染头/响应头扩展与 DNS/宿主抗污染加固：
+  - Web 与 CDN `exploitPattern()` 同步扩展：Spring4Shell（`class.module.classLoader`）、
+    Struts2 OGNL（`%{#`、`#_memberAccess`）、Shellshock、云元数据 SSRF
+    （169.254.169.254 / 100.100.100.200 / metadata.google.internal）、LFI 敏感文件
+    （WEB-INF/web.xml、META-INF/context.xml、.ssh/id_rsa、.aws/credentials、
+    .git/config、/proc/self/cmdline|fd）、Log4j `ctx:/main:/marker:` 查找与 `php://fd`。
+  - SQL 注入正则扩展 `union distinct select`、`group_concat()`、`@@datadir/hostname/basedir`、
+    `pg_catalog`/`sqlite_master`/`pragma table_info`、`pg_read_file()`/`lo_import()`/
+    `dbms_lock`/`openrowset`、`if(N=N)`、`case when ... then` 与十六进制恒真比较。
+  - 上传拦截扩展 `pht/phtm/phps/jspf/war/shtml/shtm/cer/asa/cdx/php2/php6` 后缀与
+    `php.ini/.vimrc/.bashrc/.profile` 配置，Web 档位与 CDN 边缘规则同步。
+  - 路径污染补充 `%0d/%0a` 编码 CRLF；暴露拦截补充 `.gitignore/.gitattributes`、
+    `requirements.txt`、`go.mod/go.sum`、`Pipfile/Gemfile`、`phpunit.xml`、
+    `.phpunit.result.cache`、`phpinfo.php`、`composer.phar` 与
+    `.github/.gitlab/.circleci` 目录。
+  - 污染头新增 `X-Original-URI`（Web 链 + CDN 边缘并聚合到原 xorig 特性）；
+    扫描器 UA 扩展 xray/burp/zaproxy/netsparker/appscan/dirsearch/wfuzz/subfinder/
+    amass/shodan/censys/zoomeye/httrack。
+  - Web/CDN 响应链新增 `X-XSS-Protection: 0`、`X-Permitted-Cross-Domain-Policies: none`，
+    并剥离 `X-Debug-Token`/`X-Debug-Token-Link` 调试令牌指纹。
+  - BIND 严格/均衡档新增 `allow-notify { none; };` 与 `empty-zones-enable yes;`，
+    拒绝未授权 NOTIFY 并显式启用空区拦截；宿主严格基线新增
+    `kernel.unprivileged_bpf_disabled = 1` 与 `net.ipv4.tcp_challenge_ack_limit = 1000`。
+  - Web/CDN 预设版本标记升级为 v5，旧版再应用自动 editChain 刷新既有链；安全页文案同步更新。
+  - 回归：`security_preset_test` 109 PASS、`security_preset_ext_test` 64 PASS、
+    `security-test.sh` 91 PASS、`tests/php/*` 1336 PASS、`kangle-test.sh` 1363 PASS。
 - UI/渲染：用户侧 CC 验证挑战页统一响应式与深色主题：
   - `vhost/control/anticc.ctl.php` 中 5 种挑战页（延时跳转 / 点击验证 / 滑动验证 /
     算术验证 / 图形验证码）内联样式统一升级为系统字体 + 靛蓝品牌色卡片：

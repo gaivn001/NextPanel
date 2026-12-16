@@ -47,6 +47,7 @@ class SecpresetAPI extends API
 	const CHAIN_POISON_XMETHOD2 = 'secpreset_poison_xmethod2_v1';
 	const CHAIN_POISON_XHTTPMETHOD = 'secpreset_poison_xhttpmethod_v1';
 	const CHAIN_POISON_XORIGHOST = 'secpreset_poison_xorighost_v1';
+	const CHAIN_POISON_XORIGURI = 'secpreset_poison_xoriguri_v1';
 	const CHAIN_POISON_XFWDHOST = 'secpreset_poison_xfwdhost_v1';
 	const CHAIN_PARAM_COUNT = 'secpreset_param_count_v1';
 	const CHAIN_PARAM_NAME = 'secpreset_sql_name_v1';
@@ -71,7 +72,7 @@ class SecpresetAPI extends API
 	const CHAIN_HTTPS_REDIRECT = 'secpreset_https_redirect_v1';
 	const META_STRICT = 'secpreset_mode_strict_v1';
 	const META_BALANCED = 'secpreset_mode_balanced_v1';
-	const META_VERSION = 'secpreset_version_v4';
+	const META_VERSION = 'secpreset_version_v5';
 
 	const STATIC_EXTS = 'css|js|jpg|jpeg|png|gif|ico|svg|webp|woff|woff2|ttf|eot|map';
 
@@ -88,26 +89,26 @@ class SecpresetAPI extends API
 				'cc' => array('request' => 20, 'second' => 10, 'mode' => 'redirect'),
 				'sql' => true,
 				'upload' => array(
-					'php', 'phtml', 'php3', 'php4', 'php5', 'php7', 'php8', 'phar',
-					'jsp', 'jspx', 'asp', 'aspx', 'cgi', 'sh', 'bash', 'pl', 'py',
-					'exe', 'bat', 'cmd', 'ps1',
+					'php', 'phtml', 'php2', 'php3', 'php4', 'php5', 'php6', 'php7', 'php8', 'phar',
+					'pht', 'phtm', 'phps', 'jsp', 'jspx', 'jspf', 'asp', 'aspx', 'cer', 'asa', 'cdx',
+					'shtml', 'shtm', 'cgi', 'sh', 'bash', 'pl', 'py', 'exe', 'bat', 'cmd', 'ps1', 'war',
 				),
 				'sensitive' => array('vcs', 'env', 'backup'),
 				'ip_rate' => array('request' => 600, 'second' => 10),
 				'param_guard' => array('max_count' => 128),
 				'block_methods' => array('TRACE', 'TRACK', 'CONNECT'),
-				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun',
+				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun|xray|burp|zaproxy|netsparker|appscan|dirsearch|wfuzz|subfinder|amass|shodan|censys|zoomeye|httrack',
 			),
 			self::MODE_BALANCED => array(
 				'label' => '均衡防护',
 				'cc' => array('request' => 50, 'second' => 10, 'mode' => 'redirect'),
 				'sql' => true,
-				'upload' => array('php', 'phtml', 'phar', 'jsp', 'jspx', 'asp', 'aspx'),
+				'upload' => array('php', 'phtml', 'phar', 'pht', 'phtm', 'phps', 'jsp', 'jspx', 'jspf', 'asp', 'aspx', 'shtml'),
 				'sensitive' => array('vcs', 'env'),
 				'ip_rate' => array('request' => 1200, 'second' => 10),
 				'param_guard' => array('max_count' => 256),
 				'block_methods' => array('TRACE', 'TRACK', 'CONNECT'),
-				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun',
+				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun|xray|burp|zaproxy|netsparker|appscan|dirsearch|wfuzz|subfinder|amass|shodan|censys|zoomeye|httrack',
 			),
 		);
 	}
@@ -128,7 +129,7 @@ class SecpresetAPI extends API
 	public function sqlPattern()
 	{
 		$alts = array(
-			'union([[:space:]]+all)?[[:space:]]+select',
+			'union([[:space:]]+(?:all|distinct))?[[:space:]]+select',
 			'select[[:space:]].{0,120}[[:space:]]+from[[:space:]]',
 			'insert[[:space:]]+into',
 			'update[[:space:]].{0,80}[[:space:]]+set[[:space:]]',
@@ -156,6 +157,20 @@ class SecpresetAPI extends API
 			'utl_http',
 			'dbms_pipe',
 			'sys_eval',
+			'group_concat[[:space:]]*\(',
+			'@@datadir',
+			'@@hostname',
+			'@@basedir',
+			'pg_catalog',
+			'sqlite_master',
+			'pragma[[:space:]]+table_info',
+			'pg_read_file[[:space:]]*\(',
+			'lo_import[[:space:]]*\(',
+			'dbms_lock',
+			'openrowset',
+			'if[[:space:]]*\([[:space:]]*[0-9]+[[:space:]]*=[[:space:]]*[0-9]+',
+			'case[[:space:]]+when[[:space:]].{0,80}[[:space:]]+then',
+			'(or|and)[[:space:]]+0x[0-9a-f]+[[:space:]]*=[[:space:]]*0x[0-9a-f]+',
 		);
 
 		return '.*(' . implode('|', $alts) . ').*';
@@ -171,13 +186,25 @@ class SecpresetAPI extends API
 	public function exploitPattern()
 	{
 		$alts = array(
-			'\$\{[^}]{0,120}(?:jndi|lower:j|upper:j|env:|sys:|date:)',
+			'\$\{[^}]{0,120}(?:jndi|lower:j|upper:j|env:|sys:|date:|ctx:|main:|marker:)',
 			'\$\{jndi',
-			'php://(?:filter|input|expect)',
+			'php://(?:filter|input|expect|fd)',
 			'(?:expect|phar|zip|data)://[^/]',
 			'(?:^|/)etc/(?:passwd|shadow|hosts)',
-			'proc/self/environ',
+			'proc/self/(?:environ|cmdline|fd)',
 			'win\.ini',
+			'WEB-INF/web\.xml',
+			'META-INF/context\.xml',
+			'(?:^|/)\.ssh/id_rsa',
+			'(?:^|/)\.aws/credentials',
+			'(?:^|/)\.git/config',
+			'class\.module\.classLoader',
+			'%\{#',
+			'#_memberAccess',
+			'\(\)[[:space:]]*\{[[:space:]]*:[[:space:]]*;',
+			'169\.254\.169\.254',
+			'100\.100\.100\.200',
+			'metadata\.google\.internal',
 			'(?:;|\|\|?)[[:space:]]*(?:wget|curl|nc|netcat|bash|sh|powershell|cmd|python|perl)[[:space:]]',
 			'\$\((?:id|whoami|uname|hostname|cat|ls|pwd|wget|curl|nc|bash|sh)\b',
 			'`[[:space:]]*(?:id|whoami|uname|cat|ls|pwd|wget|curl|nc|bash|sh)\b',
@@ -966,7 +993,7 @@ class SecpresetAPI extends API
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_UPLOAD, $upErrors)) {
 			$exts = isset($cfg['upload']) && is_array($cfg['upload']) ? $cfg['upload'] : array();
-			$pattern = '\\.(' . implode('|', array_map('strval', $exts)) . ')(?:[. %;:].*)?$|\\.(?:htaccess|htpasswd|user\\.ini)(?:[. %;:].*)?$|web\\.config$';
+			$pattern = '\\.(' . implode('|', array_map('strval', $exts)) . ')(?:[. %;:].*)?$|\\.(?:htaccess|htpasswd|user\\.ini|vimrc|bashrc|profile)(?:[. %;:].*)?$|php\\.ini(?:[. %;:].*)?$|web\\.config$';
 			$upModels = array('mark_post_file' => array('filename' => $pattern, 'icase' => 1));
 			$upExists = $access->findChain(self::TABLE_UPLOAD, self::CHAIN_UPLOAD);
 
@@ -1111,7 +1138,7 @@ class SecpresetAPI extends API
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $pathErrors)) {
 			$passModels = array('acl_reg_path' => array(
-				'path' => '(^|/)(?:\.|%2e){2}(/|$)|(?:\.|%2e){2}%2f|(?:\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%5c|%252f|%255c|%c0%ae|%e0%80%ae|%u002e|%uff0e',
+				'path' => '(^|/)(?:\.|%2e){2}(/|$)|(?:\.|%2e){2}%2f|(?:\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%5c|%252f|%255c|%c0%ae|%e0%80%ae|%u002e|%uff0e',
 				'nc' => 1,
 			));
 
@@ -1166,7 +1193,7 @@ class SecpresetAPI extends API
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $exposeErrors)) {
 			$exposeModels = array('acl_reg_path' => array(
-				'path' => '(^|/)(\.DS_Store|Thumbs\.db|\.htaccess|\.htpasswd|\.user\.ini|\.dockerignore|\.editorconfig|\.npmrc|\.pypirc|\.bash_history|composer\.(?:json|lock)|package(?:-lock)?\.json|yarn\.lock|web\.config|Dockerfile|docker-compose\.ya?ml|id_rsa|\.aws/credentials)$|(^|/)(\.idea|\.vscode|__pycache__|\.ssh)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)',
+				'path' => '(^|/)(\.DS_Store|Thumbs\.db|\.htaccess|\.htpasswd|\.user\.ini|\.dockerignore|\.editorconfig|\.gitignore|\.gitattributes|\.npmrc|\.pypirc|\.bash_history|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|composer\.(?:json|lock|phar)|package(?:-lock)?\.json|yarn\.lock|web\.config|Dockerfile|docker-compose\.ya?ml|id_rsa|\.aws/credentials)$|(^|/)(\.idea|\.vscode|__pycache__|\.ssh|\.github|\.gitlab|\.circleci)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)',
 				'nc' => 1,
 			));
 
@@ -1641,6 +1668,7 @@ class SecpresetAPI extends API
 			self::CHAIN_POISON_XMETHOD2 => 'X-Method-Override',
 			self::CHAIN_POISON_XHTTPMETHOD => 'X-HTTP-Method',
 			self::CHAIN_POISON_XORIGHOST => 'X-Original-Host',
+			self::CHAIN_POISON_XORIGURI => 'X-Original-URI',
 		);
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $poisonErrors)) {
@@ -1892,6 +1920,8 @@ class SecpresetAPI extends API
 			'mark_remove_header#aspnetmvc' => array('attr' => 'X-AspNetMvc-Version', 'val' => '.*'),
 			'mark_remove_header#generator' => array('attr' => 'X-Generator', 'val' => '.*'),
 			'mark_remove_header#runtime' => array('attr' => 'X-Runtime', 'val' => '.*'),
+			'mark_remove_header#xdebugtoken' => array('attr' => 'X-Debug-Token', 'val' => '.*'),
+			'mark_remove_header#xdebugtokenlink' => array('attr' => 'X-Debug-Token-Link', 'val' => '.*'),
 			'mark_add_header#nosniff' => array(
 				'attr' => 'X-Content-Type-Options',
 				'val' => 'nosniff',
@@ -1905,6 +1935,16 @@ class SecpresetAPI extends API
 			'mark_add_header#frame' => array(
 				'attr' => 'X-Frame-Options',
 				'val' => 'SAMEORIGIN',
+				'force' => 0,
+			),
+			'mark_add_header#xss' => array(
+				'attr' => 'X-XSS-Protection',
+				'val' => '0',
+				'force' => 0,
+			),
+			'mark_add_header#crossdomain' => array(
+				'attr' => 'X-Permitted-Cross-Domain-Policies',
+				'val' => 'none',
 				'force' => 0,
 			),
 		);
