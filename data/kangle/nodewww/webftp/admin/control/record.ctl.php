@@ -31,6 +31,8 @@ class RecordControl extends Control
 			exit(json_encode($json));
 		}
 
+		// dig 需等待 DNS 查询返回，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$dig = apicall('bind', 'domainDig', array($name . '.' . $domain));
 
 		if ($dig === false) {

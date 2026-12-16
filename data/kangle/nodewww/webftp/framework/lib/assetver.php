@@ -61,4 +61,59 @@ function ep_asset_version(array $dirs, array $files = array())
 	return $ver;
 }
 
+/**
+ * 带短期文件缓存的资源版本号计算（低负载）。
+ *
+ * 每个控制器实例化都会触发 tpl::singleton() 计算资源版本；高频 AJAX 轮询
+ * （2-5s 一次）每次都 scandir + stat 全部 js/css 并不划算。这里把结果按
+ * 版本标签写入 safe_dir/.ep-cache（0700 私有目录）短期缓存：
+ *   - TTL 内且标签一致直接返回缓存值，跳过目录扫描；
+ *   - 标签（面板版本号 + 视图目录）变化立即失效，升级后不会继续用旧版本号；
+ *   - 缓存文件损坏/不可读时自动回退到 ep_asset_version() 重算并覆盖；
+ *   - 原子写入（临时文件 + rename），并发请求不会读到半截 JSON。
+ *
+ * @param string $cache_file 缓存文件路径；空串表示不缓存
+ * @param array  $dirs       资源目录
+ * @param array  $files      显式资源文件
+ * @param string $tag        失效标签（如版本号）
+ * @param int    $ttl        缓存有效期（秒），<=0 表示不缓存
+ * @return int
+ */
+function ep_asset_version_cached($cache_file, array $dirs, array $files = array(), $tag = '', $ttl = 30)
+{
+	$ttl = intval($ttl);
+	$tag = strval($tag);
+	$cache_file = is_string($cache_file) ? $cache_file : '';
+
+	if ($cache_file !== '' && $ttl > 0 && is_file($cache_file)) {
+		$raw = @file_get_contents($cache_file);
+		$data = ($raw === false || $raw === '') ? null : @json_decode($raw, true);
+
+		if (is_array($data) && isset($data['ver'], $data['ts'], $data['tag'])
+			&& intval($data['ts']) > 0
+			&& (time() - intval($data['ts'])) < $ttl
+			&& (string) $data['tag'] === $tag) {
+			return intval($data['ver']);
+		}
+	}
+
+	$ver = ep_asset_version($dirs, $files);
+
+	if ($cache_file !== '' && $ttl > 0) {
+		$payload = @json_encode(array('ver' => $ver, 'ts' => time(), 'tag' => $tag));
+
+		if ($payload !== false) {
+			$tmp = $cache_file . '.tmp.' . getmypid();
+
+			if (@file_put_contents($tmp, $payload) === strlen($payload)) {
+				@rename($tmp, $cache_file);
+			}
+
+			@unlink($tmp);
+		}
+	}
+
+	return $ver;
+}
+
 ?>

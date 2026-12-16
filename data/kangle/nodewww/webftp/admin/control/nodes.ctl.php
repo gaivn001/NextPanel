@@ -156,11 +156,16 @@ class NodesControl extends Control
 		// makeWhm 返回非对象，进而 new WhmCall 触发 "Class not found" 导致 500
 		if ($name !== '' && isset($GLOBALS['node_cfg'][$name]) && is_array($GLOBALS['node_cfg'][$name])) {
 			$whm = apicall('nodes', 'makeWhm', array($name));
-			$whmCall = new WhmCall('vhost.whm', 'list_dev');
-			$result = $whm->call($whmCall, 10);
 
-			if ($result) {
-				$this->assign('devs', $result->getAll('dev'));
+			if ($whm) {
+				// 磁盘探测需等待远端 WHM 返回（超时 10s），只读会话：先释放文件会话锁。
+				ep_session_release_lock();
+				$whmCall = new WhmCall('vhost.whm', 'list_dev');
+				$result = $whm->call($whmCall, 10);
+
+				if ($result) {
+					$this->assign('devs', $result->getAll('dev'));
+				}
 			}
 		}
 

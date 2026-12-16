@@ -38,6 +38,8 @@ class BindControl extends Control
 			exit('请先同步线路');
 		}
 
+		// BIND 初始化会写配置并重启 named，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		if (apicall('bind', 'bindInit', array())) {
 			exit('初始化成功');
 			return NULL;
@@ -57,6 +59,8 @@ class BindControl extends Control
 			exit('未提供 bind 安装脚本（' . $script . '）。如需域名解析功能，请在容器内自行安装 BIND 后重试。');
 		}
 
+		// 安装脚本可能耗时较长，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$out = array();
 		$code = 1;
 		@exec('/vhs/kangle/bind_install.sh 2>&1', $out, $code);
@@ -103,6 +107,8 @@ class BindControl extends Control
 			exit('未添加DNS服务器');
 		}
 
+		// 初始化各步会写 BIND 配置/重启 named/同步全部解析，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$step = intval(ep_request_str('step'));
 
 		switch ($step) {

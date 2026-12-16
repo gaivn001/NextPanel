@@ -111,6 +111,8 @@ class IndexControl extends Control
 			exit();
 		}
 
+		// 数据库巡检、Kangle 信息与系统信息采集可能较慢，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$dbisok = daocall('vhost', 'isok', null);
 		// 数据库巡检失败返回 false，直接取 ['integrity_check'] 在 PHP 8 告警。
 		$this->assign('dbisok', (is_array($dbisok) && isset($dbisok['integrity_check'])) ? $dbisok['integrity_check'] : '');

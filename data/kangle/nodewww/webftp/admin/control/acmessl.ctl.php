@@ -409,6 +409,9 @@ class AcmesslControl extends control
 
 	public function dnsconfigTest()
 	{
+		$this->require_post();
+		// 凭据探测会真实请求外部 DNS 平台，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$ret = apicall('dnsapi', 'testCredential', array(intval(ep_request_str('id'))));
 		$this->outJson($ret);
 	}
@@ -430,6 +433,8 @@ class AcmesslControl extends control
 
 	public function dnsList()
 	{
+		// 记录列表会真实请求外部 DNS 平台，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$cred = intval(ep_request_str('cred'));
 		$domain = ep_request_str('domain');
 		$filter = ep_request_str('host');
@@ -443,6 +448,8 @@ class AcmesslControl extends control
 	public function dnsRecordDel()
 	{
 		$this->require_post();
+		// 删除远端解析记录会等待外部 DNS 平台响应，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$cred = intval(ep_request_str('cred'));
 		$zone = ep_request_str('zone');
 		$rid = ep_request_str('record_id');
@@ -504,6 +511,8 @@ class AcmesslControl extends control
 	public function apply()
 	{
 		$this->require_post();
+		// 签发预检与 CA 请求可能为分钟级操作，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$this->ctllog('apply enter');
 		$domain = strtolower(ep_request_str('domain'));
 		$vhostName = ep_request_str('vhost');
@@ -759,6 +768,8 @@ class AcmesslControl extends control
 	public function renew()
 	{
 		$this->require_post();
+		// 续签含 DNS 预检与 CA 请求（分钟级），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$domain = strtolower(ep_request_str('domain'));
 		if (empty($domain) || !$this->checkDomainInput($domain)) {
 			$this->failOut('参数错误');
@@ -1067,6 +1078,8 @@ class AcmesslControl extends control
 	public function applyToVhost()
 	{
 		$this->require_post();
+		// 部署证书需写站点文件并重载引擎，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$domain = ep_request_str('domain');
 		$vhostName = ep_request_str('vhost');
 
@@ -1092,6 +1105,8 @@ class AcmesslControl extends control
 	public function remove()
 	{
 		$this->require_post();
+		// 删除证书需执行 acme.sh（可能等待外部/磁盘），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$domain = ep_request_str('domain');
 		if (empty($domain) || !$this->checkDomainInput($domain)) {
 			$this->failOut('参数错误');

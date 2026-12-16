@@ -7,6 +7,8 @@ class DockerControl extends Control
 	 */
 	public function pageList()
 	{
+		// 容器列表需等待 Docker 守护进程返回，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$data = apicall('docker', 'listContainers', array());
 		$this->_tpl->assign('docker', $data);
 		$this->_tpl->assign('breadcrumb', '容器管理');

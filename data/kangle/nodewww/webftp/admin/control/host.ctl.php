@@ -7,6 +7,8 @@ class HostControl extends Control
 	 */
 	public function index()
 	{
+		// SSH 端口/服务状态需查询宿主，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$ssh = apicall('host', 'getSshPort', array());
 		$status = apicall('host', 'getSshStatus', array());
 

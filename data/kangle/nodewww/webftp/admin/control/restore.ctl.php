@@ -15,6 +15,8 @@ class RestoreControl extends Control
 		}
 
 		$ftp_dir = daocall('setting', 'get', array('ftp_dir'));
+		// 远程恢复目录列举需等待 FTP 连接/列表返回，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$listdir = apicall('restore', 'listFtpDirFile', array($ftp_dir));
 		$this->_tpl->assign('listdir', $listdir);
 		return $this->_tpl->fetch('restore/index.html');

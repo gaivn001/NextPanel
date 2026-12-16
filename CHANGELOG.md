@@ -99,8 +99,43 @@
   0600，每请求最多省 6 次 chmod，最终权限行为不变。
 - 低负载：`loadSetting()` 对极少变更的 `partner.txt` 按 mtime 进程内缓存，
   避免每请求 `file()` 读盘，文件变更后自动刷新。
+- 低负载：静态资源版本号计算新增 `ep_asset_version_cached()`，`tpl::singleton()`
+  把目录扫描结果按「面板版本 + 视图目录」写入 `safe_dir/.ep-cache` 私有目录
+  短期缓存（30s，临时文件 + rename 原子写入）；每个请求（含 2-5s 高频 AJAX
+  轮询）不再重复 `scandir` + `stat` 全部 js/css。TTL 内命中跳过扫描，标签变化
+  （升级换版本）立即失效，缓存损坏自动回退重算。`assetver_test` 扩至
+  `PASS=18 FAIL=0`（旧实现 RED `PASS=10 FAIL=1`）。
+- 高并发：慢动作会话锁释放再覆盖 23 个只读会话动作——`admin acmessl::dnsconfigTest`
+  / `dnsList` / `dnsRecordDel` / `apply` / `renew` / `remove` / `applyToVhost`
+  （外部 DNS/CA 请求与证书部署）、`backup::restore` / `testFtp` / `check_mysql`
+  与 `restore::restoreForm`（FTP/MySQL 网络等待）、`views::viewsSync`、
+  `bind::bindInit` / `bindInstall` / `init`（BIND 配置与重建）、`nodes::editForm`
+  （WHM 磁盘探测最长 10s）、`index::main`（首页巡检/系统信息）、`docker::pageList`、
+  `host::index`、`record::domainDig`、`servers::dig`（dig 子进程）、
+  `vhost webapp::browse` 与 `install` 的 step=0 分支（step>=1 仍需写下载会话，
+  明确不整体释放）。`polling_session_lock_test` 扩至 `PASS=132 FAIL=0`
+  （新增用例旧实现 RED `PASS=83 FAIL=49`）。
 
 ### Fixed
+- FTP 端口为空串/非数字时在 PHP 8 触发 TypeError：setting 表的 `ftp_port` 以
+  字符串保存，`backup.api` / `restore.api` 的 `getFtpCon()` 与
+  `backup.ctl::testFtp()` 原样传给 `ftp_connect()` 的 int 形参，空端口或非法
+  端口直接异常；备份/恢复端还未传连接超时（默认最长 90s 阻塞 FPM worker）。
+  新增 `ep_ftp_normalize_port()` 统一收敛到 1..65535（缺省 21），读写路径全部
+  接入，备份/恢复 FTP 连接显式 15s 超时。`ftp_port_test` 旧实现 RED
+  `PASS=1 FAIL=9`，修复后 `PASS=25 FAIL=0`。
+- 远程恢复分卷下载第二轮必崩：`restore.api::getFtpCon()` 缓存 FTP 连接句柄，
+  但 `listFtpDirFile()` / `wgetFtpfile()` 关闭连接后未清空属性，下一轮返回
+  已关闭句柄，PHP 8 下 `ftp_chdir()` / `ftp_get()` 报「supplied resource is not
+  a valid FTP Stream」；同时 `restore.api` 未校验 FTP 凭据非空。新增
+  `ep_ftp_connection_valid()` 兼容 PHP 7.4 resource 与 PHP 8.1+ `FTP\Connection`
+  对象，仅当句柄仍有效时复用，统一经 `closeFtp()` 关闭并清空缓存，并在申请
+  连接时校验 host/user/passwd 非空后启用被动模式。`ftp_port_test` 扩入连接
+  句柄兼容断言后为 `PASS=25 FAIL=0`。
+- 管理端证书 DNS 凭据探测 `acmessl::dnsconfigTest` 未强制 POST：前端已用
+  `$.post`，但控制器缺少 `require_post()`，GET 请求可借管理员会话触发一次
+  外部 DNS 平台探测（消耗服务商配额并写审计）。现改为必须 POST，且在
+  `require_post()` 之后才释放会话锁、发起外部请求。
 - 批量保存系统设置改为单事务：旧实现逐项 `daocall('setting','add')` 独立提交，
   第 N 项写库或环境校验失败时前 N-1 项已落库并写入 `setting.cfg.php`，界面提示
   保存失败但配置已半生效。现在成功时只提交一次（减少多次 SQLite 提交开销），

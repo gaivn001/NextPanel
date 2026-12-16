@@ -1244,12 +1244,12 @@ class RestoreAPI extends API
 				 * 与备份无关的内容，或直接失败留下半截本地文件。 */
 				if (!@ftp_chdir($ftpcon, '/' . $this->setting['ftp_dir'] . '/' . $dir)) {
 					$this->showMsg('cann\'t chdir to ftp dir ' . $dir . " for wgetftpfile\n");
-					ftp_close($ftpcon);
+					$this->closeFtp($ftpcon);
 					return false;
 				}
 
 				$get_result = ftp_get($ftpcon, $this->setting['backup_dir'] . $new_file, $new_file, FTP_BINARY);
-				ftp_close($ftpcon);
+				$this->closeFtp($ftpcon);
 
 				if (!$get_result) {
 					// 失败的下载可能已经生成了 0 字节/半截文件，必须清掉，
@@ -1338,7 +1338,7 @@ class RestoreAPI extends API
 		}
 
 		$listfile = ftp_nlist($ftpcon, '.');
-		ftp_close($ftpcon);
+		$this->closeFtp($ftpcon);
 		return $listfile;
 	}
 
@@ -1367,11 +1367,22 @@ class RestoreAPI extends API
 
 	private function getFtpCon()
 	{
-		if ($this->ftpconnect !== false && $this->ftpconnect != null) {
+		/* 仅当缓存句柄仍是有效连接时才复用：各处关闭连接后必须清空属性，
+		 * 否则下一轮会把已关闭句柄当成连接返回（PHP 8 报 supplied resource is
+		 * not a valid FTP Stream），分卷下载第二轮起必崩。 */
+		if (ep_ftp_connection_valid($this->ftpconnect)) {
 			return $this->ftpconnect;
 		}
 
-		$ftpcon = ftp_connect($this->setting['ftp_host'], $this->setting['ftp_port']);
+		if (empty($this->setting['ftp_host']) || empty($this->setting['ftp_user']) || empty($this->setting['ftp_passwd'])) {
+			$this->showMsg("get: not ftp connect parameter\n");
+			return false;
+		}
+
+		// setting 表的 ftp_port 是字符串，空串/非法值直接传给 int 形参在 PHP 8 会抛
+		// TypeError；同时显式给 15s 连接超时，避免不可达 FTP 按默认 90s 阻塞恢复进程。
+		$port = ep_ftp_normalize_port($this->setting['ftp_port']);
+		$ftpcon = ftp_connect($this->setting['ftp_host'], $port, 15);
 
 		if (!$ftpcon) {
 			$this->showMsg('can\'t connect this ftp host ' . $this->setting['ftp_host'] . " for getftpcon\n");
@@ -1382,12 +1393,25 @@ class RestoreAPI extends API
 
 		if (!$ftplogin) {
 			$this->showMsg('can\'t login this ftp ' . $this->setting['ftp_host'] . " for getftpcon\n");
+			$this->closeFtp($ftpcon);
 			return false;
 		}
 
 		$this->ftpconnect = $ftpcon;
 		ftp_pasv($ftpcon, true);
 		return $ftpcon;
+	}
+
+	/**
+	 * 关闭 FTP 连接并清空缓存句柄，避免后续复用已关闭资源。
+	 */
+	private function closeFtp($ftpcon)
+	{
+		if (ep_ftp_connection_valid($ftpcon)) {
+			@ftp_close($ftpcon);
+		}
+
+		$this->ftpconnect = null;
 	}
 
 	private function showMsg($msg)

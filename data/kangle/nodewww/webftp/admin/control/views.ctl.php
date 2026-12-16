@@ -74,6 +74,8 @@ class ViewsControl extends Control
 			exit('未添加DNS服务器');
 		}
 
+		// 线路同步会重写 BIND 配置并重建解析，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		switch ($step) {
 		case 1:
 			if (@!apicall('dnssync', 'syncViewAndIp', array())) {

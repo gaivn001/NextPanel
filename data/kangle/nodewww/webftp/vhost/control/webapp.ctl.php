@@ -15,6 +15,8 @@ class WebappControl extends Control
 
 	public function browse()
 	{
+		// 应用商店跳转前需等待远端 WHM 域名信息（最长 10s），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$result = apicall('webapp', 'getDomainInfo', array(getRole('vhost')));
 
 		if (!$result) {
@@ -69,6 +71,9 @@ class WebappControl extends Control
 		$req_domain = ep_strip_html_chars(isset($_REQUEST['domain']) ? $_REQUEST['domain'] : '');
 
 		if ($step == 0) {
+			// 仅展示域名选择表单：读取远端域名信息（最长 10s）前释放会话锁；
+			// step>=1 仍会写 $_SESSION['webapp_download']，不能在该分支外释放。
+			ep_session_release_lock();
 			$this->_tpl->assign('appid', $appid);
 			$this->_tpl->assign('appname', $appname);
 			$this->_tpl->assign('appver', $appver);

@@ -24,6 +24,9 @@ class BackupControl extends control
 		// getAll 缺键时直接取值 PHP 8 告警；缺省 'l' 使恢复页默认选中本地存储。
 		$backup_save_place = isset($setting['backup_save_place']) ? $setting['backup_save_place'] : 'l';
 
+		// 远程备份目录列举需等待 FTP 连接/列表返回，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
+
 		if ($backup_save_place == 'r') {
 			$listdir = apicall('restore', 'listFtpDirFile', array($ftp_dir));
 		}
@@ -244,10 +247,13 @@ class BackupControl extends control
 	public function testFtp()
 	{
 		$this->require_post();
+		// FTP 连通测试含 10s 连接等待，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$user = ep_request_str('user');
 		$host = ep_request_str('host');
 		$passwd = ep_request_str('passwd');
-		$port = ep_request_str('port');
+		// 端口可能为空串/非数字，直接传给 ftp_connect 的 int 形参在 PHP 8 抛 TypeError。
+		$port = ep_ftp_normalize_port(ep_request_str('port'));
 
 		// 编辑页不再回显口令：表单留空时回退用库里已保存的值，便于「保存后复测」。
 		if ($host === '') {
@@ -265,7 +271,7 @@ class BackupControl extends control
 
 		// 连接失败时 ftp_connect 返回 false，原实现继续把 false 传给 ftp_login，
 		// PHP 8 直接抛 TypeError（500），前端只能显示异常而不是「failed」。
-		$ftpcon = @ftp_connect($host, $port ? $port : 21, 10);
+		$ftpcon = @ftp_connect($host, $port, 10);
 
 		if (!$ftpcon) {
 			exit('failed');
@@ -313,6 +319,8 @@ class BackupControl extends control
 			return false;
 		}
 
+		// 数据库探测可能等待连接，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$dsn = 'mysql:host=localhost;port=' . $port;
 		// MySQL 未启动 / 口令错误时 new PDO 会抛异常，原实现直接 500，
 		// 备份页的 bin-log 检测连「未开启」提示都显示不出来。

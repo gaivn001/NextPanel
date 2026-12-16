@@ -55,11 +55,40 @@ av_check('显式文件参与版本计算', ep_asset_version(array(), array($tmp 
 av_check('缺失的显式文件被忽略', ep_asset_version(array(), array($tmp . '/missing.js')), 0);
 av_check('非字符串输入被忽略', ep_asset_version(array(null, 123), array(null)), 0);
 
+/* 低负载缓存：请求级目录扫描结果落短期缓存，避免每次请求（含高频 AJAX 轮询）
+ * 都 scandir + stat 全部静态资源；TTL 内命中旧值，标签变化/过期/损坏会重算。 */
+$cache = $tmp . '/assetver.cache';
+av_check('定义 ep_asset_version_cached()', function_exists('ep_asset_version_cached'), true);
+if (function_exists('ep_asset_version_cached')) {
+	av_check('首次调用计算并写缓存',
+		ep_asset_version_cached($cache, array($tmp . '/a'), array(), 'tag1', 60), 1000);
+	av_check('缓存文件已写入', is_file($cache), true);
+
+	touch($tmp . '/a/one.js', 2500);
+	clearstatcache();
+	av_check('TTL 内命中缓存不重复扫描',
+		ep_asset_version_cached($cache, array($tmp . '/a'), array(), 'tag1', 60), 1000);
+	av_check('版本标签变化立即失效重算',
+		ep_asset_version_cached($cache, array($tmp . '/a'), array(), 'tag2', 60), 2500);
+	av_check('ttl=0 时绕过缓存重算',
+		ep_asset_version_cached($cache, array($tmp . '/a'), array(), 'tag2', 0), 2500);
+
+	file_put_contents($cache, 'not-json');
+	av_check('缓存内容损坏时回退重算',
+		ep_asset_version_cached($cache, array($tmp . '/a'), array(), 'tag2', 60), 2500);
+	av_check('空缓存路径不影响计算',
+		ep_asset_version_cached('', array($tmp . '/a'), array(), 'tag2', 60), 2500);
+
+	touch($tmp . '/a/one.js', 1000);
+	clearstatcache();
+}
+
 /* 目录名里带 .js 但不是文件时不应改变版本（同名目录常见于源码树） */
 @mkdir($tmp . '/a/weird.js', 0777, true);
 av_check('同名目录不被当作文件读取', ep_asset_version(array($tmp . '/a')), 1000);
 
 @rmdir($tmp . '/a/weird.js');
+@unlink($cache);
 array_map('unlink', glob($tmp . '/a/*'));
 array_map('unlink', glob($tmp . '/b/*'));
 unlink($tmp . '/extra.js');

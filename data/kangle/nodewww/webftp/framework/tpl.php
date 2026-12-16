@@ -146,7 +146,27 @@ class TPL
 				APPLICATON_ROOT . '/view/' . $view_dir . '/scripts',
 				APPLICATON_ROOT . '/view/' . $view_dir . '/common'
 			);
-			$asset_ver = ep_asset_version($asset_dirs, $asset_files);
+			/* 低负载：高频 AJAX 轮询也会走到这里，资源目录扫描结果按「面板版本 + 视图目录」
+			 * 落 safe_dir/.ep-cache 短期缓存（30s），TTL 内不再重复 scandir/stat；升级换版本号
+			 * 立即失效，避免旧资源版本号被长期沿用。 */
+			$asset_cache = '';
+			$asset_cache_base = isset($GLOBALS['safe_dir']) ? rtrim(strval($GLOBALS['safe_dir']), '/\\') : '';
+
+			if ($asset_cache_base !== '') {
+				$asset_cache_dir = $asset_cache_base . '/.ep-cache';
+
+				if (!is_dir($asset_cache_dir) && !@mkdir($asset_cache_dir, 0700, true) && !is_dir($asset_cache_dir)) {
+					$asset_cache_dir = '';
+				}
+
+				if ($asset_cache_dir !== '') {
+					@chmod($asset_cache_dir, 0700);
+					$asset_cache = $asset_cache_dir . '/assetver_' . $view_dir . '.cache';
+				}
+			}
+
+			$asset_tag = (defined('NEXPANEL_VERSION') ? NEXPANEL_VERSION : '') . '|' . $view_dir;
+			$asset_ver = ep_asset_version_cached($asset_cache, $asset_dirs, $asset_files, $asset_tag, 30);
 			self::$instance->assign('ep_asset_ver', $asset_ver ? $asset_ver : '1');
 		}
 

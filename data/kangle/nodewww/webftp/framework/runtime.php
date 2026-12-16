@@ -567,6 +567,66 @@ function ep_dns_address_valid($addr)
 }
 
 /**
+ * 归一化 FTP 端口设置/请求值。
+ *
+ * setting 表的 ftp_port 以字符串保存，表单请求也可能是空串或非数字；直接
+ * 传给 ftp_connect() 的 int 形参在 PHP 8 会抛 TypeError。这里统一收敛到
+ * 1..65535 的整数，非法或缺省时回落 $default（$default 非法再兜底 21）。
+ *
+ * @param mixed $port
+ * @param int   $default
+ * @return int
+ */
+function ep_ftp_normalize_port($port, $default = 21)
+{
+	$default = intval($default);
+
+	if ($default < 1 || $default > 65535) {
+		$default = 21;
+	}
+
+	if (!is_scalar($port)) {
+		return $default;
+	}
+
+	$port = trim(strval($port));
+
+	if ($port === '' || !preg_match('/^[0-9]+$/', $port)) {
+		return $default;
+	}
+
+	$port = intval($port);
+
+	if ($port < 1 || $port > 65535) {
+		return $default;
+	}
+
+	return $port;
+}
+
+/**
+ * 判断 FTP 连接句柄是否仍有效。
+ *
+ * 兼容 PHP 7.4 的 resource 与 PHP 8.1+ 的 FTP\Connection 对象：只检查
+ * is_resource() 会在 PHP 8 上把成功连接误判为无效（每次重连、关闭时漏关）。
+ *
+ * @param mixed $conn
+ * @return bool
+ */
+function ep_ftp_connection_valid($conn)
+{
+	if (is_resource($conn)) {
+		return true;
+	}
+
+	if (is_object($conn) && class_exists('FTP\Connection', false)) {
+		return $conn instanceof \FTP\Connection;
+	}
+
+	return false;
+}
+
+/**
  * 校验证书 / 私钥文件名（相对站点根目录）
  *
  * 这些名字会被拼进 doc_root 并参与 unlink/rename/写入；含斜杠或 `..`

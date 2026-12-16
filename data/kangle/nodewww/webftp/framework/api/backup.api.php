@@ -1323,7 +1323,10 @@ class BackupAPI extends API
 			return false;
 		}
 
-		$ftpcon = ftp_connect($this->setting['ftp_host'], $this->setting['ftp_port']);
+		// setting 表的 ftp_port 是字符串，空串/非法值直接传给 int 形参在 PHP 8 会抛
+		// TypeError；同时显式给 15s 连接超时，避免不可达 FTP 按默认 90s 阻塞备份进程。
+		$port = ep_ftp_normalize_port($this->setting['ftp_port']);
+		$ftpcon = ftp_connect($this->setting['ftp_host'], $port, 15);
 
 		if (!$ftpcon) {
 			$this->ftpconnect = false;

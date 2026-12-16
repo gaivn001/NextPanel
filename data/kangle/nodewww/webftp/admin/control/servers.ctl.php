@@ -31,6 +31,8 @@ class ServersControl extends Control
 
 	public function dig()
 	{
+		// dig 需等待 DNS 查询返回，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$ret = apicall('bind', 'domainDig', array(ep_request_str('domain'), ep_request_str('node'), ep_request_str('view')));
 		$this->assign('dig', $ret);
 		return $this->tools();

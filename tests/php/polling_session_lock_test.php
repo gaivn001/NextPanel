@@ -22,9 +22,18 @@
  *     vhost index::rebootProcess、webapp::uninstall / ajaxInstall、domain::add / del
  *     admin migrate::migrateWeb / migrateSql / migrateWebRestore / migrateSqlRestore /
  *     migrateWebWget / migrateSqlWget / migrateComplete（跨机迁移远端调用）
+ *   - admin acmessl::dnsconfigTest / dnsList / dnsRecordDel / apply / renew / remove /
+ *     applyToVhost（外部 DNS/CA 请求与证书部署）
+ *   - admin backup::restore / testFtp / check_mysql、restore::restoreForm（FTP/MySQL 网络等待）
+ *   - admin views::viewsSync、bind::bindInit / bindInstall / init（BIND 配置与重建）
+ *   - admin nodes::editForm（WHM 磁盘探测最长 10s）、index::main（首页巡检/WHM）
+ *   - admin docker::pageList、host::index（容器列表与宿主 SSH 状态）
+ *   - admin record::domainDig、servers::dig（dig 子进程）
+ *   - vhost webapp::browse / install step=0（WHM 域名信息）
  *
  * 反例：webapp::ajaxCheckDownload 完成时会 unset $_SESSION['webapp_download']，
- * 释放过早会把这次写入丢掉，因此明确不应在该动作内释放。
+ * 释放过早会把这次写入丢掉，因此明确不应在该动作内释放；
+ * webapp::install 只有 step=0 分支不写会话，step>=1 仍会写下载会话，不能整体释放。
  */
 $root = dirname(__DIR__, 2);
 $web = $root . '/data/kangle/nodewww/webftp';
@@ -98,6 +107,29 @@ $cases = array(
 	array('admin/control/migrate.ctl.php', 'migrateWebWget', "\$this->migrateWget(\$vh, WEB_FILE_EXT)"),
 	array('admin/control/migrate.ctl.php', 'migrateSqlWget', "\$this->migrateWget(\$vh, MYSQL_FILE_EXT)"),
 	array('admin/control/migrate.ctl.php', 'migrateComplete', "\$this->callWhm('migrate_complete'"),
+	array('admin/control/acmessl.ctl.php', 'dnsconfigTest', "apicall('dnsapi', 'testCredential'"),
+	array('admin/control/acmessl.ctl.php', 'dnsList', "apicall('dnsapi', 'listRecords'"),
+	array('admin/control/acmessl.ctl.php', 'dnsRecordDel', "apicall('dnsapi', 'deleteRecord'"),
+	array('admin/control/acmessl.ctl.php', 'apply', "apicall('acmethrottle', 'guard'"),
+	array('admin/control/acmessl.ctl.php', 'renew', "apicall('acmethrottle', 'guard'"),
+	array('admin/control/acmessl.ctl.php', 'remove', '$this->execAcme('),
+	array('admin/control/acmessl.ctl.php', 'applyToVhost', '$this->deployCertToVhost('),
+	array('admin/control/backup.ctl.php', 'restore', "apicall('restore', 'listFtpDirFile'"),
+	array('admin/control/backup.ctl.php', 'testFtp', 'ftp_connect($host'),
+	array('admin/control/backup.ctl.php', 'check_mysql', 'new PDO($dsn'),
+	array('admin/control/restore.ctl.php', 'restoreForm', "apicall('restore', 'listFtpDirFile'"),
+	array('admin/control/views.ctl.php', 'viewsSync', "apicall('dnssync', 'syncViewAndIp'"),
+	array('admin/control/bind.ctl.php', 'bindInit', "apicall('bind', 'bindInit'"),
+	array('admin/control/bind.ctl.php', 'bindInstall', "@exec('/vhs/kangle/bind_install.sh"),
+	array('admin/control/bind.ctl.php', 'init', "apicall('bind', 'rundViewKey'"),
+	array('admin/control/nodes.ctl.php', 'editForm', '$whm->call($whmCall, 10)'),
+	array('vhost/control/webapp.ctl.php', 'browse', "apicall('webapp', 'getDomainInfo'"),
+	array('vhost/control/webapp.ctl.php', 'install', "apicall('webapp', 'getDomainInfo'"),
+	array('admin/control/record.ctl.php', 'domainDig', "apicall('bind', 'domainDig'"),
+	array('admin/control/servers.ctl.php', 'dig', "apicall('bind', 'domainDig'"),
+	array('admin/control/docker.ctl.php', 'pageList', "apicall('docker', 'listContainers'"),
+	array('admin/control/host.ctl.php', 'index', "apicall('host', 'getSshPort'"),
+	array('admin/control/index.ctl.php', 'main', "apicall('nodes', 'getKangleInfo'"),
 );
 
 $pass = 0;
@@ -134,6 +166,23 @@ $dl_src = (string) @file_get_contents($web . '/vhost/control/webapp.ctl.php');
 $dl_body = polling_extract_body($dl_src, 'ajaxCheckDownload');
 polling_check('webapp::ajaxCheckDownload 不提前释放（完成后仍需写会话）',
 	$dl_body !== null && strpos($dl_body, 'ep_session_release_lock()') === false);
+
+$inst_body = polling_extract_body($dl_src, 'install');
+$inst_step0 = $inst_body !== null ? strpos($inst_body, 'if ($step == 0)') : false;
+$inst_rel = $inst_body !== null ? strpos($inst_body, 'ep_session_release_lock()') : false;
+$inst_get = $inst_body !== null ? strpos($inst_body, "apicall('webapp', 'getDomainInfo'") : false;
+polling_check('webapp::install 仅在 step=0 分支释放会话锁（step>=1 仍需写下载会话）',
+	$inst_step0 !== false && $inst_rel !== false && $inst_get !== false
+	&& $inst_step0 < $inst_rel && $inst_rel < $inst_get);
+
+$acme_src = (string) @file_get_contents($web . '/admin/control/acmessl.ctl.php');
+$test_body = polling_extract_body($acme_src, 'dnsconfigTest');
+$post_pos = $test_body !== null ? strpos($test_body, 'require_post()') : false;
+$probe_pos = $test_body !== null ? strpos($test_body, "apicall('dnsapi', 'testCredential'") : false;
+polling_check('acmessl::dnsconfigTest 强制 POST（防 GET CSRF 触发外部 DNS 探测）',
+	$post_pos !== false);
+polling_check('acmessl::dnsconfigTest 先 require_post 再发外部请求',
+	$post_pos !== false && $probe_pos !== false && $post_pos < $probe_pos);
 
 printf("\nPHP polling_session_lock_test: PASS=%d FAIL=%d\n", $pass, $fail);
 exit($fail === 0 ? 0 : 1);
