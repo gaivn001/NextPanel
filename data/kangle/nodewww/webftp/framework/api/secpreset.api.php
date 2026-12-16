@@ -83,7 +83,7 @@ class SecpresetAPI extends API
 	const CHAIN_HTTPS_REDIRECT = 'secpreset_https_redirect_v1';
 	const META_STRICT = 'secpreset_mode_strict_v1';
 	const META_BALANCED = 'secpreset_mode_balanced_v1';
-	const META_VERSION = 'secpreset_version_v17';
+	const META_VERSION = 'secpreset_version_v18';
 
 	const STATIC_EXTS = 'css|js|jpg|jpeg|png|gif|ico|svg|webp|woff|woff2|ttf|eot|map';
 
@@ -206,6 +206,7 @@ class SecpresetAPI extends API
 			'waitfor' . $sep . '+delay',
 			'extractvalue' . $sep . '*\(',
 			'updatexml' . $sep . '*\(',
+			'/\*![0-9]{0,5}[[:space:]]*(?:union|select|from|where|or|and|sleep|benchmark)',
 		);
 
 		return '.*(' . implode('|', $alts) . ').*';
@@ -278,6 +279,8 @@ class SecpresetAPI extends API
 			'(?:php|python|perl|ruby|node)[[:space:]]+-(?:r|c|e)[[:space:]]+',
 			'(?:mshta|rundll32|regsvr32|wscript|cscript)(?:\.exe)?[[:space:]]+',
 			'wmic[[:space:]]+process[[:space:]]+call[[:space:]]+create',
+			'%0[da](?:set-cookie|location|content-type|refresh):',
+			'(?:powershell|pwsh)(?:[[:space:]]+[a-z0-9-]{1,32}){0,8}[[:space:]]+-(?:c|command)[[:space:]]+',
 			'\{\{[^}]{0,80}__class__',
 			'file:///(?:etc|proc|var|home|root|www)',
 			'(?:;|\|\|?)[[:space:]]*(?:id|whoami|uname|hostname|cat|ls|pwd)(?:[[:space:];|]|$)',
@@ -796,7 +799,7 @@ class SecpresetAPI extends API
 			'v' => self::STATIC_EXTS,
 		);
 		$ccPathModels['acl_reg_path'] = array(
-			'path' => '(?:\\.|%2e|%252e)(php[0-9]?|phtml|phtm|pht|phps|phar|jsp|jspx|jspf|asp|aspx|asa|cer|cdx|shtml|shtm|cgi|pl|py|sh|bash|exe|bat|cmd|ps1|war)(?:/|%2f|%5c|%252f|%255c|;|%3b|%3f|%23|%00|\\.|\\\\|$)',
+			'path' => '(?:\\.|%2e|%252e)(php[0-9]?|phtml|phtm|pht|phps|phar|jsp|jspx|jspf|asp|aspx|asa|cer|cdx|shtml|shtm|cgi|pl|py|sh|bash|exe|bat|cmd|ps1|war)(?:/|%2f|%5c|%252f|%255c|;|%3b|%3f|%23|%2e|%00|\\.|\\\\|$)',
 			'nc' => 1,
 		);
 		$ccExists = $access->findChain(self::TABLE_CC, self::TABLE_CC);
@@ -1273,7 +1276,7 @@ class SecpresetAPI extends API
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $exposeErrors)) {
 			$exposeModels = array('acl_reg_path' => array(
-				'path' => '(^|/)(\.DS_Store|Thumbs\.db|\.htaccess|\.htpasswd|\.user\.ini|\.dockerignore|\.editorconfig|\.gitignore|\.gitattributes|\.npmrc|\.pypirc|\.bash_history|\.git-credentials|\.netrc|\.pgpass|\.my\.cnf|id_dsa|id_ecdsa|id_ed25519|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|composer\.(?:json|lock|phar)|package(?:-lock)?\.json|pnpm-lock\.yaml|bun\.lockb|Jenkinsfile|\.gitlab-ci\.yml|\.travis\.yml|azure-pipelines\.yml|bitbucket-pipelines\.yml|yarn\.lock|web\.config|Dockerfile(?:\..*)?|docker-compose(?:\.override)?\.ya?ml|compose\.ya?ml|id_rsa|\.aws/credentials|\.kube/config|\.docker/config\.json|terraform\.tfstate(?:\.backup)?|error_log|php_errorlog|debug\.log)$|(^|/)(\.idea|\.vscode|__pycache__|\.ssh|\.github|\.gitlab|\.circleci|\.terraform|WEB-INF|META-INF)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)',
+				'path' => '(^|/)(\.DS_Store|Thumbs\.db|\.htaccess|\.htpasswd|\.user\.ini|\.dockerignore|\.editorconfig|\.gitignore|\.gitattributes|\.npmrc|\.pypirc|\.bash_history|\.git-credentials|\.netrc|\.pgpass|\.my\.cnf|id_dsa|id_ecdsa|id_ed25519|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|composer\.(?:json|lock|phar)|package(?:-lock)?\.json|pnpm-lock\.yaml|bun\.lockb|Jenkinsfile|\.gitlab-ci\.yml|\.travis\.yml|azure-pipelines\.yml|bitbucket-pipelines\.yml|yarn\.lock|web\.config|Dockerfile(?:\..*)?|docker-compose(?:\.override)?\.ya?ml|compose\.ya?ml|id_rsa|\.aws/credentials|\.kube/config|\.docker/config\.json|terraform\.tfstate(?:\.backup)?|error_log|php_errorlog|debug\.log|php\.ini|nginx\.conf|httpd\.conf)$|(^|/)(\.idea|\.vscode|__pycache__|\.ssh|\.github|\.gitlab|\.circleci|\.terraform|WEB-INF|META-INF)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)',
 				'nc' => 1,
 			));
 

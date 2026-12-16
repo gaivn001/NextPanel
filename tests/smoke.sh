@@ -234,6 +234,7 @@ integration_check() {
     'X-XSS-Protection:[[:space:]]*0'
     'X-Permitted-Cross-Domain-Policies:[[:space:]]*none'
     'X-Robots-Tag:[[:space:]]*noindex'
+    'Cross-Origin-Opener-Policy:[[:space:]]*same-origin-allow-popups'
     "Content-Security-Policy:[[:space:]]*frame-ancestors 'self'"
     "Content-Security-Policy:.*object-src 'none'"
     "Content-Security-Policy:.*base-uri 'self'"

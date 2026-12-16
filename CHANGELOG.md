@@ -185,6 +185,16 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：MySQL 版本注释绕过、孤立 CR/LF 头注入、PowerShell -c、服务配置暴露与面板 COOP：
+  - Web `sqlPattern()` 新增 MySQL 版本注释绕过规则（`/*!50000union*/`、`/*!50000or*/`、
+    `/*!50000sleep*/` 等），可拦截利用可执行注释拆分关键字的注入载荷。
+  - Web 与 CDN `exploitPattern()` 同步扩展：孤立 `%0a`/`%0d` 后接 `Set-Cookie`/`Location`/
+    `Content-Type`/`Refresh` 的响应头注入，以及 `powershell`/`pwsh` 的 `-c`/`-command` 执行。
+  - Web 防 CC `secpreset_cc_pathinfo_v1` 补丁增加编码点号 `%2e` 截断分隔符，封堵 `.php%2e.css` 等绕过。
+  - Web/CDN 暴露拦截新增 `php.ini`/`nginx.conf`/`httpd.conf` 服务配置。
+  - 面板新增 `Cross-Origin-Opener-Policy: same-origin-allow-popups`，隔离跨源窗口引用降低窗口劫持风险。
+  - Web/CDN 预设版本标记升级为 v18，旧版再应用自动 editChain 刷新既有链；安全页文案同步更新。
+  - 回归：`security_preset_test` 165 PASS、`security_preset_ext_test` 113 PASS。
 - 安全保护：socat/解释器/LOLBins 载荷、CC 点号/空字节截断、日志暴露与 Front-End-Https 校验：
   - Web 与 CDN `exploitPattern()` 同步扩展：`socat ... exec:/system:/tcp:`、`php -r`/`python -c`/
     `perl -e`/`ruby -e`/`node -e` 解释器执行、`mshta`/`rundll32`/`regsvr32`/`wscript`/`cscript`
