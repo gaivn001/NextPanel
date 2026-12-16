@@ -57,6 +57,7 @@ class SecpresetAPI extends API
 	const CHAIN_POISON_XFWDPREFIX = 'secpreset_poison_xfwdprefix_v1';
 	const CHAIN_POISON_XFWDPROTOCOL = 'secpreset_poison_xfwdprotocol_v1';
 	const CHAIN_POISON_XORIGMETHOD = 'secpreset_poison_xorigmethod_v1';
+	const CHAIN_POISON_XORIGSCHEME = 'secpreset_poison_xorigscheme_v1';
 	const CHAIN_PARAM_COUNT = 'secpreset_param_count_v1';
 	const CHAIN_PARAM_NAME = 'secpreset_sql_name_v1';
 	const CHAIN_SQL_COOKIE = 'secpreset_sql_cookie_v1';
@@ -81,7 +82,7 @@ class SecpresetAPI extends API
 	const CHAIN_HTTPS_REDIRECT = 'secpreset_https_redirect_v1';
 	const META_STRICT = 'secpreset_mode_strict_v1';
 	const META_BALANCED = 'secpreset_mode_balanced_v1';
-	const META_VERSION = 'secpreset_version_v13';
+	const META_VERSION = 'secpreset_version_v14';
 
 	const STATIC_EXTS = 'css|js|jpg|jpeg|png|gif|ico|svg|webp|woff|woff2|ttf|eot|map';
 
@@ -260,6 +261,8 @@ class SecpresetAPI extends API
 			'docker\.sock',
 			'fd00:ec2::254',
 			'cmd(?:\.exe)?[[:space:]]+/c[[:space:]]',
+			'(?:eval|assert|system|passthru|shell_exec|popen|proc_open)[[:space:]]*\([^)]{0,120}\$_(?:GET|POST|REQUEST|COOKIE|SERVER)',
+			'%80%0[45]%95',
 			'\{\{[^}]{0,80}__class__',
 			'file:///(?:etc|proc|var|home|root|www)',
 			'(?:;|\|\|?)[[:space:]]*(?:id|whoami|uname|hostname|cat|ls|pwd)(?:[[:space:];|]|$)',
@@ -1200,7 +1203,7 @@ class SecpresetAPI extends API
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $pathErrors)) {
 			$passModels = array('acl_reg_path' => array(
-				'path' => '(^|/)(?:\.|%2e){2}(/|$)|(?:\.|%2e){2}%2f|(?:\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%5c|%252f|%255c|%c0%ae|%c0%af|%e0%80%ae|%ef%bc%8e|%ef%bc%8f|%e2%88%95|%c1%9c|%e0%80%af|%u002e|%u002f|%u005c|%uff0e|%u2215|%u2044|%e3%80%82|%ef%bd%a1|%e2%80%a4|%ef%b9%92|%ef%bc%bc|\x5c|\.{3,}(?:/|\x5c)|%c0%80|%e0%80%80|%25%32%65|%25%32%66|%25%35%63',
+				'path' => '(^|/)(?:\.|%2e){2}(/|$)|(?:\.|%2e){2}%2f|(?:\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%5c|%252f|%255c|%c0%ae|%c0%af|%e0%80%ae|%ef%bc%8e|%ef%bc%8f|%e2%88%95|%c1%9c|%e0%80%af|%u002e|%u002f|%u005c|%uff0e|%u2215|%u2044|%e3%80%82|%ef%bd%a1|%e2%80%a4|%ef%b9%92|%ef%bc%bc|\x5c|\.{3,}(?:/|\x5c)|%c0%80|%e0%80%80|%25%32%65|%25%32%66|%25%35%63|%2525(?:2e|2f|5c)',
 				'nc' => 1,
 			));
 
@@ -1255,7 +1258,7 @@ class SecpresetAPI extends API
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $exposeErrors)) {
 			$exposeModels = array('acl_reg_path' => array(
-				'path' => '(^|/)(\.DS_Store|Thumbs\.db|\.htaccess|\.htpasswd|\.user\.ini|\.dockerignore|\.editorconfig|\.gitignore|\.gitattributes|\.npmrc|\.pypirc|\.bash_history|\.git-credentials|\.netrc|\.pgpass|\.my\.cnf|id_dsa|id_ecdsa|id_ed25519|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|composer\.(?:json|lock|phar)|package(?:-lock)?\.json|pnpm-lock\.yaml|bun\.lockb|Jenkinsfile|\.gitlab-ci\.yml|\.travis\.yml|azure-pipelines\.yml|bitbucket-pipelines\.yml|yarn\.lock|web\.config|Dockerfile(?:\..*)?|docker-compose(?:\.override)?\.ya?ml|compose\.ya?ml|id_rsa|\.aws/credentials|\.kube/config|\.docker/config\.json)$|(^|/)(\.idea|\.vscode|__pycache__|\.ssh|\.github|\.gitlab|\.circleci)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)',
+				'path' => '(^|/)(\.DS_Store|Thumbs\.db|\.htaccess|\.htpasswd|\.user\.ini|\.dockerignore|\.editorconfig|\.gitignore|\.gitattributes|\.npmrc|\.pypirc|\.bash_history|\.git-credentials|\.netrc|\.pgpass|\.my\.cnf|id_dsa|id_ecdsa|id_ed25519|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|composer\.(?:json|lock|phar)|package(?:-lock)?\.json|pnpm-lock\.yaml|bun\.lockb|Jenkinsfile|\.gitlab-ci\.yml|\.travis\.yml|azure-pipelines\.yml|bitbucket-pipelines\.yml|yarn\.lock|web\.config|Dockerfile(?:\..*)?|docker-compose(?:\.override)?\.ya?ml|compose\.ya?ml|id_rsa|\.aws/credentials|\.kube/config|\.docker/config\.json)$|(^|/)(\.idea|\.vscode|__pycache__|\.ssh|\.github|\.gitlab|\.circleci|WEB-INF|META-INF)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)',
 				'nc' => 1,
 			));
 
@@ -1733,6 +1736,7 @@ class SecpresetAPI extends API
 			self::CHAIN_POISON_XORIGURI => 'X-Original-URI',
 			self::CHAIN_POISON_XORIGPROTO => 'X-Original-Proto',
 			self::CHAIN_POISON_XORIGMETHOD => 'X-Original-Method',
+			self::CHAIN_POISON_XORIGSCHEME => 'X-Original-Scheme',
 		);
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $poisonErrors)) {

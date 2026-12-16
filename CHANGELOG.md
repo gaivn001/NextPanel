@@ -185,6 +185,16 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：PHP Webshell/Python pickle 载荷、三重编码路径、WEB-INF/META-INF 暴露、X-Original-Scheme 与面板 CSP frame-src：
+  - Web 与 CDN `exploitPattern()` 同步扩展：PHP 一句话 Webshell（`eval`/`assert`/`system`/`passthru`/
+    `shell_exec`/`popen`/`proc_open` 调用 `$_GET/$_POST/$_REQUEST/$_COOKIE/$_SERVER`）与 Python pickle
+    原始字节 `%80%04%95`/`%80%05%95`。
+  - Web/CDN 路径污染规则补充三重 URL 编码分隔符 `%2525(?:2e|2f|5c)`（`%25252e`/`%25252f`/`%25255c`）。
+  - Web/CDN 暴露拦截补充 `WEB-INF/` 与 `META-INF/` 目录（web.xml、classes、context.xml 等）。
+  - Web 与 CDN 新增 `X-Original-Scheme` 协议覆盖污染头拒绝；CDN 聚合到已有 `xorig` 特性，保持 16 项边缘特性计数不变。
+  - 面板 CSP 追加 `frame-src 'none'`，禁止即便 HTML 被注入也加载外站 iframe。
+  - Web/CDN 预设版本标记升级为 v14，旧版再应用自动 editChain 刷新既有链；安全页文案同步更新。
+  - 回归：`security_preset_test` 149 PASS、`security_preset_ext_test` 100 PASS。
 - 安全保护：.NET/Fastjson/容器逃逸载荷、Overlong NUL/分段双编码路径、.kube/.docker 凭据暴露与面板禁止收录：
   - Web 与 CDN `exploitPattern()` 同步扩展：.NET BinaryFormatter `AAEAAAD/////`、Fastjson/CommonsBeanutils
     `TemplatesImpl`/`JdbcRowSetImpl`、容器 `/proc/1/environ|cmdline` 与 `/proc/self/mountinfo|cgroup`、

@@ -3840,7 +3840,7 @@ if (PHP_SAPI !== 'cli' && !headers_sent()) {
 	   - base-uri 'self'：注入的 <base href=外站> 失效，相对 URL 不被劫持；
 	   - form-action 'self'：注入的 <form action=外站> 无法把数据提交出本 origin。
 	   面板全部表单均为同站提交、无 <base>/<object>/<iframe>，故不影响现有功能。 */
-	header("Content-Security-Policy: frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'");
+	header("Content-Security-Policy: frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'");
 	header('Referrer-Policy: same-origin');
 	header('Permissions-Policy: geolocation=(), microphone=(), camera=()');
 	header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');

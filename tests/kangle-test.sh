@@ -7826,6 +7826,8 @@ grep -Fq "object-src 'none'" "$RT" \
   && grep -Fq "base-uri 'self'" "$RT" \
   && grep -Fq "form-action 'self'" "$RT" \
   && ok "CSP 已加 object-src/base-uri/form-action 纵深指令" || bad "CSP 缺少 object-src/base-uri/form-action 纵深指令"
+grep -Fq "frame-src 'none'" "$RT" \
+  && ok "CSP 已加 frame-src 'none' 禁止注入 iframe 外联" || bad "CSP 缺少 frame-src 'none' 指令"
 
 # ── 面板响应头：关闭旧 XSS 审计器 + 禁止跨域策略文件 ──
 grep -Fq 'X-XSS-Protection: 0' "$RT" \
