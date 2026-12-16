@@ -575,8 +575,24 @@ function functoin_checkon(url,data)
 	});
 
 	/* ---- 宽表：可键盘聚焦后横向滚动 ---- */
+	var tableResizeObserver = null;
+
+	function watchTableResize(box) {
+		if (!window.ResizeObserver || box.__epResizeWatched) {
+			return;
+		}
+		if (!tableResizeObserver) {
+			tableResizeObserver = new ResizeObserver(function () {
+				scheduleTableScan();
+			});
+		}
+		box.__epResizeWatched = true;
+		tableResizeObserver.observe(box);
+	}
+
 	function scanTables() {
 		each(document.querySelectorAll('.ep-table-responsive'), function (box) {
+			watchTableResize(box);
 			var scrollable = box.scrollWidth > box.clientWidth + 2;
 			// 仅在真正需要横向滚动时冻结首列，普通表格不产生多余描边
 			if (scrollable) {

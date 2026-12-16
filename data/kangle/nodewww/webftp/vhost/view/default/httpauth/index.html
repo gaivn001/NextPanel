@@ -48,6 +48,14 @@
             </td>
             <td>{{$httpuser.user|escape}}</td>
           </tr>
+          {{foreachelse}}
+          <tr><td colspan="2">
+            <div class="ep-empty">
+              <div class="ep-empty-icon"><i data-lucide="lock"></i></div>
+              <h4>暂无认证用户</h4>
+              <p>添加用户名与密码后即可为目录开启 HTTP 认证。</p>
+            </div>
+          </td></tr>
           {{/foreach}}
         </tbody>
       </table></div>

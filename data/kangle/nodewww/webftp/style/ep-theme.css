@@ -4695,6 +4695,84 @@ body { font-synthesis: none; }
     transform: none;
   }
 }
+
+/* ---- 30.6d 二次确认弹层（reauth.js）：主题类替代逐次拼接内联样式 ---- */
+.ep-reauth-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow-y: auto;
+  background: oklch(20% 0.02 58 / 55%);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+.ep-reauth-card {
+  width: 420px;
+  max-width: 92vw;
+  max-height: 86vh;
+  overflow: auto;
+  color: var(--color-font-primary);
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  box-shadow: var(--shadow-lg);
+  font-family: var(--font-family-base);
+}
+.ep-reauth-title {
+  padding: 18px 20px 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--color-font-primary);
+}
+.ep-reauth-body {
+  padding: 10px 20px 16px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--color-font-secondary);
+}
+.ep-reauth-body input {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 12px;
+}
+.ep-reauth-error {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--color-danger-text);
+}
+.ep-reauth-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 4px 20px 18px;
+}
+@media (max-width: 480px) {
+  .ep-reauth-overlay { padding: 12px; }
+  .ep-reauth-card { width: 100%; border-radius: 20px 20px 14px 14px; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .ep-reauth-overlay {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+@media (prefers-contrast: more) {
+  .ep-reauth-card { border-color: var(--color-font-secondary); }
+}
+
+/* ---- 30.6e 减少数据偏好：关闭装饰背景与阴影 ---- */
+@media (prefers-reduced-data: reduce) {
+  body { background-image: none; }
+  .ep-sidebar::before,
+  .login-hero-art { display: none; }
+  .ep-card,
+  .ep-stat-card { box-shadow: none; }
+  .ep-header { background: var(--color-bg-elevated); }
+}
 .ep-w-80 { width: 80px; }
 .ep-w-110 { width: 110px; }
 .ep-w-120 { width: 120px; }
@@ -4772,6 +4850,7 @@ input[type="file"]::file-selector-button {
   .ep-toast-host,
   .ep-progress,
   .ep-backtop,
+  .ep-reauth-overlay,
   .modal-overlay,
   .epdlg,
   .no-print,

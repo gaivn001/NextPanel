@@ -2166,6 +2166,64 @@ done
 grep -q 'font-synthesis: none' "$WEB/style/ep-theme.css" \
   && ok "关闭字体合成避免伪粗体渲染" || bad "未关闭字体合成"
 
+# ═══════════════════════════════════════════════════════════════════
+# 6) 渲染与 UI 深水区收口：二次确认弹层主题化、轮询省电、空态与分页语义
+# ═══════════════════════════════════════════════════════════════════
+grep -q '^\.ep-reauth-overlay {' "$WEB/style/ep-theme.css" \
+  && grep -q '^\.ep-reauth-card {' "$WEB/style/ep-theme.css" \
+  && grep -q '^\.ep-reauth-error {' "$WEB/style/ep-theme.css" \
+  && ok "二次确认弹层样式已收敛到主题类" || bad "缺少二次确认弹层主题样式"
+has admin/view/default/common/reauth.js 'ep-reauth-overlay' \
+  && has admin/view/default/common/reauth.js 'ep-reauth-card' \
+  && not_has admin/view/default/common/reauth.js 'style.cssText' \
+  && ok "reauth.js 改用主题类而非逐次拼接内联样式" \
+  || bad "reauth.js 仍逐次拼接大段内联样式"
+has style/dialog.js 'schedulePlace' \
+  && has style/dialog.js 'requestAnimationFrame' \
+  && has style/dialog.js '{ passive: true }' \
+  && ok "弹层跟随定位用 rAF 合帧并被动监听滚动/尺寸" \
+  || bad "弹层跟随滚动仍逐事件读取布局"
+if command -v node >/dev/null 2>&1; then
+  node --check "$WEB/style/dialog.js" >/dev/null 2>&1 \
+    && ok "dialog.js 语法通过" || bad "dialog.js 语法错误"
+fi
+has style/public.js 'tableResizeObserver' \
+  && has style/public.js 'ResizeObserver' \
+  && ok "宽表横向滚动检测接入 ResizeObserver" || bad "宽表仅依赖 window.resize 检测"
+for f in admin/view/default/common/head.html vhost/view/default/common/head.html; do
+  grep -Fq 'meta[name="theme-color"]' "$WEB/$f" \
+    && grep -Fq "prefers-color-scheme: dark" "$WEB/$f" \
+    && ok "$f 主题切换同步浏览器 theme-color" || bad "$f 未同步 theme-color"
+done
+has vhost/view/default/capability/capabilityfrom.html 'visibilitychange' \
+  && has vhost/view/default/capability/capabilityfrom.html 'clearInterval' \
+  && not_has vhost/view/default/capability/capabilityfrom.html 'setInterval(getInfo, 5000)' \
+  && ok "性能分析轮询在隐藏标签页暂停、恢复可见即续采" \
+  || bad "性能分析轮询仍在后台常驻"
+has vhost/view/default/shell.html 'document.createTextNode' \
+  && has vhost/view/default/shell.html 'visibilitychange' \
+  && not_has vhost/view/default/shell.html '</br>' \
+  && ok "命令输出按 DOM 文本渲染且隐藏标签页暂停轮询" \
+  || bad "命令输出仍拼 HTML 或在后台空转"
+for f in admin/view/default/vhostproduct/listVhost.html \
+         admin/view/default/vhostproduct/pageListProduct.html; do
+  has "$f" '<nav class="ep-pagination"' \
+    && has "$f" 'aria-current="page"' \
+    && ok "$f 分页具备导航地标与当前页语义" || bad "$f 分页缺少无障碍语义"
+done
+for f in admin/view/default/docker/list.html \
+         vhost/view/default/banip/addFrom.html \
+         vhost/view/default/whitelist/addFrom.html \
+         vhost/view/default/cron/index.html \
+         vhost/view/default/httpauth/index.html \
+         vhost/view/default/domain/show.html; do
+  has "$f" '{{foreachelse}}' \
+    && has "$f" 'ep-empty' \
+    && ok "$f 空列表具备统一空态" || bad "$f 空列表仍是空白表体"
+done
+grep -q '@media (prefers-reduced-data: reduce)' "$WEB/style/ep-theme.css" \
+  && ok "遵循减少数据偏好关闭装饰背景" || bad "未适配 prefers-reduced-data"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

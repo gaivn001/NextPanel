@@ -23,6 +23,14 @@
             </td>
             <td>{{$row.value|escape}}{{if $row.proto}}&nbsp;({{$row.proto|escape}}){{/if}}&nbsp;[<button type="button" class="ep-linklike" data-ep-call="domain_edit" data-ep-arg0="{{$row.name|escape}}">修改</button>]</td>
           </tr>
+          {{foreachelse}}
+          <tr><td colspan="3">
+            <div class="ep-empty">
+              <div class="ep-empty-icon"><i data-lucide="globe"></i></div>
+              <h4>还没有绑定域名</h4>
+              <p>先把域名解析到服务器，再在下方填写域名完成绑定。</p>
+            </div>
+          </td></tr>
           {{/foreach}}
         </tbody>
       </table></div>

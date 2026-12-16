@@ -1,40 +1,71 @@
 {{include file='common/head.html'}}
 <script>
 var session='{{$session|escape:'javascript'}}';
-function ReplaceAll(strOrg,strFind,strReplace)
+var shellRunning = false;
+var shellTimer = null;
+
+/* 命令输出按文本节点追加：不把原始 stdout 当 HTML 解析，也不再用非法的
+   br 闭合标签与 &nbsp; 替换；空行/缩进保持等宽终端显示。 */
+function append_output(text)
 {
-        var index = 0;
-        while(strOrg.indexOf(strFind,index) != -1)
-        {
-                strOrg = strOrg.replace(strFind,strReplace);
-                index = strOrg.indexOf(strFind,index);
-        }
-        return strOrg
+	var box = document.getElementById('out');
+	if (!box) {
+		return;
+	}
+	var lines = String(text == null ? '' : text).split('\n');
+	var frag = document.createDocumentFragment();
+	for (var i = 0; i < lines.length; i++) {
+		if (i) {
+			frag.appendChild(document.createElement('br'));
+		}
+		frag.appendChild(document.createTextNode(lines[i]));
+	}
+	box.appendChild(frag);
 }
 function check_result(result)
 {
-	var out = result['out'];
-	out = ReplaceAll(out," ","&nbsp;");
-	out = ReplaceAll(out,"\n","</br>");
-	$('#out').append(out);
+	append_output(result['out']);
 	whm_result(result['code']);
+}
+function scheduleQuery(delay)
+{
+	if (shellTimer) {
+		clearTimeout(shellTimer);
+	}
+	shellTimer = setTimeout(function () {
+		shellTimer = null;
+		whm_query();
+	}, delay);
 }
 function whm_query()
 {
-	$.getJSON('?c=shell&a=query&session=' + session,check_result);
+	if (document.hidden) {
+		return;
+	}
+	$.getJSON('?c=shell&a=query&session=' + session, check_result);
 }
 function whm_result(code)
 {
 	$('#status').empty();
 	if (code==201) {
+		shellRunning = true;
 		$('#status').append('<span class="ep-status ep-status-info"></span><span class="badge badge-info">运行中...</span>');
-		setTimeout(whm_query,2000);
+		scheduleQuery(2000);
 	} else if(code==200) {
+		shellRunning = false;
+		if (shellTimer) { clearTimeout(shellTimer); shellTimer = null; }
 		$('#status').append('<span class="ep-status is-success"></span><span class="badge badge-success">完成</span>');
 	} else {
-		$('#status').append('<span class="ep-status ep-status-danger"></span><span class="badge badge-danger">执行错误:'+code+'</span>');
+		shellRunning = false;
+		if (shellTimer) { clearTimeout(shellTimer); shellTimer = null; }
+		$('#status').append('<span class="ep-status ep-status-danger"></span><span class="badge badge-danger">执行错误:' + code + '</span>');
 	}
 }
+document.addEventListener('visibilitychange', function () {
+	if (!document.hidden && shellRunning) {
+		scheduleQuery(0);
+	}
+});
 $(document).ready(function(){
 	var code={{$code|ep_json_for_script}};
 	whm_result(code);

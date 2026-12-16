@@ -43,53 +43,44 @@
 		overlay.setAttribute('role', 'dialog');
 		overlay.setAttribute('aria-modal', 'true');
 		overlay.setAttribute('aria-labelledby', 'epReauthTitle');
-		overlay.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;'
-			+ 'background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;'
-			+ 'z-index:100000;padding:16px;';
+		overlay.className = 'ep-reauth-overlay';
 
 		var card = document.createElement('div');
-		card.style.cssText = 'width:420px;max-width:92vw;background:var(--color-bg-elevated,#fff);'
-			+ 'color:var(--color-font-primary,#0f172a);border:1px solid var(--color-border,#e2e8f0);'
-			+ 'border-radius:12px;box-shadow:0 18px 48px rgba(15,23,42,.24);overflow:hidden;'
-			+ 'font-family:var(--font-family-base,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif);';
+		card.className = 'ep-reauth-card';
+		card.style.background = 'var(--color-bg-elevated,#fff)';
 
 		var header = document.createElement('div');
 		header.id = 'epReauthTitle';
-		header.style.cssText = 'padding:16px 20px 0;font-size:16px;font-weight:600;color:var(--color-font-primary,#0f172a);';
+		header.className = 'ep-reauth-title';
 		header.appendChild(document.createTextNode(opts.title || '安全确认'));
 
 		var body = document.createElement('div');
-		body.style.cssText = 'padding:10px 20px 16px;font-size:13px;line-height:1.7;color:var(--color-font-secondary,#475569);';
+		body.className = 'ep-reauth-body';
 		body.appendChild(document.createTextNode(opts.message || ''));
 
 		var input = document.createElement('input');
 		input.type = 'password';
 		input.autocomplete = 'off';
 		input.placeholder = '请输入面板管理员密码';
-		input.style.cssText = 'width:100%;box-sizing:border-box;margin-top:12px;padding:9px 12px;'
-			+ 'color:var(--color-font-primary,#0f172a);background:var(--color-bg,#fff);'
-			+ 'border:1px solid var(--color-border-hover,#cbd5e1);border-radius:6px;font-size:14px;outline:none;';
 		body.appendChild(input);
 
 		var err = document.createElement('div');
-		err.style.cssText = 'display:none;margin-top:8px;font-size:12px;color:var(--color-danger,#dc2626);';
+		err.className = 'ep-reauth-error';
+		err.hidden = true;
 		body.appendChild(err);
 
 		var footer = document.createElement('div');
-		footer.style.cssText = 'padding:12px 20px 18px;display:flex;justify-content:flex-end;gap:10px;';
+		footer.className = 'ep-reauth-footer';
 
 		var cancel = document.createElement('button');
 		cancel.type = 'button';
+		cancel.className = 'btn btn-sm btn-secondary';
 		cancel.appendChild(document.createTextNode('取消'));
-		cancel.style.cssText = 'padding:8px 16px;border:1px solid var(--color-border,#cbd5e1);'
-			+ 'background:var(--color-bg-elevated,#fff);color:var(--color-font-secondary,#334155);'
-			+ 'border-radius:6px;font-size:13px;cursor:pointer;';
 
 		var ok = document.createElement('button');
 		ok.type = 'button';
+		ok.className = 'btn btn-sm btn-danger';
 		ok.appendChild(document.createTextNode('确认'));
-		ok.style.cssText = 'padding:8px 16px;border:none;background:var(--color-danger,#dc2626);color:#fff;'
-			+ 'border-radius:6px;font-size:13px;cursor:pointer;';
 
 		footer.appendChild(cancel);
 		footer.appendChild(ok);
@@ -134,7 +125,7 @@
 
 			if (!value) {
 				err.textContent = '请输入密码后再确认。';
-				err.style.display = 'block';
+				err.hidden = false;
 				input.focus();
 				return;
 			}

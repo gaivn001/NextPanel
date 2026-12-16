@@ -57,6 +57,14 @@
             <td>{{$row.ip|escape}}</td>
             <td>{{if $row.expire==0}}永久{{else}}{{ceil(($row.expire-time())/60)}}分钟{{/if}}</td>
           </tr>
+          {{foreachelse}}
+          <tr><td colspan="3">
+            <div class="ep-empty">
+              <div class="ep-empty-icon"><i data-lucide="shield-check"></i></div>
+              <h4>暂无白名单 IP</h4>
+              <p>受信任的 IP 或网段会显示在这里，命中时优先放行。</p>
+            </div>
+          </td></tr>
           {{/foreach}}
         </tbody>
       </table></div>
@@ -123,6 +131,14 @@
             <td>{{$row.meth|escape}}</td>
             <td>{{$row.url|escape}}</td>
           </tr>
+          {{foreachelse}}
+          <tr><td colspan="3">
+            <div class="ep-empty">
+              <div class="ep-empty-icon"><i data-lucide="shield-check"></i></div>
+              <h4>暂无 URL 白名单</h4>
+              <p>放行的 URL 会显示在这里，可用于放行误杀的接口。</p>
+            </div>
+          </td></tr>
           {{/foreach}}
         </tbody>
       </table></div>

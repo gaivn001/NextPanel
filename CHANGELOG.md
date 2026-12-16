@@ -185,6 +185,24 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- UI/渲染：二次确认弹层主题化、后台轮询省电与空态/分页语义收口：
+  - `reauth.js` 不再逐次拼接大段 `style.cssText`，改用主题类 `.ep-reauth-overlay` /
+    `.ep-reauth-card` / `.ep-reauth-title` / `.ep-reauth-body` / `.ep-reauth-error` /
+    `.ep-reauth-footer`（按钮复用 `.btn` 体系），补齐窄屏、减少透明度、高对比度与打印
+    隐藏；消除每次弹出时的内联样式解析与主题漂移。
+  - 管理端/用户端头部主题切换同步更新 `meta[name="theme-color"]`，并监听系统明暗切换
+    （`matchMedia('(prefers-color-scheme: dark)')`），浏览器地址栏/状态栏颜色不再与页面
+    主题不一致；新增 `@media (prefers-reduced-data: reduce)` 关闭装饰背景与阴影。
+  - `dialog.js` 跟随定位改为 `schedulePlace()` + `requestAnimationFrame` 合帧，滚动/尺寸
+    监听改为被动事件，销毁时取消未执行帧，避免滚动时逐事件触发强制布局；`public.js`
+    宽表滚动检测接入 `ResizeObserver`，容器尺寸变化也能刷新可滚动标记。
+  - 性能分析页 5s 轮询在标签页隐藏时 `clearInterval` 停止、恢复可见立即采样并重启；
+    `shell.html` 命令输出改用 `createTextNode` + `<br>` 安全渲染（去掉非法 `</br>` 与
+    `&nbsp;` 拼接），并在隐藏标签页暂停递归查询、恢复可见续查。
+  - 分页组件改用 `<nav class="ep-pagination" aria-label="分页">` 并标记
+    `aria-current="page"`；容器/计划任务/HTTP 认证/域名绑定/IP 黑白名单/URL 黑白名单
+    补齐统一 `.ep-empty` 空态，避免空列表出现空白表体。
+  - 回归：`tests/ui-test.sh` 475 PASS、`tests/php/*` 1321 PASS、`smoke.sh --static` 34 PASS。
 - UI/渲染：全站内联样式清零、首屏防闪烁与长页面返回顶部收口：
   - 231 处模板/页面脚本内联样式迁移为主题工具类（宽度、字号、颜色、间距、截断、弹层、
     日志面板、文件管理路径/按钮等），补齐 `.ep-w-32…420`、`.ep-max-w-*`、`.ep-text-xs`、

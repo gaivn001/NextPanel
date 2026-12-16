@@ -183,6 +183,24 @@
 		return this;
 	};
 
+	/* 合帧定位：滚动/尺寸事件可能一帧内触发多次，合并到下一个动画帧再读
+	   锚点矩形，避免每个事件都触发布局读取与定位写入。 */
+	Dialog.prototype.schedulePlace = function () {
+		var self = this;
+
+		if (this._placeFrame) {
+			return;
+		}
+
+		var raf = window.requestAnimationFrame || function (fn) {
+			return window.setTimeout(fn, 16);
+		};
+		this._placeFrame = raf(function () {
+			self._placeFrame = 0;
+			self.place();
+		});
+	};
+
 	/* 贴合锚点元素：旧 artDialog 的 .follow() 在快捷操作里用于把弹层挂在按钮下方。
 	   原生 dialog 没有这个概念，这里按锚点矩形计算并夹取到视口内，
 	   窗口尺寸变化或页面滚动时重新贴合。 */
@@ -206,10 +224,10 @@
 		}
 
 		this.anchorHandler = function () {
-			self.place();
+			self.schedulePlace();
 		};
-		window.addEventListener('resize', this.anchorHandler);
-		window.addEventListener('scroll', this.anchorHandler, true);
+		window.addEventListener('resize', this.anchorHandler, { passive: true });
+		window.addEventListener('scroll', this.anchorHandler, { passive: true, capture: true });
 
 		return this.place();
 	};
@@ -307,6 +325,11 @@
 			window.removeEventListener('resize', this.anchorHandler);
 			window.removeEventListener('scroll', this.anchorHandler, true);
 			this.anchorHandler = null;
+		}
+		if (this._placeFrame) {
+			var cancelFrame = window.cancelAnimationFrame || window.clearTimeout;
+			cancelFrame(this._placeFrame);
+			this._placeFrame = 0;
 		}
 		if (this.el.parentNode) {
 			this.el.parentNode.removeChild(this.el);

@@ -120,6 +120,11 @@ document.addEventListener('DOMContentLoaded', function(){
     } else {
       root.removeAttribute('data-theme');
     }
+    var resolvedDark = theme === 'dark' || (theme === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    var metas = document.querySelectorAll('meta[name="theme-color"]');
+    for (var mi = 0; mi < metas.length; mi++) {
+      metas[mi].setAttribute('content', resolvedDark ? '#0d1019' : '#f7f5f0');
+    }
     var btn = document.getElementById('epThemeToggle');
     var icon = btn ? btn.querySelector('i[data-lucide], svg') : null;
     var label = btn ? btn.querySelector('.theme-label') : null;
@@ -143,6 +148,14 @@ document.addEventListener('DOMContentLoaded', function(){
       var next = themes[(idx + 1) % themes.length];
       applyTheme(next);
     });
+  }
+  if (window.matchMedia) {
+    var schemeMq = window.matchMedia('(prefers-color-scheme: dark)');
+    var syncSystemTheme = function(){
+      if ((localStorage.getItem('ep-theme') || 'auto') === 'auto') applyTheme('auto');
+    };
+    if (schemeMq.addEventListener) schemeMq.addEventListener('change', syncSystemTheme);
+    else if (schemeMq.addListener) schemeMq.addListener(syncSystemTheme);
   }
 
   // 语言下拉：点击面板外部或按 Esc 时收起，避免遮住后续内容

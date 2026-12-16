@@ -30,9 +30,19 @@
                 {{/if}}
               </td>
             </tr>
+          {{foreachelse}}
+            <tr><td colspan="5">
+              <div class="ep-empty">
+                <div class="ep-empty-icon"><i data-lucide="box"></i></div>
+                <h4>暂无业务容器</h4>
+                <p>当前没有需要展示的业务容器，基础设施容器已自动隐藏。</p>
+              </div>
+            </td></tr>
           {{/foreach}}
           {{else}}
-            <tr><td colspan="5" class="text-danger">{{$docker.msg|escape|default:'获取容器列表失败'}}</td></tr>
+            <tr><td colspan="5">
+              <div class="ep-alert ep-alert-danger">{{$docker.msg|escape|default:'获取容器列表失败'}}</div>
+            </td></tr>
           {{/if}}
           </tbody>
         </table>

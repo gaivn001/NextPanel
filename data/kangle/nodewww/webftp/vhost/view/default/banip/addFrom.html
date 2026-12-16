@@ -56,6 +56,14 @@
             <td>{{$row.ip|escape}}</td>
             <td>{{if $row.expire==0}}永久{{else}}{{ceil(($row.expire-time())/60)}}分钟{{/if}}</td>
           </tr>
+          {{foreachelse}}
+          <tr><td colspan="3">
+            <div class="ep-empty">
+              <div class="ep-empty-icon"><i data-lucide="ban"></i></div>
+              <h4>暂无黑名单 IP</h4>
+              <p>添加的 IP 或网段会显示在这里，过期后自动移除。</p>
+            </div>
+          </td></tr>
           {{/foreach}}
         </tbody>
       </table></div>
@@ -121,6 +129,14 @@
             <td>{{$row.meth|escape}}</td>
             <td>{{$row.url|escape}}</td>
           </tr>
+          {{foreachelse}}
+          <tr><td colspan="3">
+            <div class="ep-empty">
+              <div class="ep-empty-icon"><i data-lucide="shield-alert"></i></div>
+              <h4>暂无 URL 黑名单</h4>
+              <p>禁止访问的 URL 会显示在这里，可随时清空。</p>
+            </div>
+          </td></tr>
           {{/foreach}}
         </tbody>
       </table></div>

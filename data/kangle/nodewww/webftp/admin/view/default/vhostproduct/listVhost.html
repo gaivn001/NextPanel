@@ -45,7 +45,7 @@
           <span class="ep-text-danger" id="result"></span>
         </div>
       </div>
-      <div class="ep-pagination">
+      <nav class="ep-pagination" aria-label="分页">
         {{if $page>1}}
         <a href='?c=vhost&a=pageVhost&page=0'>首页</a>
         <a href='?c=vhost&a=pageVhost&page={{$page-1}}'>上一页</a>
@@ -58,9 +58,9 @@
         {{else}}
         <span>下一页</span><span>尾页</span>
         {{/if}}
-        <span>{{$page}}/{{$total_page}}</span>
+        <span aria-current="page">{{$page}}/{{$total_page}}</span>
         <span>共计{{$count}}</span>
-      </div>
+      </nav>
       <div class="ep-table-responsive">
         <table class="table">
           <thead>

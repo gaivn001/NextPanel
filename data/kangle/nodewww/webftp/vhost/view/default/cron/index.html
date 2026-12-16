@@ -25,6 +25,14 @@
             <td>{{$cron.min|escape}} {{$cron.hour|escape}} {{$cron.day|escape}} {{$cron.month|escape}} {{$cron.mday|escape}}</td>
             <td>{{$cron.cmd|escape}}</td>
           </tr>
+          {{foreachelse}}
+          <tr><td colspan="3">
+            <div class="ep-empty">
+              <div class="ep-empty-icon"><i data-lucide="clock"></i></div>
+              <h4>暂无计划任务</h4>
+              <p>在下方填写时间表达式与网址即可创建第一条定时任务。</p>
+            </div>
+          </td></tr>
           {{/foreach}}
         </tbody>
       </table></div>

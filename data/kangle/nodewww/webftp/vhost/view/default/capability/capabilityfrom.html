@@ -39,7 +39,26 @@ $(function () {
       rateChart.addPoint(Number(data.speed) || 0);
     }, 'json');
   }
-  setInterval(getInfo, 5000);
+  var pollTimer = null;
+  function startPolling() {
+    if (pollTimer) { return; }
+    pollTimer = setInterval(function () { getInfo(); }, 5000);
+  }
+  function stopPolling() {
+    if (!pollTimer) { return; }
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) {
+      stopPolling();
+    } else {
+      getInfo();
+      startPolling();
+    }
+  });
+  window.addEventListener('pagehide', stopPolling);
+  startPolling();
 });
 </script>
 
