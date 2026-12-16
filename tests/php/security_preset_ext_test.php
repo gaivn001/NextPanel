@@ -599,6 +599,23 @@ ext_check('CDN 边缘路径规则拦截多点点斜杠绕过',
 	&& preg_match($cdnPathsRe, '/...\\admin') === 1
 	&& preg_match($cdnPathsRe, '/file...name') === 0
 	&& preg_match($cdnPathsRe, '/normal/file.txt') === 0);
+ext_check('CDN 边缘路径规则拦截 Overlong NUL 与分段双重编码分隔符',
+	$cdnPathsRe !== ''
+	&& strpos($cdnPaths, '%c0%80') !== false
+	&& strpos($cdnPaths, '%e0%80%80') !== false
+	&& strpos($cdnPaths, '%25%32%65') !== false
+	&& strpos($cdnPaths, '%25%32%66') !== false
+	&& strpos($cdnPaths, '%25%35%63') !== false
+	&& preg_match($cdnPathsRe, '/a%c0%80b') === 1
+	&& preg_match($cdnPathsRe, '/..%25%32%66etc') === 1
+	&& preg_match($cdnPathsRe, '/normal/file.txt') === 0);
+ext_check('CDN 边缘路径拦截 .kube/config 与 .docker/config.json 凭据暴露',
+	$cdnPathsRe !== ''
+	&& strpos($cdnPaths, '.kube/config') !== false
+	&& strpos($cdnPaths, '.docker/config\\.json') !== false
+	&& preg_match($cdnPathsRe, '/.kube/config') === 1
+	&& preg_match($cdnPathsRe, '/.docker/config.json') === 1
+	&& preg_match($cdnPathsRe, '/normal/file.txt') === 0);
 	$cdnUpload = isset($edgeChains['secpreset_cdn_upload_v1']) ? $edgeChains['secpreset_cdn_upload_v1'] : null;
 	$cdnUploadFile = is_array($cdnUpload) && isset($cdnUpload['models']['mark_post_file']['filename'])
 		? strval($cdnUpload['models']['mark_post_file']['filename']) : '';
@@ -763,6 +780,22 @@ ext_check('CDN 漏洞利用规则同步覆盖带参数 PowerShell/SSTI/反序列
 	&& preg_match($cdnExploitRe, 'Runtime.getRuntime().exec("id")') === 1
 	&& preg_match($cdnExploitRe, 'new java.lang.ProcessBuilder("id")') === 1
 	&& preg_match($cdnExploitRe, 'normal-value') === 0);
+ext_check('CDN 漏洞利用规则同步覆盖 .NET/Fastjson/容器 proc/docker.sock/IMDSv6 与 cmd /c',
+	$cdnExploitVal !== ''
+	&& strpos($cdnExploitVal, 'AAEAAAD/////') !== false
+	&& strpos($cdnExploitVal, 'TemplatesImpl|JdbcRowSetImpl') !== false
+	&& strpos($cdnExploitVal, 'docker\\.sock') !== false
+	&& strpos($cdnExploitVal, 'fd00:ec2::254') !== false
+	&& preg_match($cdnExploitRe, 'AAEAAAD/////AQAAAAAAAAAMAgAAAE') === 1
+	&& preg_match($cdnExploitRe, 'com.sun.rowset.JdbcRowSetImpl') === 1
+	&& preg_match($cdnExploitRe, '/proc/1/environ') === 1
+	&& preg_match($cdnExploitRe, '/proc/self/mountinfo') === 1
+	&& preg_match($cdnExploitRe, '/proc/self/cgroup') === 1
+	&& preg_match($cdnExploitRe, '/var/run/docker.sock') === 1
+	&& preg_match($cdnExploitRe, 'http://[fd00:ec2::254]/latest/meta-data/') === 1
+	&& preg_match($cdnExploitRe, 'cmd /c whoami') === 1
+	&& preg_match($cdnExploitRe, 'cmd.exe /c dir') === 1
+	&& preg_match($cdnExploitRe, 'normal-value') === 0);
 	$respMount = null;
 	$respTable = false;
 	foreach ($GLOBALS['ext_edge_calls'] as $call) {
@@ -832,7 +865,7 @@ ext_check('CDN 全局响应链补充 HSTS 防明文降级劫持',
 	&& strpos($edgeHardChain['models']['mark_add_header#hsts']['val'], 'max-age=31536000') !== false
 	&& intval($edgeHardChain['models']['mark_add_header#hsts']['force']) === 0);
 	ext_check('CDN 边缘预设写入版本标记用于后续升级迁移',
-		isset($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge_meta']['secpreset_cdn_version_v12']));
+		isset($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge_meta']['secpreset_cdn_version_v13']));
 
 	/* 模拟旧版边缘链（缺版本标记、旧规则内容）：再次应用应 editChain 刷新并触发同步 */
 	unset($GLOBALS['ext_edge_state']['tables']['!sec_cdn_edge_meta']);
@@ -863,7 +896,7 @@ ext_check('CDN 全局响应链补充 HSTS 防明文降级劫持',
 		&& in_array('!sec_cdn_edge:secpreset_cdn_upload_v1', $editSeen, true)
 		&& in_array('!sec_cdn_edge_resp:secpreset_cdn_resp_hardening_v1', $editSeen, true)
 		&& strpos($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge']['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'], '%2e%2e') !== false
-		&& isset($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge_meta']['secpreset_cdn_version_v12'])
+		&& isset($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge_meta']['secpreset_cdn_version_v13'])
 		&& isset($rm['edge']['upload'], $rm['edge']['req_nocache'], $rm['edge']['exploit'], $rm['edge']['resp_hardening'])
 		&& count($rm['edge']) === 16
 		&& $syncMig === 1);
@@ -982,6 +1015,14 @@ ext_check('安全页文案说明 X-Forwarded-Protocol/X-Original-Method 与 SSTI
 	&& strpos($tpl, 'FreeMarker') !== false
 	&& strpos($tpl, 'ProcessBuilder') !== false
 	&& strpos($tpl, '....//') !== false);
+ext_check('安全页文案说明 .NET/Fastjson/docker.sock/IMDSv6 与 .kube/.docker 凭据拦截',
+	strpos($tpl, 'BinaryFormatter') !== false
+	&& strpos($tpl, 'TemplatesImpl') !== false
+	&& strpos($tpl, 'docker.sock') !== false
+	&& strpos($tpl, 'fd00:ec2::254') !== false
+	&& strpos($tpl, '.kube') !== false
+	&& strpos($tpl, '.docker') !== false
+	&& strpos($tpl, '%c0%80') !== false);
 $bindApi = (string) @file_get_contents($web . '/framework/api/bind.api.php');
 ext_check('BIND 生成器接入预设渲染与在线应用（含校验/重载）',
 	strpos($bindApi, 'public function renderNamedConf') !== false

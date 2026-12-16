@@ -185,6 +185,16 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：.NET/Fastjson/容器逃逸载荷、Overlong NUL/分段双编码路径、.kube/.docker 凭据暴露与面板禁止收录：
+  - Web 与 CDN `exploitPattern()` 同步扩展：.NET BinaryFormatter `AAEAAAD/////`、Fastjson/CommonsBeanutils
+    `TemplatesImpl`/`JdbcRowSetImpl`、容器 `/proc/1/environ|cmdline` 与 `/proc/self/mountinfo|cgroup`、
+    `docker.sock`、AWS IMDSv6 `fd00:ec2::254`、Windows `cmd /c` 执行特征。
+  - Web/CDN 路径污染规则补充 Overlong NUL（`%c0%80`/`%e0%80%80`）与分段双重编码分隔符
+    （`%25%32%65`/`%25%32%66`/`%25%35%63`）拦截。
+  - Web/CDN 暴露拦截补充 `.kube/config` 与 `.docker/config.json` 凭据文件。
+  - 面板 `runtime.php` 新增 `X-Robots-Tag: noindex, nofollow, noarchive`，降低管理面板被搜索引擎收录与暴露面。
+  - Web/CDN 预设版本标记升级为 v13，旧版再应用自动 editChain 刷新既有链；安全页文案同步更新。
+  - 回归：`security_preset_test` 145 PASS、`security_preset_ext_test` 95 PASS。
 - 安全保护：SSTI/反序列化/Runtime 利用载荷、多点点斜杠路径、X-Forwarded-Protocol/X-Original-Method 与面板指纹/会话熵加固：
   - Web 与 CDN `exploitPattern()` 同步扩展：带参数 PowerShell 编码命令（`-nop -w hidden -enc` 等）、
     FreeMarker `freemarker.template.utility`/Velocity `$class.inspect(` SSTI、SnakeYAML `!!javax./!!java.`

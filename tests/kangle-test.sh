@@ -4048,6 +4048,8 @@ has data/kangle/nodewww/webftp/framework/runtime.php "header_remove('X-Powered-B
   && has data/kangle/nodewww/webftp/framework/runtime.php "session.sid_length" \
   && has data/kangle/nodewww/webftp/framework/runtime.php "session.sid_bits_per_character" \
   && ok "runtime 隐藏 X-Powered-By 并强化会话 ID 熵" || bad "runtime 缺少 X-Powered-By 隐藏或会话 ID 熵加固"
+has data/kangle/nodewww/webftp/framework/runtime.php "X-Robots-Tag: noindex, nofollow, noarchive" \
+  && ok "runtime 下发 X-Robots-Tag 禁止管理面板被搜索引擎收录" || bad "runtime 缺少 X-Robots-Tag"
 
 # ── 登录防暴破（IP 落盘节流，防丢 Cookie 绕过）────────────
 for pat in 'ep_login_guard_check' 'ep_login_guard_fail' 'ep_login_guard_clear' 'LOCK_EX' 'REMOTE_ADDR' 'sha1($scope'; do

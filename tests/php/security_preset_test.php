@@ -408,6 +408,23 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exploitRe, 'Runtime.getRuntime().exec("id")') === 1
 		&& preg_match($exploitRe, 'new java.lang.ProcessBuilder("id")') === 1
 		&& preg_match($exploitRe, 'normal-value') === 0);
+	preset_check('漏洞利用正则扩展覆盖 .NET/Fastjson/容器 proc/docker.sock/IMDSv6 与 cmd /c',
+		is_string($exploit)
+		&& strpos($exploit, 'AAEAAAD/////') !== false
+		&& strpos($exploit, 'TemplatesImpl|JdbcRowSetImpl') !== false
+		&& strpos($exploit, 'docker\\.sock') !== false
+		&& strpos($exploit, 'fd00:ec2::254') !== false
+		&& preg_match($exploitRe, 'AAEAAAD/////AQAAAAAAAAAMAgAAAE') === 1
+		&& preg_match($exploitRe, 'com.sun.rowset.JdbcRowSetImpl') === 1
+		&& preg_match($exploitRe, 'TemplatesImpl') === 1
+		&& preg_match($exploitRe, '/proc/1/environ') === 1
+		&& preg_match($exploitRe, '/proc/self/mountinfo') === 1
+		&& preg_match($exploitRe, '/proc/self/cgroup') === 1
+		&& preg_match($exploitRe, '/var/run/docker.sock') === 1
+		&& preg_match($exploitRe, 'http://[fd00:ec2::254]/latest/meta-data/') === 1
+		&& preg_match($exploitRe, 'cmd /c whoami') === 1
+		&& preg_match($exploitRe, 'cmd.exe /c dir') === 1
+		&& preg_match($exploitRe, 'normal-value') === 0);
 	preset_check('防 CC 挑战页包含引擎占位符与 HTTP 头',
 		strpos($api->challengeHtml(), 'HTTP/1.1 200 OK') === 0
 		&& strpos($api->challengeHtml(), 'cbk_defender_') !== false);
@@ -688,6 +705,16 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($pathGuardRe, '/...\\admin') === 1
 		&& preg_match($pathGuardRe, '/file...name') === 0
 		&& preg_match($pathGuardRe, '/normal/path') === 0);
+	preset_check('路径污染规则拦截 Overlong NUL 与分段双重编码分隔符',
+		$pathGuardRe !== ''
+		&& strpos($pathGuardPath, '%c0%80') !== false
+		&& strpos($pathGuardPath, '%e0%80%80') !== false
+		&& strpos($pathGuardPath, '%25%32%65') !== false
+		&& strpos($pathGuardPath, '%25%32%66') !== false
+		&& strpos($pathGuardPath, '%25%35%63') !== false
+		&& preg_match($pathGuardRe, '/a%c0%80b') === 1
+		&& preg_match($pathGuardRe, '/..%25%32%66etc') === 1
+		&& preg_match($pathGuardRe, '/normal/path') === 0);
 	preset_check('路径污染规则拦截编码换行/回车注入',
 		$pathGuardRe !== ''
 		&& strpos($pathGuardPath, '%0d') !== false
@@ -747,6 +774,13 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exposeRe, '/compose.yml') === 1
 		&& preg_match($exposeRe, '/pnpm-lock.yaml') === 1
 		&& preg_match($exposeRe, '/bun.lockb') === 1
+		&& preg_match($exposeRe, '/normal/file.txt') === 0);
+	preset_check('暴露拦截扩展 .kube/config 与 .docker/config.json 凭据',
+		$exposeRe !== ''
+		&& strpos($exposePath, '.kube/config') !== false
+		&& strpos($exposePath, '.docker/config\\.json') !== false
+		&& preg_match($exposeRe, '/.kube/config') === 1
+		&& preg_match($exposeRe, '/.docker/config.json') === 1
 		&& preg_match($exposeRe, '/normal/file.txt') === 0);
 	$exploitParamChain = isset($chains['secpreset_exploit_param_v1']) ? $chains['secpreset_exploit_param_v1'] : null;
 	$exploitNameChain = isset($chains['secpreset_exploit_name_v1']) ? $chains['secpreset_exploit_name_v1'] : null;
@@ -1101,7 +1135,7 @@ if (class_exists('SecpresetAPI')) {
 	preset_check('未启用 SSL 端口时不写入 HTTP→HTTPS 强制跳转链',
 		!isset($GLOBALS['pf_state']['site1']['chains']['BEGIN']['secpreset_https_redirect_v1']));
 	preset_check('首次应用写入预设版本标记用于后续升级迁移',
-		isset($GLOBALS['pf_state']['site1']['chains']['!sec_preset_meta']['secpreset_version_v12']));
+		isset($GLOBALS['pf_state']['site1']['chains']['!sec_preset_meta']['secpreset_version_v13']));
 
 	$syncCalls = 0;
 	foreach ($GLOBALS['pf_apicalls'] as $a) {
@@ -1377,7 +1411,7 @@ if (class_exists('SecpresetAPI')) {
 	$GLOBALS['pf_apicalls'] = array();
 	$GLOBALS['pf_port'] = '';
 	$up1 = $api->applyToVhost('siteup', 'strict');
-	unset($GLOBALS['pf_state']['siteup']['chains']['!sec_preset_meta']['secpreset_version_v12']);
+	unset($GLOBALS['pf_state']['siteup']['chains']['!sec_preset_meta']['secpreset_version_v13']);
 	$GLOBALS['pf_state']['siteup|response']['chains']['BEGIN']['secpreset_resp_hardening_v1']['models'] = array(
 		'mark_remove_header#server' => array('attr' => 'Server', 'val' => '.*'),
 	);
@@ -1408,7 +1442,7 @@ if (class_exists('SecpresetAPI')) {
 		&& in_array('!sec_preset_deny:secpreset_path_guard_v1', $upEdits, true)
 		&& isset($upHard['mark_remove_header#aspnet'], $upHard['mark_remove_header#generator'])
 		&& strpos($upPath, '%2e%2e') !== false
-		&& isset($GLOBALS['pf_state']['siteup']['chains']['!sec_preset_meta']['secpreset_version_v12'])
+		&& isset($GLOBALS['pf_state']['siteup']['chains']['!sec_preset_meta']['secpreset_version_v13'])
 		&& $upSync === 1);
 	$GLOBALS['pf_calls'] = array();
 	$GLOBALS['pf_apicalls'] = array();
@@ -1497,6 +1531,14 @@ preset_check('安全页文案说明 X-Forwarded-Protocol/X-Original-Method 与 S
 	&& strpos($tpl, 'FreeMarker') !== false
 	&& strpos($tpl, 'ProcessBuilder') !== false
 	&& strpos($tpl, '....//') !== false);
+preset_check('安全页文案说明 .NET/Fastjson/docker.sock/IMDSv6 与 .kube/.docker 凭据拦截',
+	strpos($tpl, 'BinaryFormatter') !== false
+	&& strpos($tpl, 'TemplatesImpl') !== false
+	&& strpos($tpl, 'docker.sock') !== false
+	&& strpos($tpl, 'fd00:ec2::254') !== false
+	&& strpos($tpl, '.kube') !== false
+	&& strpos($tpl, '.docker') !== false
+	&& strpos($tpl, '%c0%80') !== false);
 $vhostApi = (string) @file_get_contents($web . '/framework/api/vhost.api.php');
 preset_check('建站成功后按预设自动套用（失败不阻断建站）',
 	strpos($vhostApi, "'secpreset', 'applyForNewVhost'") !== false
