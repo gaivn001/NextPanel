@@ -20,9 +20,11 @@ class CdnpresetAPI extends API
 	const MODE_OFF = 'off';
 
 	const TABLE_EDGE = '!sec_cdn_edge';
+	const TABLE_EDGE_RESP = '!sec_cdn_edge_resp';
 	const CHAIN_METHOD_PREFIX = 'secpreset_cdn_method_';
 	const CHAIN_SCANNER = 'secpreset_cdn_scanner_v1';
 	const CHAIN_PATHS = 'secpreset_cdn_paths_v1';
+	const CHAIN_RESP_NOCACHE = 'secpreset_cdn_resp_nocache_v1';
 
 	public function presets()
 	{
@@ -96,10 +98,18 @@ class CdnpresetAPI extends API
 	}
 
 	/**
-	 * 本机 host 级 CDN 边缘防护表（!sec_cdn_edge）。
+	 * 本机 host 级 CDN 边缘防护：
+	 *   - 请求侧 !sec_cdn_edge：方法/扫描器/敏感路径/污染与覆盖头拒绝；
+	 *   - 响应侧 !sec_cdn_edge_resp：Set-Cookie 响应打 nocache,nodiskcache，
+	 *     避免 CDN 共享缓存保存个性化响应造成缓存污染。
 	 */
 	private function applyEdgeGuard($cfg)
 	{
+		$featureKeys = array(
+			'trace', 'track', 'connect', 'scanner', 'paths',
+			'xorig', 'xrewrite', 'xmethod', 'xmethod2', 'xhttpmethod', 'xorighost',
+			'resp_nocache',
+		);
 		$out = array(
 			'ok' => true,
 			'changed' => false,
@@ -123,7 +133,7 @@ class CdnpresetAPI extends API
 		$errors = array();
 
 		if (!$this->ensureTable($access, $tableMap, self::TABLE_EDGE, $errors)) {
-			foreach (array('trace', 'track', 'connect', 'scanner', 'paths', 'xorig', 'xrewrite') as $f) {
+			foreach ($featureKeys as $f) {
 				$out['features'][$f] = 'failed';
 			}
 			$out['ok'] = false;
@@ -159,24 +169,26 @@ class CdnpresetAPI extends API
 			'chain' => self::CHAIN_PATHS,
 			'models' => array('acl_reg_path' => array('path' => $cfg['paths'], 'nc' => 1)),
 		);
-		$rules['xorig'] = array(
-			'chain' => 'secpreset_cdn_poison_xorig_v1',
-			'models' => array('acl_header' => array(
-				'header' => 'X-Original-URL',
-				'regex' => 1,
-				'nc' => 1,
-				'val' => '.*',
-			)),
+		$poisonHeaders = array(
+			'xorig' => array('secpreset_cdn_poison_xorig_v1', 'X-Original-URL'),
+			'xrewrite' => array('secpreset_cdn_poison_xrewrite_v1', 'X-Rewrite-URL'),
+			'xmethod' => array('secpreset_cdn_poison_xmethod_v1', 'X-HTTP-Method-Override'),
+			'xmethod2' => array('secpreset_cdn_poison_xmethod2_v1', 'X-Method-Override'),
+			'xhttpmethod' => array('secpreset_cdn_poison_xhttpmethod_v1', 'X-HTTP-Method'),
+			'xorighost' => array('secpreset_cdn_poison_xorighost_v1', 'X-Original-Host'),
 		);
-		$rules['xrewrite'] = array(
-			'chain' => 'secpreset_cdn_poison_xrewrite_v1',
-			'models' => array('acl_header' => array(
-				'header' => 'X-Rewrite-URL',
-				'regex' => 1,
-				'nc' => 1,
-				'val' => '.*',
-			)),
-		);
+
+		foreach ($poisonHeaders as $feature => $def) {
+			$rules[$feature] = array(
+				'chain' => $def[0],
+				'models' => array('acl_header' => array(
+					'header' => $def[1],
+					'regex' => 1,
+					'nc' => 1,
+					'val' => '.*',
+				)),
+			);
+		}
 
 		$states = array();
 		$failed = false;
@@ -226,6 +238,74 @@ class CdnpresetAPI extends API
 				if ($st === 'skipped') {
 					$states[$f] = 'applied';
 				}
+			}
+		}
+
+		/* 全局响应防缓存污染：即使站点尚未同步到 CDN，带 Set-Cookie 的响应
+		 * 也不得进入共享缓存。 */
+		$respAccess = new Access(null, 'response');
+		$respTables = $respAccess->listTable();
+		$respMap = array();
+
+		if (is_array($respTables)) {
+			foreach ($respTables as $t) {
+				if (is_scalar($t)) {
+					$respMap[strval($t)] = true;
+				}
+			}
+		}
+
+		$respErrors = array();
+		$respAdded = false;
+
+		if (!$this->ensureTable($respAccess, $respMap, self::TABLE_EDGE_RESP, $respErrors)) {
+			$states['resp_nocache'] = 'failed';
+			$failed = true;
+			$errors = array_merge($errors, $respErrors);
+		}
+		else {
+			if (!$respAccess->findChain(self::TABLE_EDGE_RESP, self::CHAIN_RESP_NOCACHE)) {
+				$respModels = array(
+					'acl_header' => array(
+						'header' => 'Set-Cookie',
+						'regex' => 1,
+						'nc' => 1,
+						'val' => '.*',
+					),
+					'mark_response_flag' => array('flagvalue' => 'nocache,nodiskcache,'),
+				);
+
+				if ($respAccess->addChain(self::TABLE_EDGE_RESP, array(
+					'action' => 'continue',
+					'name' => self::CHAIN_RESP_NOCACHE,
+				), $respModels)) {
+					$respAdded = true;
+					$out['changed'] = true;
+				}
+				else {
+					$respErrors[] = 'CDN 全局响应防缓存污染规则写入失败';
+				}
+			}
+
+			if (empty($respErrors)) {
+				$respMount = $this->ensureMount($respAccess, self::TABLE_EDGE_RESP, $respErrors);
+
+				if ($respMount === false) {
+					$respErrors[] = '挂载 CDN 全局响应防缓存污染表失败';
+				}
+				else if ($respMount === 'added') {
+					$respAdded = true;
+					$out['changed'] = true;
+				}
+			}
+
+			if (!empty($respErrors)) {
+				$states['resp_nocache'] = 'failed';
+				$failed = true;
+				$errors = array_merge($errors, $respErrors);
+			}
+			else {
+				$states['resp_nocache'] = $respAdded ? 'applied' : 'skipped';
 			}
 		}
 

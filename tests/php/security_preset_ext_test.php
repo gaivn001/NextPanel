@@ -77,37 +77,40 @@ require_once __DIR__ . '/../../data/kangle/nodewww/webftp/framework/api/bind.api
 
 class ExtEdgeFakeAccess
 {
+	private $key;
+
 	public function __construct($vh = null, $access = 'request')
 	{
 		$GLOBALS['ext_access_ctor'][] = array($vh, $access);
+		$this->key = ($access === 'response') ? 'ext_edge_resp_state' : 'ext_edge_state';
 
-		if (!isset($GLOBALS['ext_edge_state'])) {
-			$GLOBALS['ext_edge_state'] = array('tables' => array(), 'chains' => array());
+		if (!isset($GLOBALS[$this->key])) {
+			$GLOBALS[$this->key] = array('tables' => array(), 'chains' => array());
 		}
 	}
 
 	public function listTable()
 	{
-		return array_keys($GLOBALS['ext_edge_state']['tables']);
+		return array_keys($GLOBALS[$this->key]['tables']);
 	}
 
 	public function addTable($table)
 	{
 		$GLOBALS['ext_edge_calls'][] = array('addTable', $table);
-		$GLOBALS['ext_edge_state']['tables'][$table] = true;
+		$GLOBALS[$this->key]['tables'][$table] = true;
 		return true;
 	}
 
 	public function findChain($table, $name)
 	{
-		return !empty($GLOBALS['ext_edge_state']['chains'][$table][$name]);
+		return !empty($GLOBALS[$this->key]['chains'][$table][$name]);
 	}
 
 	public function addChain($table, $arr, $models = null)
 	{
 		$GLOBALS['ext_edge_calls'][] = array('addChain', $table, $arr, $models);
 		$name = isset($arr['name']) ? strval($arr['name']) : '';
-		$GLOBALS['ext_edge_state']['chains'][$table][$name] = array('arr' => $arr, 'models' => $models);
+		$GLOBALS[$this->key]['chains'][$table][$name] = array('arr' => $arr, 'models' => $models);
 		return true;
 	}
 }
@@ -168,6 +171,12 @@ ext_check('严格 BIND 配置包含递归/查询/AXFR/版本/最小响应加固'
 	&& strpos($strictConf, 'allow-transfer { none; };') !== false
 	&& strpos($strictConf, 'version none;') !== false
 	&& strpos($strictConf, 'minimal-responses yes;') !== false);
+ext_check('严格 BIND 配置禁用查询缓存与附加段缓存数据防 DNS 缓存污染',
+	strpos($strictConf, 'allow-query-cache { none; };') !== false
+	&& strpos($strictConf, 'additional-from-auth no;') !== false
+	&& strpos($strictConf, 'additional-from-cache no;') !== false
+	&& strpos($strictConf, 'max-cache-ttl 3600;') !== false
+	&& strpos($strictConf, 'max-ncache-ttl 3600;') !== false);
 ext_check('严格 BIND 配置压缩 ANY 响应与 UDP 报文，降低 DNS 放大风险',
 	strpos($strictConf, 'minimal-any yes;') !== false
 	&& strpos($strictConf, 'max-udp-size 1232;') !== false);
@@ -181,14 +190,20 @@ ext_check('严格 BIND 配置保留 rndc key/controls/include',
 	&& strpos($strictConf, 'controls {') !== false
 	&& strpos($strictConf, 'include "/vhs/bind/etc/ip.conf";') !== false
 	&& strpos($strictConf, 'record.conf') !== false);
-ext_check('均衡配置有基础加固但无 RRL 限速',
+ext_check('均衡配置有基础加固与防缓存污染但无 RRL/TTL 限制',
 	strpos($balancedConf, 'recursion no;') !== false
 	&& strpos($balancedConf, 'version none;') !== false
 	&& strpos($balancedConf, 'minimal-responses yes;') !== false
+	&& strpos($balancedConf, 'allow-query-cache { none; };') !== false
+	&& strpos($balancedConf, 'additional-from-auth no;') !== false
+	&& strpos($balancedConf, 'additional-from-cache no;') !== false
+	&& strpos($balancedConf, 'max-cache-ttl') === false
 	&& strpos($balancedConf, 'rate-limit {') === false);
 ext_check('off/基线保持原有 allow-transfer 127.0.0.1 行为',
 	strpos($offConf, 'allow-transfer  { 127.0.0.1; };') !== false
 	&& strpos($offConf, 'allow-query { any; };') === false
+	&& strpos($offConf, 'allow-query-cache') === false
+	&& strpos($offConf, 'additional-from-auth') === false
 	&& strpos($offConf, 'rate-limit {') === false);
 
 /* ── 2. DnspresetAPI ── */
@@ -199,14 +214,18 @@ if (class_exists('DnspresetAPI')) {
 	$dns = new DnspresetAPI();
 	$dp = $dns->presets();
 	ext_check('DNS 预设包含 strict/balanced', isset($dp['strict'], $dp['balanced']));
-	ext_check('DNS 严格预设功能列表含 RRL/防递归/隐藏版本',
+	ext_check('DNS 严格预设功能列表含 RRL/防递归/隐藏版本/防缓存污染/TTL 限制',
 		isset($dp['strict']['features'])
 		&& in_array('rate_limit', $dp['strict']['features'], true)
 		&& in_array('recursion_off', $dp['strict']['features'], true)
-		&& in_array('hide_version', $dp['strict']['features'], true));
-	ext_check('DNS 均衡预设不含 RRL',
+		&& in_array('hide_version', $dp['strict']['features'], true)
+		&& in_array('cache_pollution_guard', $dp['strict']['features'], true)
+		&& in_array('cache_ttl_cap', $dp['strict']['features'], true));
+	ext_check('DNS 均衡预设不含 RRL/TTL 限制但含防缓存污染',
 		isset($dp['balanced']['features'])
 		&& !in_array('rate_limit', $dp['balanced']['features'], true)
+		&& !in_array('cache_ttl_cap', $dp['balanced']['features'], true)
+		&& in_array('cache_pollution_guard', $dp['balanced']['features'], true)
 		&& in_array('transfer_restrict', $dp['balanced']['features'], true));
 
 	$GLOBALS['ext_api_calls'] = array();
@@ -292,7 +311,7 @@ if (class_exists('CdnpresetAPI')) {
 		is_array($r) && !empty($r['ok']) && !empty($r['changed'])
 		&& intval($r['sites_ok']) === 2 && intval($r['sites_failed']) === 0);
 	ext_check('CDN 预设聚合站点 features + 边缘防护 features',
-		intval($r['features_applied']) === 16 && intval($r['features_skipped']) === 9);
+		intval($r['features_applied']) === 21 && intval($r['features_skipped']) === 9);
 	$siteCalls = 0;
 	foreach ($GLOBALS['ext_api_calls'] as $c) {
 		if ($c[0] === 'secpreset' && $c[1] === 'applyToVhost' && is_array($c[2]) && count($c[2]) === 2 && $c[2][1] === 'strict') {
@@ -341,6 +360,41 @@ if (class_exists('CdnpresetAPI')) {
 		isset($edgeChains['secpreset_cdn_poison_xorig_v1'], $edgeChains['secpreset_cdn_poison_xrewrite_v1'])
 		&& $edgeChains['secpreset_cdn_poison_xorig_v1']['models']['acl_header']['header'] === 'X-Original-URL'
 		&& $edgeChains['secpreset_cdn_poison_xrewrite_v1']['models']['acl_header']['header'] === 'X-Rewrite-URL');
+	ext_check('CDN 边缘防护拒绝方法覆盖头与 Host 覆盖头',
+		isset($edgeChains['secpreset_cdn_poison_xmethod_v1'], $edgeChains['secpreset_cdn_poison_xmethod2_v1'],
+			$edgeChains['secpreset_cdn_poison_xhttpmethod_v1'], $edgeChains['secpreset_cdn_poison_xorighost_v1'])
+		&& $edgeChains['secpreset_cdn_poison_xmethod_v1']['models']['acl_header']['header'] === 'X-HTTP-Method-Override'
+		&& $edgeChains['secpreset_cdn_poison_xmethod2_v1']['models']['acl_header']['header'] === 'X-Method-Override'
+		&& $edgeChains['secpreset_cdn_poison_xhttpmethod_v1']['models']['acl_header']['header'] === 'X-HTTP-Method'
+		&& $edgeChains['secpreset_cdn_poison_xorighost_v1']['models']['acl_header']['header'] === 'X-Original-Host');
+	$respMount = null;
+	$respTable = false;
+	foreach ($GLOBALS['ext_edge_calls'] as $call) {
+		if ($call[0] === 'addTable' && $call[1] === '!sec_cdn_edge_resp') {
+			$respTable = true;
+		}
+		if ($call[0] === 'addChain' && $call[1] === 'BEGIN'
+			&& isset($call[2]['name']) && $call[2]['name'] === '!sec_cdn_edge_resp') {
+			$respMount = $call[2];
+		}
+	}
+	$edgeRespChain = isset($edgeChains['secpreset_cdn_resp_nocache_v1']) ? $edgeChains['secpreset_cdn_resp_nocache_v1'] : null;
+	ext_check('CDN 全局响应防缓存污染链拒绝 Set-Cookie 缓存并挂载全局 response BEGIN',
+		$respTable && is_array($respMount) && $respMount['action'] === 'table:!sec_cdn_edge_resp'
+		&& is_array($edgeRespChain) && $edgeRespChain['table'] === '!sec_cdn_edge_resp'
+		&& $edgeRespChain['arr']['action'] === 'continue'
+		&& isset($edgeRespChain['models']['acl_header'], $edgeRespChain['models']['mark_response_flag'])
+		&& $edgeRespChain['models']['acl_header']['header'] === 'Set-Cookie'
+		&& intval($edgeRespChain['models']['acl_header']['regex']) === 1
+		&& strpos($edgeRespChain['models']['mark_response_flag']['flagvalue'], 'nocache') !== false
+		&& strpos($edgeRespChain['models']['mark_response_flag']['flagvalue'], 'nodiskcache') !== false);
+	$respCtor = false;
+	foreach ($GLOBALS['ext_access_ctor'] as $ctor) {
+		if ($ctor[0] === null && $ctor[1] === 'response') {
+			$respCtor = true;
+		}
+	}
+	ext_check('CDN 边缘响应防护作用于全局 response access', $respCtor);
 
 	/* 幂等重复：站点全 skipped、边缘链已存在、无新同步 */
 	$GLOBALS['ext_api_calls'] = array();
@@ -425,6 +479,10 @@ ext_check('安全页提供 CDN/DNS/全套严格预设按钮',
 	&& strpos($tpl, 'CDN 预设安全保护') !== false
 	&& strpos($tpl, 'DNS 预设安全保护') !== false
 	&& strpos($tpl, '全套严格防御') !== false);
+ext_check('安全页文案说明 DNS 缓存污染与 CDN 污染头/全局响应防缓存',
+	strpos($tpl, '缓存污染') !== false
+	&& strpos($tpl, 'X-HTTP-Method-Override') !== false
+	&& strpos($tpl, 'Set-Cookie') !== false);
 $bindApi = (string) @file_get_contents($web . '/framework/api/bind.api.php');
 ext_check('BIND 生成器接入预设渲染与在线应用（含校验/重载）',
 	strpos($bindApi, 'public function renderNamedConf') !== false

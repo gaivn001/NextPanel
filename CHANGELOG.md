@@ -7,6 +7,24 @@
 ## [Unreleased]
 
 ### Added
+- 安全：深度完善预设安全保护并新增防污染攻击防线（参数污染 / Cookie 注入 / 方法覆盖头 / 响应与 DNS 缓存污染）：
+  - Web 预设新增 `param_guard` 功能（严格 13 项 / 均衡 12 项）：在 `!sec_preset_limit`
+    写入 `mark_param_count`（`max_count` 严格 128 / 均衡 256，GET+POST 同时生效）限制
+    参数炸弹与 HTTP 参数污染（HPP）；`!anti_sql` 新增 `secpreset_sql_name_v1`
+    （`acl_reg_param` 校验参数名）拦截参数名 SQL 注入，以及 `secpreset_sql_cookie_v1`
+    （`acl_header Cookie`）扫描 Cookie 头 SQL 注入。
+  - 污染头拦截扩展至 `X-HTTP-Method-Override`、`X-Method-Override`、`X-HTTP-Method`、
+    `X-Original-Host`（Web 预设与 CDN 边缘表同步覆盖），阻断方法覆盖绕过与 Host 覆盖
+    污染；Web 预设新增请求侧 `secpreset_req_cookie_nocache_v1`，携带 Cookie 的动态请求
+    （静态资源后缀除外）标记 `mark_flag no_cache/no_disk_cache` 绕过共享缓存，防止个性化
+    响应写入共享缓存造成缓存投毒/用户串号。
+  - CDN 边缘新增全局响应访问表 `!sec_cdn_edge_resp`（作用于 `Access(null,'response')`），
+    对 `Set-Cookie` 响应统一打 `nocache,nodiskcache`；边缘防护扩展为 12 项。
+  - DNS 严格/均衡预设新增 `allow-query-cache { none; }`、`additional-from-auth no;`、
+    `additional-from-cache no;` 防 DNS 缓存污染与附加段数据泄露/放大；严格档增加
+    `max-cache-ttl 3600;`、`max-ncache-ttl 3600;` 限制污染缓存存活时间。
+  - 档位切换通过 `editChain` 原子更新参数上限；安全页文案同步说明新增防护。
+  - 回归：`security_preset_test` 70 PASS、`security_preset_ext_test` 46 PASS。
 - 新增「预设安全保护」一键严格防御（默认档）：
   - 管理端「安全设置」页新增预设卡片，一键为全部非 CDN 站点下发 Kangle 访问控制链：
     防 CC（严格 20 次/10 秒 + JS 跳转挑战 + 静态资源后缀白名单）、SQL 注入参数拦截

@@ -42,6 +42,14 @@ class SecpresetAPI extends API
 	const CHAIN_HOST_GUARD = 'secpreset_host_guard_v1';
 	const CHAIN_POISON_XORIG = 'secpreset_poison_xorig_v1';
 	const CHAIN_POISON_XREWRITE = 'secpreset_poison_xrewrite_v1';
+	const CHAIN_POISON_XMETHOD = 'secpreset_poison_xmethod_v1';
+	const CHAIN_POISON_XMETHOD2 = 'secpreset_poison_xmethod2_v1';
+	const CHAIN_POISON_XHTTPMETHOD = 'secpreset_poison_xhttpmethod_v1';
+	const CHAIN_POISON_XORIGHOST = 'secpreset_poison_xorighost_v1';
+	const CHAIN_PARAM_COUNT = 'secpreset_param_count_v1';
+	const CHAIN_PARAM_NAME = 'secpreset_sql_name_v1';
+	const CHAIN_SQL_COOKIE = 'secpreset_sql_cookie_v1';
+	const CHAIN_REQ_COOKIE_NOCACHE = 'secpreset_req_cookie_nocache_v1';
 	const CHAIN_CACHE_GUARD = 'secpreset_resp_nocache_v1';
 	const META_STRICT = 'secpreset_mode_strict_v1';
 	const META_BALANCED = 'secpreset_mode_balanced_v1';
@@ -67,6 +75,7 @@ class SecpresetAPI extends API
 				),
 				'sensitive' => array('vcs', 'env', 'backup'),
 				'ip_rate' => array('request' => 600, 'second' => 10),
+				'param_guard' => array('max_count' => 128),
 				'block_methods' => array('TRACE', 'TRACK', 'CONNECT'),
 				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles',
 			),
@@ -77,6 +86,7 @@ class SecpresetAPI extends API
 				'upload' => array('php', 'phtml', 'phar', 'jsp', 'jspx', 'asp', 'aspx'),
 				'sensitive' => array('vcs', 'env'),
 				'ip_rate' => array('request' => 1200, 'second' => 10),
+				'param_guard' => array('max_count' => 256),
 				'block_methods' => array('TRACE', 'TRACK', 'CONNECT'),
 				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles',
 			),
@@ -641,6 +651,41 @@ class SecpresetAPI extends API
 					}
 				}
 
+				/* 参数名注入（HTTP 参数污染 HPP）：mark_param 只校验参数值，
+				 * 参数名中拼接 SQL 语法会被常规值过滤漏掉。 */
+				if (empty($sqlErrors) && !$access->findChain(self::TABLE_SQL, self::CHAIN_PARAM_NAME)) {
+					if ($access->addChain(self::TABLE_SQL, array(
+						'action' => 'deny',
+						'name' => self::CHAIN_PARAM_NAME,
+					), array('acl_reg_param' => array(
+						'param' => $this->sqlPattern(),
+						'nc' => 1,
+					)))) {
+						$sqlAdded = true;
+					}
+					else {
+						$sqlErrors[] = 'SQL 参数名注入拦截规则写入失败';
+					}
+				}
+
+				/* Cookie 头同样可能被应用拼入查询/日志，需与 GET/POST 值同口径扫描。 */
+				if (empty($sqlErrors) && !$access->findChain(self::TABLE_SQL, self::CHAIN_SQL_COOKIE)) {
+					if ($access->addChain(self::TABLE_SQL, array(
+						'action' => 'deny',
+						'name' => self::CHAIN_SQL_COOKIE,
+					), array('acl_header' => array(
+						'header' => 'Cookie',
+						'regex' => 1,
+						'nc' => 1,
+						'val' => $this->sqlPattern(),
+					)))) {
+						$sqlAdded = true;
+					}
+					else {
+						$sqlErrors[] = 'Cookie SQL 注入拦截规则写入失败';
+					}
+				}
+
 				if (empty($sqlErrors)) {
 					$mount = $this->ensureMount($access, self::TABLE_SQL, $sqlErrors);
 
@@ -857,6 +902,66 @@ class SecpresetAPI extends API
 			$this->applyFeatureState($res, 'ip_rate', $rateAdded ? 'applied' : 'skipped');
 		}
 
+		/* ── 5b. HTTP 参数污染（HPP）/参数炸弹上限（mark_param_count）── */
+		$paramErrors = array();
+		$paramAdded = false;
+		$maxParams = isset($cfg['param_guard']['max_count']) ? intval($cfg['param_guard']['max_count']) : 0;
+
+		if ($maxParams > 0) {
+			if ($this->ensureTable($access, $tableMap, self::TABLE_LIMIT, $paramErrors)) {
+				$paramModels = array(
+					'mark_param_count' => array(
+						'max_count' => $maxParams,
+						'get' => 1,
+						'post' => 1,
+					),
+				);
+				$paramExists = $access->findChain(self::TABLE_LIMIT, self::CHAIN_PARAM_COUNT);
+
+				if (!$paramExists) {
+					if ($access->addChain(self::TABLE_LIMIT, array(
+						'action' => 'deny',
+						'name' => self::CHAIN_PARAM_COUNT,
+					), $paramModels)) {
+						$paramAdded = true;
+					}
+					else {
+						$paramErrors[] = '参数数量上限规则写入失败';
+					}
+				}
+				else if ($updateManaged) {
+					if ($access->editChain(self::TABLE_LIMIT, array(
+						'action' => 'deny',
+						'name' => self::CHAIN_PARAM_COUNT,
+					), $paramModels)) {
+						$paramAdded = true;
+					}
+					else {
+						$paramErrors[] = '参数数量上限规则更新失败';
+					}
+				}
+
+				if (empty($paramErrors)) {
+					$mount = $this->ensureMount($access, self::TABLE_LIMIT, $paramErrors);
+
+					if ($mount === false) {
+						$paramErrors[] = '挂载参数污染防护表失败';
+					}
+					else if ($mount === 'added') {
+						$paramAdded = true;
+					}
+				}
+			}
+		}
+
+		if (!empty($paramErrors)) {
+			$res['errors'] = array_merge($res['errors'], $paramErrors);
+			$this->applyFeatureState($res, 'param_guard', 'failed');
+		}
+		else {
+			$this->applyFeatureState($res, 'param_guard', $paramAdded ? 'applied' : 'skipped');
+		}
+
 		/* ── 6. 危险 HTTP 方法拦截（TRACE/TRACK/CONNECT）──────────── */
 		$methodErrors = array();
 		$methodAdded = false;
@@ -1006,12 +1111,19 @@ class SecpresetAPI extends API
 			$this->applyFeatureState($res, 'host_guard', $hostAdded ? 'applied' : 'skipped');
 		}
 
-		/* ── 9. 污染型重写头拦截（X-Original-URL / X-Rewrite-URL）── */
+		/* ── 9. 污染型重写/覆盖头拦截 ─────────────────────────────
+		 * X-Original-URL / X-Rewrite-URL 可污染路由与缓存；方法覆盖头
+		 * （X-HTTP-Method-Override 等）可绕过按方法下发的防护；X-Original-Host
+		 * 可污染 Host 路由。全部拒绝，避免请求语义被代理/框架二次改写。 */
 		$poisonErrors = array();
 		$poisonAdded = false;
 		$poisonRules = array(
 			self::CHAIN_POISON_XORIG => 'X-Original-URL',
 			self::CHAIN_POISON_XREWRITE => 'X-Rewrite-URL',
+			self::CHAIN_POISON_XMETHOD => 'X-HTTP-Method-Override',
+			self::CHAIN_POISON_XMETHOD2 => 'X-Method-Override',
+			self::CHAIN_POISON_XHTTPMETHOD => 'X-HTTP-Method',
+			self::CHAIN_POISON_XORIGHOST => 'X-Original-Host',
 		);
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $poisonErrors)) {
@@ -1054,7 +1166,10 @@ class SecpresetAPI extends API
 			$this->applyFeatureState($res, 'poison_headers', $poisonAdded ? 'applied' : 'skipped');
 		}
 
-		/* ── 10. 响应缓存防污染：Set-Cookie 响应禁止共享缓存 ─────── */
+		/* ── 10. 响应/请求缓存防污染 ──────────────────────────────
+		 * 响应带 Set-Cookie 禁止共享缓存；请求携带 Cookie 的动态访问同样
+		 * 绕过共享缓存（静态资源后缀除外），防止个性化响应写入共享缓存后
+		 * 被其他访客读取（缓存投毒/用户数据串号）。 */
 		$cacheErrors = array();
 		$cacheAdded = false;
 		$respAccess = new Access($vhost, 'response');
@@ -1078,6 +1193,49 @@ class SecpresetAPI extends API
 			}
 			else {
 				$cacheErrors[] = 'Set-Cookie 防缓存响应链写入失败';
+			}
+		}
+
+		if (empty($cacheErrors)) {
+			if ($this->ensureTable($access, $tableMap, self::TABLE_LIMIT, $cacheErrors)) {
+				if (!$access->findChain(self::TABLE_LIMIT, self::CHAIN_REQ_COOKIE_NOCACHE)) {
+					$reqCacheModels = array(
+						'acl_header' => array(
+							'header' => 'Cookie',
+							'regex' => 1,
+							'nc' => 1,
+							'val' => '.*',
+						),
+						'acl_file_ext' => array(
+							'revers' => 1,
+							'icase' => 1,
+							'split' => '|',
+							'v' => self::STATIC_EXTS,
+						),
+						'mark_flag' => array('no_cache' => 1, 'no_disk_cache' => 1),
+					);
+
+					if ($access->addChain(self::TABLE_LIMIT, array(
+						'action' => 'continue',
+						'name' => self::CHAIN_REQ_COOKIE_NOCACHE,
+					), $reqCacheModels)) {
+						$cacheAdded = true;
+					}
+					else {
+						$cacheErrors[] = 'Cookie 防缓存污染请求链写入失败';
+					}
+				}
+
+				if (empty($cacheErrors)) {
+					$mount = $this->ensureMount($access, self::TABLE_LIMIT, $cacheErrors);
+
+					if ($mount === false) {
+						$cacheErrors[] = '挂载 Cookie 防缓存污染表失败';
+					}
+					else if ($mount === 'added') {
+						$cacheAdded = true;
+					}
+				}
 			}
 		}
 

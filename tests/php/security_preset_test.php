@@ -205,6 +205,10 @@ if (class_exists('SecpresetAPI')) {
 		&& in_array('asp', $presets['strict']['upload'], true));
 	preset_check('严格预设对上传脚本后缀覆盖不少于均衡档',
 		count($presets['strict']['upload']) >= count($presets['balanced']['upload']));
+	preset_check('严格/均衡预设在参数污染上限上分档（128 / 256）',
+		isset($presets['strict']['param_guard'], $presets['balanced']['param_guard'])
+		&& intval($presets['strict']['param_guard']['max_count']) === 128
+		&& intval($presets['balanced']['param_guard']['max_count']) === 256);
 
 	$sql = $api->sqlPattern();
 	preset_check('SQL 注入正则覆盖 union/select/outfile/information_schema',
@@ -227,9 +231,9 @@ if (class_exists('SecpresetAPI')) {
 	$res = $api->applyToVhost('site1', 'strict');
 	preset_check('首次严格应用成功', is_array($res) && !empty($res['ok']));
 	preset_check('首次严格应用标记 changed', !empty($res['changed']));
-	preset_check('首次严格应用 12 项功能全部 applied',
-		isset($res['features']) && count($res['features']) === 12
-		&& count(array_keys($res['features'], 'applied', true)) === 12);
+	preset_check('首次严格应用 13 项功能全部 applied',
+		isset($res['features']) && count($res['features']) === 13
+		&& count(array_keys($res['features'], 'applied', true)) === 13);
 
 	$chains = array();
 	$mounts = array();
@@ -289,6 +293,22 @@ if (class_exists('SecpresetAPI')) {
 		&& $sqlChain['models']['mark_param']['charset'] === 'utf-8'
 		&& intval($sqlChain['models']['mark_param']['get']) === 1
 		&& intval($sqlChain['models']['mark_param']['post']) === 1);
+	$sqlNameChain = isset($chains['secpreset_sql_name_v1']) ? $chains['secpreset_sql_name_v1'] : null;
+	preset_check('SQL 参数名注入（HPP 名称污染）经 acl_reg_param 拒绝',
+		is_array($sqlNameChain) && $sqlNameChain['table'] === '!anti_sql'
+		&& $sqlNameChain['arr']['action'] === 'deny'
+		&& isset($sqlNameChain['models']['acl_reg_param'])
+		&& $sqlNameChain['models']['acl_reg_param']['param'] === $sql
+		&& intval($sqlNameChain['models']['acl_reg_param']['nc']) === 1);
+	$sqlCookieChain = isset($chains['secpreset_sql_cookie_v1']) ? $chains['secpreset_sql_cookie_v1'] : null;
+	preset_check('Cookie 头 SQL 注入/污染经 acl_header 拒绝',
+		is_array($sqlCookieChain) && $sqlCookieChain['table'] === '!anti_sql'
+		&& $sqlCookieChain['arr']['action'] === 'deny'
+		&& isset($sqlCookieChain['models']['acl_header'])
+		&& $sqlCookieChain['models']['acl_header']['header'] === 'Cookie'
+		&& intval($sqlCookieChain['models']['acl_header']['regex']) === 1
+		&& intval($sqlCookieChain['models']['acl_header']['nc']) === 1
+		&& $sqlCookieChain['models']['acl_header']['val'] === $sql);
 
 	$upChain = isset($chains['secpreset_upload_v1']) ? $chains['secpreset_upload_v1'] : null;
 	$upFile = is_array($upChain) && isset($upChain['models']['mark_post_file']['filename'])
@@ -334,6 +354,15 @@ if (class_exists('SecpresetAPI')) {
 		&& strpos($scanChain['models']['acl_header']['val'], 'sqlmap') !== false
 		&& strpos($scanChain['models']['acl_header']['val'], 'nikto') !== false);
 
+	/* 新增：HTTP 参数污染（HPP）/参数炸弹上限 */
+	$paramCountChain = isset($chains['secpreset_param_count_v1']) ? $chains['secpreset_param_count_v1'] : null;
+	preset_check('参数数量上限链写入 mark_param_count（严格 128 且 GET+POST）',
+		is_array($paramCountChain) && $paramCountChain['table'] === '!sec_preset_limit'
+		&& $paramCountChain['arr']['action'] === 'deny'
+		&& isset($paramCountChain['models']['mark_param_count'])
+		&& intval($paramCountChain['models']['mark_param_count']['max_count']) === 128
+		&& intval($paramCountChain['models']['mark_param_count']['get']) === 1
+		&& intval($paramCountChain['models']['mark_param_count']['post']) === 1);
 	/* 新增：Host 白名单 / 污染重写头 / Set-Cookie 防缓存 */
 	$hostGuard = isset($chains['secpreset_host_guard_v1']) ? $chains['secpreset_host_guard_v1'] : null;
 	preset_check('Host 白名单链拒绝未绑定 Host（含端口/泛域名）',
@@ -352,6 +381,26 @@ if (class_exists('SecpresetAPI')) {
 		&& $chains['secpreset_poison_xorig_v1']['models']['acl_header']['header'] === 'X-Original-URL'
 		&& $chains['secpreset_poison_xrewrite_v1']['models']['acl_header']['header'] === 'X-Rewrite-URL'
 		&& $chains['secpreset_poison_xorig_v1']['models']['acl_header']['regex'] === 1);
+	$poisonExtra = array(
+		'secpreset_poison_xmethod_v1' => 'X-HTTP-Method-Override',
+		'secpreset_poison_xmethod2_v1' => 'X-Method-Override',
+		'secpreset_poison_xhttpmethod_v1' => 'X-HTTP-Method',
+		'secpreset_poison_xorighost_v1' => 'X-Original-Host',
+	);
+	$poisonExtraOk = true;
+	foreach ($poisonExtra as $chainName => $headerName) {
+		if (!isset($chains[$chainName])
+			|| $chains[$chainName]['table'] !== '!sec_preset_deny'
+			|| $chains[$chainName]['arr']['action'] !== 'deny'
+			|| !isset($chains[$chainName]['models']['acl_header'])
+			|| $chains[$chainName]['models']['acl_header']['header'] !== $headerName
+			|| intval($chains[$chainName]['models']['acl_header']['regex']) !== 1
+			|| intval($chains[$chainName]['models']['acl_header']['nc']) !== 1
+			|| $chains[$chainName]['models']['acl_header']['val'] !== '.*') {
+			$poisonExtraOk = false;
+		}
+	}
+	preset_check('方法覆盖头与 Host 覆盖头污染请求被拒绝', $poisonExtraOk);
 	$cacheGuard = null;
 	foreach ($GLOBALS['pf_calls'] as $call) {
 		if ($call['method'] === 'addChain' && $call['args'][0] === 'BEGIN'
@@ -365,6 +414,17 @@ if (class_exists('SecpresetAPI')) {
 		&& intval($cacheGuard['acl_header']['regex']) === 1
 		&& strpos($cacheGuard['mark_response_flag']['flagvalue'], 'nocache') !== false
 		&& strpos($cacheGuard['mark_response_flag']['flagvalue'], 'nodiskcache') !== false);
+	$reqCookieCache = isset($chains['secpreset_req_cookie_nocache_v1']) ? $chains['secpreset_req_cookie_nocache_v1'] : null;
+	preset_check('携带 Cookie 的动态请求绕过共享缓存（静态资源除外）',
+		is_array($reqCookieCache) && $reqCookieCache['table'] === '!sec_preset_limit'
+		&& $reqCookieCache['arr']['action'] === 'continue'
+		&& isset($reqCookieCache['models']['acl_header'], $reqCookieCache['models']['acl_file_ext'], $reqCookieCache['models']['mark_flag'])
+		&& $reqCookieCache['models']['acl_header']['header'] === 'Cookie'
+		&& intval($reqCookieCache['models']['acl_header']['regex']) === 1
+		&& intval($reqCookieCache['models']['acl_file_ext']['revers']) === 1
+		&& strpos($reqCookieCache['models']['acl_file_ext']['v'], 'css|js') !== false
+		&& intval($reqCookieCache['models']['mark_flag']['no_cache']) === 1
+		&& intval($reqCookieCache['models']['mark_flag']['no_disk_cache']) === 1);
 
 	$syncCalls = 0;
 	foreach ($GLOBALS['pf_apicalls'] as $a) {
@@ -379,8 +439,8 @@ if (class_exists('SecpresetAPI')) {
 	$GLOBALS['pf_apicalls'] = array();
 	$res2 = $api->applyToVhost('site1', 'strict');
 	preset_check('重复应用成功且 changed=false', is_array($res2) && !empty($res2['ok']) && empty($res2['changed']));
-	preset_check('重复应用 12 项全部 skipped',
-		isset($res2['features']) && count(array_keys($res2['features'], 'skipped', true)) === 12);
+	preset_check('重复应用 13 项全部 skipped',
+		isset($res2['features']) && count(array_keys($res2['features'], 'skipped', true)) === 13);
 	$newAdds = 0;
 	for ($i = $callsBefore; $i < count($GLOBALS['pf_calls']); ++$i) {
 		if ($GLOBALS['pf_calls'][$i]['method'] === 'addChain') {
@@ -395,14 +455,15 @@ if (class_exists('SecpresetAPI')) {
 	$GLOBALS['pf_calls'] = array();
 	$GLOBALS['pf_apicalls'] = array();
 	$mb = $api->applyToVhost('sitemode', 'balanced');
-	preset_check('均衡档首次应用 11 项 applied',
+	preset_check('均衡档首次应用 12 项 applied',
 		is_array($mb) && !empty($mb['ok']) && !empty($mb['changed'])
-		&& count($mb['features']) === 11
-		&& count(array_keys($mb['features'], 'applied', true)) === 11);
+		&& count($mb['features']) === 12
+		&& count(array_keys($mb['features'], 'applied', true)) === 12);
 	$state = $GLOBALS['pf_state']['sitemode']['chains'];
-	preset_check('均衡档防 CC/IP 频控使用均衡阈值且不写备份后缀链',
+	preset_check('均衡档防 CC/IP 频控/参数上限使用均衡阈值且不写备份后缀链',
 		intval($state['!anticc']['!anticc']['models']['mark_anti_cc']['request']) === 50
 		&& intval($state['!sec_preset_limit']['secpreset_ip_rate_v1']['models']['acl_ip_rate']['request']) === 1200
+		&& intval($state['!sec_preset_limit']['secpreset_param_count_v1']['models']['mark_param_count']['max_count']) === 256
 		&& !isset($state['!sec_preset_deny']['secpreset_backup_v1'])
 		&& isset($state['!sec_preset_meta']['secpreset_mode_balanced_v1'])
 		&& !isset($state['!sec_preset_meta']['secpreset_mode_strict_v1']));
@@ -413,18 +474,20 @@ if (class_exists('SecpresetAPI')) {
 	$state = $GLOBALS['pf_state']['sitemode']['chains'];
 	preset_check('均衡→严格升级成功且 changed=true',
 		is_array($ms) && !empty($ms['ok']) && !empty($ms['changed']));
-	preset_check('均衡→严格升级 4 项更新/新增 + 8 项 skipped',
-		isset($ms['features']['anticc'], $ms['features']['upload'], $ms['features']['ip_rate'], $ms['features']['backup'])
+	preset_check('均衡→严格升级 5 项更新/新增 + 8 项 skipped',
+		isset($ms['features']['anticc'], $ms['features']['upload'], $ms['features']['ip_rate'], $ms['features']['backup'], $ms['features']['param_guard'])
 		&& $ms['features']['anticc'] === 'applied'
 		&& $ms['features']['upload'] === 'applied'
 		&& $ms['features']['ip_rate'] === 'applied'
 		&& $ms['features']['backup'] === 'applied'
+		&& $ms['features']['param_guard'] === 'applied'
 		&& count(array_keys($ms['features'], 'skipped', true)) === 8);
 	$strictUpload = isset($state['!anti_up_inject']['secpreset_upload_v1'])
 		? $state['!anti_up_inject']['secpreset_upload_v1']['models']['mark_post_file']['filename'] : '';
-	preset_check('严格档阈值/上传后缀/备份链实际更新到访问控制链',
+	preset_check('严格档阈值/上传后缀/备份链/参数上限实际更新到访问控制链',
 		intval($state['!anticc']['!anticc']['models']['mark_anti_cc']['request']) === 20
 		&& intval($state['!sec_preset_limit']['secpreset_ip_rate_v1']['models']['acl_ip_rate']['request']) === 600
+		&& intval($state['!sec_preset_limit']['secpreset_param_count_v1']['models']['mark_param_count']['max_count']) === 128
 		&& strpos($strictUpload, 'php3') !== false
 		&& isset($state['!sec_preset_deny']['secpreset_backup_v1'])
 		&& isset($state['!sec_preset_meta']['secpreset_mode_strict_v1'])
@@ -438,7 +501,8 @@ if (class_exists('SecpresetAPI')) {
 	preset_check('档位升级通过 editChain 原子更新既有预设链',
 		in_array('!anticc:!anticc', $editMethods, true)
 		&& in_array('!anti_up_inject:secpreset_upload_v1', $editMethods, true)
-		&& in_array('!sec_preset_limit:secpreset_ip_rate_v1', $editMethods, true));
+		&& in_array('!sec_preset_limit:secpreset_ip_rate_v1', $editMethods, true)
+		&& in_array('!sec_preset_limit:secpreset_param_count_v1', $editMethods, true));
 
 	/* 升级后重复严格：不写不删不同步 */
 	$callsBefore = count($GLOBALS['pf_calls']);
@@ -450,9 +514,9 @@ if (class_exists('SecpresetAPI')) {
 			++$writes;
 		}
 	}
-	preset_check('升级后重复严格应用零写入/零同步且 12 项 skipped',
+	preset_check('升级后重复严格应用零写入/零同步且 13 项 skipped',
 		is_array($ms2) && !empty($ms2['ok']) && empty($ms2['changed'])
-		&& count(array_keys($ms2['features'], 'skipped', true)) === 12
+		&& count(array_keys($ms2['features'], 'skipped', true)) === 13
 		&& $writes === 0 && count($GLOBALS['pf_apicalls']) === 0);
 
 	/* 严格→均衡降级：阈值回落、备份后缀链清理、标记切换 */
@@ -464,10 +528,11 @@ if (class_exists('SecpresetAPI')) {
 		? $state['!anti_up_inject']['secpreset_upload_v1']['models']['mark_post_file']['filename'] : '';
 	preset_check('严格→均衡降级更新阈值与上传后缀并清理备份后缀链',
 		is_array($md) && !empty($md['ok']) && !empty($md['changed'])
-		&& count($md['features']) === 11
+		&& count($md['features']) === 12
 		&& intval($state['!anticc']['!anticc']['models']['mark_anti_cc']['request']) === 50
 		&& intval($state['!anticc']['secpreset_cc_pathinfo_v1']['models']['mark_anti_cc']['request']) === 50
 		&& intval($state['!sec_preset_limit']['secpreset_ip_rate_v1']['models']['acl_ip_rate']['request']) === 1200
+		&& intval($state['!sec_preset_limit']['secpreset_param_count_v1']['models']['mark_param_count']['max_count']) === 256
 		&& strpos($balUpload, 'php3') === false
 		&& !isset($state['!sec_preset_deny']['secpreset_backup_v1'])
 		&& isset($state['!sec_preset_meta']['secpreset_mode_balanced_v1'])
@@ -575,12 +640,12 @@ if (class_exists('SecpresetAPI')) {
 	preset_check('applyAll 忽略 CDN/空名并去重，2 个站点全部成功',
 		is_array($all) && !empty($all['success']) && intval($all['total']) === 2
 		&& intval($all['sites_ok']) === 2 && intval($all['sites_failed']) === 0);
-	preset_check('applyAll 汇总 24 项新应用',
-		intval($all['features_applied']) === 24 && intval($all['features_skipped']) === 0);
+	preset_check('applyAll 汇总 26 项新应用',
+		intval($all['features_applied']) === 26 && intval($all['features_skipped']) === 0);
 	$all2 = $api->applyAll('strict');
-	preset_check('applyAll 再次执行幂等 24 项 skipped',
+	preset_check('applyAll 再次执行幂等 26 项 skipped',
 		is_array($all2) && !empty($all2['success'])
-		&& intval($all2['features_applied']) === 0 && intval($all2['features_skipped']) === 24);
+		&& intval($all2['features_applied']) === 0 && intval($all2['features_skipped']) === 26);
 
 	$GLOBALS['pf_vhosts'] = false;
 	$allBad = $api->applyAll('strict');
@@ -617,6 +682,10 @@ preset_check('安全页提供一键严格防御默认按钮与 CSRF 隐藏域',
 	&& strpos($tpl, 'value="strict"') !== false
 	&& strpos($tpl, '一键开启严格防御') !== false
 	&& strpos($tpl, '{{$csrf_field}}') !== false);
+preset_check('安全页文案说明参数污染/方法覆盖头/Cookie 防缓存增强',
+	strpos($tpl, '参数污染') !== false
+	&& strpos($tpl, 'X-HTTP-Method-Override') !== false
+	&& strpos($tpl, 'Cookie') !== false);
 $vhostApi = (string) @file_get_contents($web . '/framework/api/vhost.api.php');
 preset_check('建站成功后按预设自动套用（失败不阻断建站）',
 	strpos($vhostApi, "'secpreset', 'applyForNewVhost'") !== false

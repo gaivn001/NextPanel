@@ -875,14 +875,21 @@ class BindAPI extends API
 
 		if ($mode === 'strict' || $mode === 'balanced') {
 			$string .= "\t\tallow-query { any; };\n";
+			/* 纯权威服务器不需要查询缓存：关闭 allow-query-cache 并禁止把
+			 * 缓存/权威附加段带入响应，降低缓存污染与附加段放大风险。 */
+			$string .= "\t\tallow-query-cache { none; };\n";
 			$string .= "\t\tallow-recursion { none; };\n";
 			$string .= "\t\tallow-transfer { none; };\n";
 			$string .= "\t\tversion none;\n";
 			$string .= "\t\tminimal-responses yes;\n";
+			$string .= "\t\tadditional-from-auth no;\n";
+			$string .= "\t\tadditional-from-cache no;\n";
 
 			if ($mode === 'strict') {
 				$string .= "\t\tminimal-any yes;\n";
 				$string .= "\t\tmax-udp-size 1232;\n";
+				$string .= "\t\tmax-cache-ttl 3600;\n";
+				$string .= "\t\tmax-ncache-ttl 3600;\n";
 				$string .= "\t\trate-limit {\n";
 				$string .= "\t\t\tresponses-per-second 5;\n";
 				$string .= "\t\t\tnxdomains-per-second 5;\n";
