@@ -118,6 +118,28 @@ class PresetFakeAccess
 		$s['chains'][$table][$name] = array('arr' => $arr, 'models' => $models);
 		return true;
 	}
+
+	public function editChain($table, $arr, $models = null)
+	{
+		$this->record('editChain', array($table, $arr, $models));
+		$s = &$this->st();
+		$name = isset($arr['name']) ? strval($arr['name']) : '';
+
+		if (in_array($table . '|' . $name, $s['fail_chains'], true)) {
+			return false;
+		}
+
+		$s['chains'][$table][$name] = array('arr' => $arr, 'models' => $models);
+		return true;
+	}
+
+	public function delChainByName($table, $name)
+	{
+		$this->record('delChainByName', array($table, $name));
+		$s = &$this->st();
+		unset($s['chains'][$table][$name]);
+		return true;
+	}
 }
 
 class Access extends PresetFakeAccess
@@ -230,6 +252,17 @@ if (class_exists('SecpresetAPI')) {
 		&& strpos(strval($cc['models']['acl_file_ext']['v']), 'css|js') !== false
 		&& intval($cc['models']['acl_file_ext']['revers']) === 1);
 
+	$ccPath = isset($chains['secpreset_cc_pathinfo_v1']) ? $chains['secpreset_cc_pathinfo_v1'] : null;
+	preset_check('防 CC 静态白名单 PATH_INFO 绕过补丁链已写入',
+		is_array($ccPath) && $ccPath['table'] === '!anticc'
+		&& $ccPath['arr']['action'] === 'continue'
+		&& isset($ccPath['models']['acl_file_ext'], $ccPath['models']['acl_reg_path'], $ccPath['models']['mark_anti_cc'])
+		&& empty($ccPath['models']['acl_file_ext']['revers'])
+		&& strpos($ccPath['models']['acl_file_ext']['v'], 'css|js') !== false
+		&& strpos($ccPath['models']['acl_reg_path']['path'], '(php') !== false
+		&& intval($ccPath['models']['mark_anti_cc']['request']) === 20
+		&& intval($ccPath['models']['mark_anti_cc']['second']) === 10);
+
 	$sqlChain = isset($chains['secpreset_sql_v1']) ? $chains['secpreset_sql_v1'] : null;
 	preset_check('SQL 链写入 mark_param（utf-8 GET+POST 拦截）',
 		is_array($sqlChain) && $sqlChain['table'] === '!anti_sql'
@@ -253,7 +286,8 @@ if (class_exists('SecpresetAPI')) {
 	preset_check('敏感路径链包含 VCS/.env/备份后缀并动作 deny',
 		isset($chains['secpreset_vcs_v1'], $chains['secpreset_env_v1'], $chains['secpreset_backup_v1'])
 		&& $chains['secpreset_vcs_v1']['arr']['action'] === 'deny'
-		&& strpos($chains['secpreset_vcs_v1']['models']['acl_reg_path']['path'], '(git|svn') !== false
+		&& strpos($chains['secpreset_vcs_v1']['models']['acl_reg_path']['path'], '.git') !== false
+		&& strpos($chains['secpreset_vcs_v1']['models']['acl_reg_path']['path'], '.svn') !== false
 		&& strpos($chains['secpreset_env_v1']['models']['acl_reg_path']['path'], '.env') !== false
 		&& strpos($chains['secpreset_backup_v1']['models']['acl_reg_path']['path'], '(bak|') !== false);
 	/* 新增：连接层 DDoS 频率上限（非静态请求） */
@@ -306,6 +340,96 @@ if (class_exists('SecpresetAPI')) {
 	}
 	preset_check('重复应用零新增写链', $newAdds === 0);
 	preset_check('重复应用零同步触发', count($GLOBALS['pf_apicalls']) === 0);
+
+	/* ── 档位切换：balanced → strict → strict（幂等）→ balanced ── */
+	$GLOBALS['pf_state'] = array();
+	$GLOBALS['pf_calls'] = array();
+	$GLOBALS['pf_apicalls'] = array();
+	$mb = $api->applyToVhost('sitemode', 'balanced');
+	preset_check('均衡档首次应用 8 项 applied',
+		is_array($mb) && !empty($mb['ok']) && !empty($mb['changed'])
+		&& count($mb['features']) === 8
+		&& count(array_keys($mb['features'], 'applied', true)) === 8);
+	$state = $GLOBALS['pf_state']['sitemode']['chains'];
+	preset_check('均衡档防 CC/IP 频控使用均衡阈值且不写备份后缀链',
+		intval($state['!anticc']['!anticc']['models']['mark_anti_cc']['request']) === 50
+		&& intval($state['!sec_preset_limit']['secpreset_ip_rate_v1']['models']['acl_ip_rate']['request']) === 1200
+		&& !isset($state['!sec_preset_deny']['secpreset_backup_v1'])
+		&& isset($state['!sec_preset_meta']['secpreset_mode_balanced_v1'])
+		&& !isset($state['!sec_preset_meta']['secpreset_mode_strict_v1']));
+
+	$GLOBALS['pf_calls'] = array();
+	$GLOBALS['pf_apicalls'] = array();
+	$ms = $api->applyToVhost('sitemode', 'strict');
+	$state = $GLOBALS['pf_state']['sitemode']['chains'];
+	preset_check('均衡→严格升级成功且 changed=true',
+		is_array($ms) && !empty($ms['ok']) && !empty($ms['changed']));
+	preset_check('均衡→严格升级 4 项更新/新增 + 5 项 skipped',
+		isset($ms['features']['anticc'], $ms['features']['upload'], $ms['features']['ip_rate'], $ms['features']['backup'])
+		&& $ms['features']['anticc'] === 'applied'
+		&& $ms['features']['upload'] === 'applied'
+		&& $ms['features']['ip_rate'] === 'applied'
+		&& $ms['features']['backup'] === 'applied'
+		&& count(array_keys($ms['features'], 'skipped', true)) === 5);
+	$strictUpload = isset($state['!anti_up_inject']['secpreset_upload_v1'])
+		? $state['!anti_up_inject']['secpreset_upload_v1']['models']['mark_post_file']['filename'] : '';
+	preset_check('严格档阈值/上传后缀/备份链实际更新到访问控制链',
+		intval($state['!anticc']['!anticc']['models']['mark_anti_cc']['request']) === 20
+		&& intval($state['!sec_preset_limit']['secpreset_ip_rate_v1']['models']['acl_ip_rate']['request']) === 600
+		&& strpos($strictUpload, 'php3') !== false
+		&& isset($state['!sec_preset_deny']['secpreset_backup_v1'])
+		&& isset($state['!sec_preset_meta']['secpreset_mode_strict_v1'])
+		&& !isset($state['!sec_preset_meta']['secpreset_mode_balanced_v1']));
+	$editMethods = array();
+	foreach ($GLOBALS['pf_calls'] as $call) {
+		if ($call['method'] === 'editChain') {
+			$editMethods[] = $call['args'][0] . ':' . (isset($call['args'][1]['name']) ? $call['args'][1]['name'] : '');
+		}
+	}
+	preset_check('档位升级通过 editChain 原子更新既有预设链',
+		in_array('!anticc:!anticc', $editMethods, true)
+		&& in_array('!anti_up_inject:secpreset_upload_v1', $editMethods, true)
+		&& in_array('!sec_preset_limit:secpreset_ip_rate_v1', $editMethods, true));
+
+	/* 升级后重复严格：不写不删不同步 */
+	$callsBefore = count($GLOBALS['pf_calls']);
+	$GLOBALS['pf_apicalls'] = array();
+	$ms2 = $api->applyToVhost('sitemode', 'strict');
+	$writes = 0;
+	for ($i = $callsBefore; $i < count($GLOBALS['pf_calls']); ++$i) {
+		if (in_array($GLOBALS['pf_calls'][$i]['method'], array('addChain', 'editChain', 'delChainByName'), true)) {
+			++$writes;
+		}
+	}
+	preset_check('升级后重复严格应用零写入/零同步且 9 项 skipped',
+		is_array($ms2) && !empty($ms2['ok']) && empty($ms2['changed'])
+		&& count(array_keys($ms2['features'], 'skipped', true)) === 9
+		&& $writes === 0 && count($GLOBALS['pf_apicalls']) === 0);
+
+	/* 严格→均衡降级：阈值回落、备份后缀链清理、标记切换 */
+	$GLOBALS['pf_calls'] = array();
+	$GLOBALS['pf_apicalls'] = array();
+	$md = $api->applyToVhost('sitemode', 'balanced');
+	$state = $GLOBALS['pf_state']['sitemode']['chains'];
+	$balUpload = isset($state['!anti_up_inject']['secpreset_upload_v1'])
+		? $state['!anti_up_inject']['secpreset_upload_v1']['models']['mark_post_file']['filename'] : '';
+	preset_check('严格→均衡降级更新阈值与上传后缀并清理备份后缀链',
+		is_array($md) && !empty($md['ok']) && !empty($md['changed'])
+		&& count($md['features']) === 8
+		&& intval($state['!anticc']['!anticc']['models']['mark_anti_cc']['request']) === 50
+		&& intval($state['!anticc']['secpreset_cc_pathinfo_v1']['models']['mark_anti_cc']['request']) === 50
+		&& intval($state['!sec_preset_limit']['secpreset_ip_rate_v1']['models']['acl_ip_rate']['request']) === 1200
+		&& strpos($balUpload, 'php3') === false
+		&& !isset($state['!sec_preset_deny']['secpreset_backup_v1'])
+		&& isset($state['!sec_preset_meta']['secpreset_mode_balanced_v1'])
+		&& !isset($state['!sec_preset_meta']['secpreset_mode_strict_v1']));
+	$syncCount = 0;
+	foreach ($GLOBALS['pf_apicalls'] as $a) {
+		if ($a[0] === 'vhost' && $a[1] === 'updateVhostSyncseq') {
+			++$syncCount;
+		}
+	}
+	preset_check('档位切换触发一次站点同步', $syncCount === 1);
 
 	/* ── 部分失败如实报告 ── */
 	$GLOBALS['pf_state'] = array();

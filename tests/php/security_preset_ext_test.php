@@ -168,6 +168,9 @@ ext_check('严格 BIND 配置包含递归/查询/AXFR/版本/最小响应加固'
 	&& strpos($strictConf, 'allow-transfer { none; };') !== false
 	&& strpos($strictConf, 'version none;') !== false
 	&& strpos($strictConf, 'minimal-responses yes;') !== false);
+ext_check('严格 BIND 配置压缩 ANY 响应与 UDP 报文，降低 DNS 放大风险',
+	strpos($strictConf, 'minimal-any yes;') !== false
+	&& strpos($strictConf, 'max-udp-size 1232;') !== false);
 ext_check('严格 BIND 配置启用 RRL 响应限速',
 	strpos($strictConf, 'rate-limit {') !== false
 	&& strpos($strictConf, 'responses-per-second 5;') !== false

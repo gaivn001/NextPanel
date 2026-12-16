@@ -28,6 +28,7 @@ class SecpresetAPI extends API
 	const TABLE_UPLOAD = '!anti_up_inject';
 	const TABLE_DENY = '!sec_preset_deny';
 	const TABLE_LIMIT = '!sec_preset_limit';
+	const TABLE_META = '!sec_preset_meta';
 
 	const CHAIN_SQL = 'secpreset_sql_v1';
 	const CHAIN_UPLOAD = 'secpreset_upload_v1';
@@ -37,6 +38,9 @@ class SecpresetAPI extends API
 	const CHAIN_IP_RATE = 'secpreset_ip_rate_v1';
 	const CHAIN_SCANNER = 'secpreset_scanner_v1';
 	const CHAIN_METHOD_PREFIX = 'secpreset_method_';
+	const CHAIN_CC_PATHINFO = 'secpreset_cc_pathinfo_v1';
+	const META_STRICT = 'secpreset_mode_strict_v1';
+	const META_BALANCED = 'secpreset_mode_balanced_v1';
 
 	const STATIC_EXTS = 'css|js|jpg|jpeg|png|gif|ico|svg|webp|woff|woff2|ttf|eot|map';
 
@@ -195,6 +199,82 @@ class SecpresetAPI extends API
 	}
 
 	/**
+	 * 读取当前站点由预设写入的模式标记。
+	 *
+	 * 标记链放在独立的 !sec_preset_meta 表（不挂 BEGIN，不参与请求匹配），
+	 * 仅用于识别预设档位切换（balanced→strict / strict→balanced），
+	 * 以便原子更新预设管理的链阈值而不是误以为「链已存在」而跳过。
+	 *
+	 * @return string strict|balanced|conflict|''（无标记）
+	 */
+	private function currentPresetMarker($access, $tableMap)
+	{
+		if (!isset($tableMap[self::TABLE_META])) {
+			return '';
+		}
+
+		$strict = $access->findChain(self::TABLE_META, self::META_STRICT);
+		$balanced = $access->findChain(self::TABLE_META, self::META_BALANCED);
+
+		if ($strict && !$balanced) {
+			return self::MODE_STRICT;
+		}
+
+		if ($balanced && !$strict) {
+			return self::MODE_BALANCED;
+		}
+
+		if ($strict && $balanced) {
+			return 'conflict';
+		}
+
+		return '';
+	}
+
+	/**
+	 * 全部功能成功后写入/切换模式标记并清理旧标记。
+	 */
+	private function updateModeMarker($access, &$tableMap, $mode, &$res)
+	{
+		$errors = array();
+
+		if (!$this->ensureTable($access, $tableMap, self::TABLE_META, $errors)) {
+			$res['errors'] = array_merge($res['errors'], $errors);
+			$res['ok'] = false;
+			return;
+		}
+
+		$target = $mode === self::MODE_STRICT ? self::META_STRICT : self::META_BALANCED;
+		$other = $mode === self::MODE_STRICT ? self::META_BALANCED : self::META_STRICT;
+
+		if (!$access->findChain(self::TABLE_META, $target)) {
+			if ($access->addChain(self::TABLE_META, array(
+				'action' => 'continue',
+				'name' => $target,
+			))) {
+				$res['changed'] = true;
+			}
+			else {
+				$errors[] = '记录预设模式标记失败';
+			}
+		}
+
+		if (empty($errors) && $access->findChain(self::TABLE_META, $other)) {
+			if ($access->delChainByName(self::TABLE_META, $other)) {
+				$res['changed'] = true;
+			}
+			else {
+				$errors[] = '清理旧预设模式标记失败';
+			}
+		}
+
+		if (!empty($errors)) {
+			$res['errors'] = array_merge($res['errors'], $errors);
+			$res['ok'] = false;
+		}
+	}
+
+	/**
 	 * 为单个站点应用安全预设（幂等）。
 	 *
 	 * @param string $vhost 站点名
@@ -239,29 +319,51 @@ class SecpresetAPI extends API
 			}
 		}
 
+		$currentMarker = $this->currentPresetMarker($access, $tableMap);
+		$modeChanged = ($currentMarker !== $mode);
+		// 模式切换时预设管理的独立链（上传/频控等）必须原子更新到新档位；
+		// !anticc 与用户面板共用同名链，仅在确有预设标记（或双标记冲突）时更新，
+		// 避免首次应用覆盖站点既有的自定义 CC 配置。
+		$updateManaged = $modeChanged;
+		$updateCC = ($currentMarker !== '' && $currentMarker !== $mode);
+
 		/* ── 1. 防 CC ─────────────────────────────────────────── */
 		$ccErrors = array();
 		$ccAdded = false;
+		$ccModels = array(
+			'mark_anti_cc' => array(
+				'request' => intval($cfg['cc']['request']),
+				'second' => intval($cfg['cc']['second']),
+				'wl' => 1,
+				'fix_url' => 1,
+				'skip_cache' => 1,
+				'msg' => $this->challengeHtml(),
+			),
+			'acl_file_ext' => array(
+				'revers' => 1,
+				'icase' => 1,
+				'split' => '|',
+				'v' => self::STATIC_EXTS,
+			),
+		);
+		/* 防 CC 静态白名单绕过补洞：/index.php/foo.css 这类 PATH_INFO 伪静态
+		 * 路径会被 acl_file_ext 命中而跳过主防 CC 链。这里追加仅匹配
+		 * 「静态后缀 + 路径中含动态脚本」的链，仍执行同等 mark_anti_cc 挑战。 */
+		$ccPathModels = $ccModels;
+		$ccPathModels['acl_file_ext'] = array(
+			'icase' => 1,
+			'split' => '|',
+			'v' => self::STATIC_EXTS,
+		);
+		$ccPathModels['acl_reg_path'] = array(
+			'path' => '\\.(php[0-9]?|phtml|phar|jsp|jspx|asp|aspx|cgi|pl|py)(/|$)',
+			'nc' => 1,
+		);
+		$ccExists = $access->findChain(self::TABLE_CC, self::TABLE_CC);
+		$ccPathExists = $access->findChain(self::TABLE_CC, self::CHAIN_CC_PATHINFO);
 
-		if (!$access->findChain(self::TABLE_CC, self::TABLE_CC)) {
+		if (!$ccExists) {
 			if ($this->ensureTable($access, $tableMap, self::TABLE_CC, $ccErrors)) {
-				$ccModels = array(
-					'mark_anti_cc' => array(
-						'request' => intval($cfg['cc']['request']),
-						'second' => intval($cfg['cc']['second']),
-						'wl' => 1,
-						'fix_url' => 1,
-						'skip_cache' => 1,
-						'msg' => $this->challengeHtml(),
-					),
-					'acl_file_ext' => array(
-						'revers' => 1,
-						'icase' => 1,
-						'split' => '|',
-						'v' => self::STATIC_EXTS,
-					),
-				);
-
 				if ($access->addChain(self::TABLE_CC, array('action' => 'continue', 'name' => self::TABLE_CC), $ccModels)) {
 					$ccAdded = true;
 				}
@@ -270,8 +372,44 @@ class SecpresetAPI extends API
 				}
 			}
 		}
+		else if ($updateCC) {
+			/* 预设档位切换：用 edit_chain 按名原子更新阈值与防 CC 配置。 */
+			if ($access->editChain(self::TABLE_CC, array('action' => 'continue', 'name' => self::TABLE_CC), $ccModels)) {
+				$ccAdded = true;
+			}
+			else {
+				$ccErrors[] = '防CC规则更新失败';
+			}
+		}
 		else {
 			$ccAdded = false;
+		}
+
+		if (empty($ccErrors)) {
+			if (!$ccPathExists) {
+				if ($this->ensureTable($access, $tableMap, self::TABLE_CC, $ccErrors)) {
+					if ($access->addChain(self::TABLE_CC, array(
+						'action' => 'continue',
+						'name' => self::CHAIN_CC_PATHINFO,
+					), $ccPathModels)) {
+						$ccAdded = true;
+					}
+					else {
+						$ccErrors[] = '防CC伪静态绕过补丁链写入失败';
+					}
+				}
+			}
+			else if ($updateCC) {
+				if ($access->editChain(self::TABLE_CC, array(
+					'action' => 'continue',
+					'name' => self::CHAIN_CC_PATHINFO,
+				), $ccPathModels)) {
+					$ccAdded = true;
+				}
+				else {
+					$ccErrors[] = '防CC伪静态绕过补丁链更新失败';
+				}
+			}
 		}
 
 		$ccOk = empty($ccErrors);
@@ -349,18 +487,31 @@ class SecpresetAPI extends API
 		$upAdded = false;
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_UPLOAD, $upErrors)) {
-			if (!$access->findChain(self::TABLE_UPLOAD, self::CHAIN_UPLOAD)) {
-				$exts = isset($cfg['upload']) && is_array($cfg['upload']) ? $cfg['upload'] : array();
-				$pattern = '\\.(' . implode('|', array_map('strval', $exts)) . ')$';
+			$exts = isset($cfg['upload']) && is_array($cfg['upload']) ? $cfg['upload'] : array();
+			$pattern = '\\.(' . implode('|', array_map('strval', $exts)) . ')$';
+			$upModels = array('mark_post_file' => array('filename' => $pattern, 'icase' => 1));
+			$upExists = $access->findChain(self::TABLE_UPLOAD, self::CHAIN_UPLOAD);
 
+			if (!$upExists) {
 				if ($access->addChain(self::TABLE_UPLOAD, array(
 					'action' => 'deny',
 					'name' => self::CHAIN_UPLOAD,
-				), array('mark_post_file' => array('filename' => $pattern, 'icase' => 1)))) {
+				), $upModels)) {
 					$upAdded = true;
 				}
 				else {
 					$upErrors[] = '危险上传拦截规则写入失败';
+				}
+			}
+			else if ($updateManaged) {
+				if ($access->editChain(self::TABLE_UPLOAD, array(
+					'action' => 'deny',
+					'name' => self::CHAIN_UPLOAD,
+				), $upModels)) {
+					$upAdded = true;
+				}
+				else {
+					$upErrors[] = '危险上传拦截规则更新失败';
 				}
 			}
 
@@ -386,7 +537,7 @@ class SecpresetAPI extends API
 
 		/* ── 4. 敏感路径拒绝（.git/.svn/.hg/.env/备份后缀）──────── */
 		$denyRules = array(
-			'vcs' => array('chain' => self::CHAIN_VCS, 'feature' => 'vcs', 'path' => '^/\\.(git|svn|hg)(/|$)'),
+			'vcs' => array('chain' => self::CHAIN_VCS, 'feature' => 'vcs', 'path' => '(^|/)\\.git(/|$)|(^|/)\\.svn(/|$)|(^|/)\\.hg(/|$)'),
 			'env' => array('chain' => self::CHAIN_ENV, 'feature' => 'env', 'path' => '(^|/)\\.env(\\.|$)'),
 			'backup' => array('chain' => self::CHAIN_BACKUP, 'feature' => 'backup', 'path' => '\\.(bak|old|orig|swp|swo|sql)$'),
 		);
@@ -448,26 +599,41 @@ class SecpresetAPI extends API
 			}
 		}
 
+		/* 严格档独有的备份后缀拦截链：切换到均衡档时必须清理，
+		 * 否则界面显示均衡但严格规则仍生效（策略与实际不一致）。 */
+		if ($modeChanged && !in_array('backup', $enabledSensitive, true)) {
+			if ($access->findChain(self::TABLE_DENY, self::CHAIN_BACKUP)) {
+				if ($access->delChainByName(self::TABLE_DENY, self::CHAIN_BACKUP)) {
+					$res['changed'] = true;
+				}
+				else {
+					$res['errors'][] = '清理备份后缀拦截规则失败';
+					$res['ok'] = false;
+				}
+			}
+		}
+
 		/* ── 5. DDoS 连接层频率上限（排除静态资源，避免误杀正常静态访问）── */
 		$rateErrors = array();
 		$rateAdded = false;
 
 		if (!empty($cfg['ip_rate']) && is_array($cfg['ip_rate'])) {
 			if ($this->ensureTable($access, $tableMap, self::TABLE_LIMIT, $rateErrors)) {
-				if (!$access->findChain(self::TABLE_LIMIT, self::CHAIN_IP_RATE)) {
-					$rateModels = array(
-						'acl_file_ext' => array(
-							'revers' => 1,
-							'icase' => 1,
-							'split' => '|',
-							'v' => self::STATIC_EXTS,
-						),
-						'acl_ip_rate' => array(
-							'request' => intval($cfg['ip_rate']['request']),
-							'second' => intval($cfg['ip_rate']['second']),
-						),
-					);
+				$rateModels = array(
+					'acl_file_ext' => array(
+						'revers' => 1,
+						'icase' => 1,
+						'split' => '|',
+						'v' => self::STATIC_EXTS,
+					),
+					'acl_ip_rate' => array(
+						'request' => intval($cfg['ip_rate']['request']),
+						'second' => intval($cfg['ip_rate']['second']),
+					),
+				);
+				$rateExists = $access->findChain(self::TABLE_LIMIT, self::CHAIN_IP_RATE);
 
+				if (!$rateExists) {
 					if ($access->addChain(self::TABLE_LIMIT, array(
 						'action' => 'deny',
 						'name' => self::CHAIN_IP_RATE,
@@ -476,6 +642,17 @@ class SecpresetAPI extends API
 					}
 					else {
 						$rateErrors[] = 'DDoS 频率限制规则写入失败';
+					}
+				}
+				else if ($updateManaged) {
+					if ($access->editChain(self::TABLE_LIMIT, array(
+						'action' => 'deny',
+						'name' => self::CHAIN_IP_RATE,
+					), $rateModels)) {
+						$rateAdded = true;
+					}
+					else {
+						$rateErrors[] = 'DDoS 频率限制规则更新失败';
 					}
 				}
 
@@ -593,6 +770,10 @@ class SecpresetAPI extends API
 		}
 		else {
 			$this->applyFeatureState($res, 'scanners', $scanAdded ? 'applied' : 'skipped');
+		}
+
+		if ($res['ok']) {
+			$this->updateModeMarker($access, $tableMap, $mode, $res);
 		}
 
 		if ($res['changed']) {

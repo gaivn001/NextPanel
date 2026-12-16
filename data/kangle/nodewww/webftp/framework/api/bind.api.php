@@ -881,6 +881,8 @@ class BindAPI extends API
 			$string .= "\t\tminimal-responses yes;\n";
 
 			if ($mode === 'strict') {
+				$string .= "\t\tminimal-any yes;\n";
+				$string .= "\t\tmax-udp-size 1232;\n";
 				$string .= "\t\trate-limit {\n";
 				$string .= "\t\t\tresponses-per-second 5;\n";
 				$string .= "\t\t\tnxdomains-per-second 5;\n";

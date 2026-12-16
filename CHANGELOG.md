@@ -65,6 +65,21 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全 + 可靠性：预设安全保护支持档位切换并补强制裁绕过面：
+  - 修复 balanced→strict / strict→balanced 切换不生效：旧实现预设链使用固定名称且
+    `applyToVhost()` 只判断链是否存在，切换档位时已存在的防 CC 50/10、IP 频控
+    1200/10、上传后缀与备份后缀链全部被跳过，界面显示严格但实际仍是均衡阈值。
+    现新增独立 `!sec_preset_meta` 模式标记链（不挂 BEGIN），切换时通过
+    `editChain` 原子更新 `!anticc` / 上传 / 频控链阈值与内容，并增删严格档独有的
+    备份后缀链；全部成功后才切换标记，重复应用保持零写链/零同步；首次应用仍不
+    覆盖站点既有自定义 `!anticc`。
+  - 修复防 CC 静态白名单 PATH_INFO 绕过：`/index.php/foo.css` 命中 `acl_file_ext`
+    会跳过主防 CC 链；在 `!anticc` 新增 `secpreset_cc_pathinfo_v1`，仅匹配
+    「静态后缀 + 路径含动态脚本扩展名」并施加同等 `mark_anti_cc` 挑战。
+  - VCS 敏感路径正则改为匹配任意层级 `(^|/)\.git` / `.svn` / `.hg`，不再只挡
+    根目录；DNS 严格预设额外启用 `minimal-any yes;` 与 `max-udp-size 1232;`
+    压缩 ANY 响应与 UDP 报文，进一步降低 DNS 放大风险。
+  - 回归：`security_preset_test` 55 PASS、`security_preset_ext_test` 39 PASS。
 - 低负载：产品删除引用检查改用新增 `VhostDAO::countVhostByProduct()` 单条
   `SELECT COUNT(*)`，替换 `getAllVhostByProduct_id()` 取回该产品下全部站点完整行
   再 `count()`；查询失败仍返回 `false` 由控制器中止删除（保持 fail-closed，不能
