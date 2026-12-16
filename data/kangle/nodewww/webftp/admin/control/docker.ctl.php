@@ -19,6 +19,8 @@ class DockerControl extends Control
 	public function start()
 	{
 		$this->require_post();
+		// docker CLI 受 300s 超时约束（守护进程卡顿时会阻塞），只读会话：先释放会话锁。
+		ep_session_release_lock();
 		// trim() 参数加 is_scalar 守卫：PHP 8 下 $_* 可能为数组，trim(array) 抛 TypeError，未定义或数组时降级为空串。
 		$id = ep_request_str('id');
 		$r = apicall('docker', 'startContainer', array($id));
@@ -31,6 +33,8 @@ class DockerControl extends Control
 	public function stop()
 	{
 		$this->require_post();
+		// 容器停止最多等待 300s，先释放文件会话锁避免阻塞同浏览器其它请求。
+		ep_session_release_lock();
 		$id = ep_request_str('id');
 		$r = apicall('docker', 'stopContainer', array($id));
 		exit(json_encode($r));
@@ -46,6 +50,8 @@ class DockerControl extends Control
 	public function restart()
 	{
 		$this->require_post();
+		// 容器重启同样受 300s 超时约束，先释放文件会话锁。
+		ep_session_release_lock();
 		$id = ep_request_str('id');
 		$r = apicall('docker', 'restartContainer', array($id));
 		exit(json_encode($r));

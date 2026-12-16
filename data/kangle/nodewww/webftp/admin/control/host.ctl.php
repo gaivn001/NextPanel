@@ -22,6 +22,9 @@ class HostControl extends Control
 	public function setSshPort()
 	{
 		$this->require_post();
+		// 宿主命令可能包含 busybox 镜像拉取（最长 15 分钟）、重启 sshd 等慢动作，
+		// 只读会话：先释放文件会话锁，避免阻塞管理员其它标签页/请求。
+		ep_session_release_lock();
 		$port = intval(ep_request_str('port'));
 		$r = apicall('host', 'setSshPort', array($port));
 		exit(json_encode($r));
@@ -33,6 +36,8 @@ class HostControl extends Control
 	public function toggleSsh()
 	{
 		$this->require_post();
+		// 关闭/开启 SSH 需执行多条宿主 systemctl 命令（慢动作），先释放会话锁。
+		ep_session_release_lock();
 		$enabled = !empty($_REQUEST['enabled']) ? true : false;
 		$r = apicall('host', 'setSshEnabled', array($enabled));
 		exit(json_encode($r));
@@ -44,6 +49,8 @@ class HostControl extends Control
 	public function changeRootPassword()
 	{
 		$this->require_post();
+		// 改密需经辅助容器进入宿主命名空间执行 chpasswd（慢动作），先释放会话锁。
+		ep_session_release_lock();
 		$pass = isset($_REQUEST['password']) ? $_REQUEST['password'] : '';
 		$r = apicall('host', 'changeRootPassword', array($pass));
 		exit(json_encode($r));

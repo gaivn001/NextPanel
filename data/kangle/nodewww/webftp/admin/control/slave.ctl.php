@@ -4,6 +4,8 @@ class SlaveControl extends Control
 {
 	public function checkSlave()
 	{
+		// 远端 DNS 连通测试含网络等待，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		// trim() 参数加 is_scalar 守卫：PHP 8 下 $_* 可能为数组，trim(array) 抛 TypeError，未定义或数组时降级为空串。
 		$arr['slave'] = ep_request_str('slave');
 		$arr['server'] = ep_request_str('server');

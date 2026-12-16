@@ -56,6 +56,8 @@ class ManynodeControl extends control
 	public function testNode()
 	{
 		$this->require_post();
+		// 节点连通测试含远端网络等待，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$nodename = ep_request_str('name');
 		$node = daocall('manynode', 'get', array($nodename));
 
@@ -109,6 +111,8 @@ class ManynodeControl extends control
 	public function sync()
 	{
 		$this->require_post();
+		// 同步节点需等待远端推送结果（慢动作），只读会话：先释放会话锁。
+		ep_session_release_lock();
 		// 原实现忽略同步结果直接刷新列表：节点不可达或推送失败时页面无任何提示，
 		// 管理员以为配置已同步到辅节点。
 		if (apicall('cdnPrimary', 'sync_node', array(ep_request_str('name'))) === false) {
@@ -640,6 +644,8 @@ class ManynodeControl extends control
 	public function syncAll()
 	{
 		$this->require_post();
+		// CDNBEST 全量同步逐个辅节点推送（含网络超时等待），先释放会话锁。
+		ep_session_release_lock();
 		ob_start();
 		$result = apicall('cdnPrimary', 'sync_all', array());
 		$noise = ob_get_clean();
@@ -678,6 +684,8 @@ class ManynodeControl extends control
 	public function syncRegion()
 	{
 		$this->require_post();
+		// 区域同步逐个辅节点推送（含网络超时等待），先释放会话锁。
+		ep_session_release_lock();
 		$region = $this->normalizeRegion(ep_request_str('region'));
 
 		if ($region === false || $region === '') {
@@ -723,6 +731,8 @@ class ManynodeControl extends control
 	public function checkVersions()
 	{
 		$this->require_post();
+		// 逐个辅节点探测版本（含主备 IP 网络等待），先释放会话锁。
+		ep_session_release_lock();
 		ob_start();
 		$result = apicall('cdnPrimary', 'check_versions', array());
 		ob_end_clean();
@@ -757,6 +767,8 @@ class ManynodeControl extends control
 	public function upgradeNodes()
 	{
 		$this->require_post();
+		// 一键升级逐个辅节点执行结构升级（慢动作），先释放会话锁。
+		ep_session_release_lock();
 		ob_start();
 		$result = apicall('cdnPrimary', 'upgrade_nodes', array());
 		ob_end_clean();
@@ -840,6 +852,9 @@ class ManynodeControl extends control
 	public function checkResolution()
 	{
 		$this->require_post();
+		// 最多检查 200 个域名的 A/AAAA 解析（set_time_limit 180s），
+		// 只读会话：先释放会话锁，避免长达数分钟的 DNS 查询阻塞其它标签页。
+		ep_session_release_lock();
 		@set_time_limit(180);
 		$ips = array();
 		$nodes = daocall($this->daoname, 'get');
@@ -1000,6 +1015,8 @@ class ManynodeControl extends control
 	public function upgradeNode()
 	{
 		$this->require_post();
+		// 单节点升级需等待远端结构升级返回（慢动作），先释放会话锁。
+		ep_session_release_lock();
 		$name = ep_request_str('name');
 		ob_start();
 		$result = apicall('cdnPrimary', 'upgrade_node', array($name));

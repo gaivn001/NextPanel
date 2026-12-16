@@ -202,6 +202,8 @@ class CertdeployControl extends control
 	public function runNow()
 	{
 		$this->require_post();
+		// 立即跑一轮会遍历站点/节点并可能触发网络分发，先释放文件会话锁。
+		ep_session_release_lock();
 		$line = apicall('certtask', 'runOnce', array());
 		audit('certdeploy', 'runNow', '-', 'success', array('summary' => strval($line)));
 

@@ -159,6 +159,7 @@ php-test: ## PHP 纯函数单元测试（pathguard / urlguard / process 等零�
 		php tests/php/polling_session_lock_test.php && \
 		php tests/php/cert_resolve_vhost_test.php && php tests/php/certtask_scan_test.php && \
 		php tests/php/setting_set_atomic_test.php && php tests/php/api_nonce_reuse_test.php && \
+		php tests/php/flow_schema_version_test.php && \
 		php tests/php/isolate_test.php && php tests/php/assetver_test.php && \
 		php tests/php/smarty_test.php && \
 		if command -v timeout >/dev/null 2>&1; then timeout 60 php tests/php/process_test.php; \

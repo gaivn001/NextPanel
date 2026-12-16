@@ -226,8 +226,17 @@ class Flow
 	{
 		$init_sql = array("CREATE TABLE [flow_hour] (\r\n\t\t\t\t[name] VARCHAR(255)  NULL,\r\n\t\t\t\t[t] VARCHAR(10)  NULL,\r\n\t\t\t\t[flow] INTEGER  NULL,\r\n\t\t\t\t[flow_cache] INTEGER  NULL,\r\n\t\t\t\tPRIMARY KEY ([name],[t])\r\n\t\t);", "CREATE TABLE [flow_day] (\r\n\t\t\t\t[name] VARCHAR(255)  NULL,\r\n\t\t\t\t[t] VARCHAR(8)  NULL,\r\n\t\t\t\t[flow] INTEGER  NULL,\r\n\t\t\t\t[flow_cache] INTEGER  NULL,\r\n\t\t\t\tPRIMARY KEY ([name],[t])\r\n\t\t);", "CREATE TABLE [flow_month] (\r\n\t\t\t\t[name] VARCHAR(255)  NULL,\r\n\t\t\t\t[t] VARCHAR(6)  NULL,\r\n\t\t\t\t[flow] INTEGER  NULL,\r\n\t\t\t\t[flow_cache] INTEGER  NULL,\r\n\t\t\t\tPRIMARY KEY ([name],[t])\r\n\t\t);");
 
+		$ok = true;
+
 		foreach ($init_sql as $sql) {
-			$this->pdo->exec($sql);
+			if ($this->pdo->exec($sql) === false) {
+				$ok = false;
+			}
+		}
+
+		// 低负载：新建库结构已是最新，写入结构版本避免后续每次打开都跑 3 次 PRAGMA table_info。
+		if ($ok) {
+			$this->pdo->exec('PRAGMA user_version = 1');
 		}
 
 		return true;
@@ -239,13 +248,33 @@ class Flow
 		 * init() 建表时已经包含该列，第二次打开页面起就会抛
 		 * "duplicate column name: flow_cache"（PDO 8.0 起默认抛异常），
 		 * 流量统计与用户首页（getCurrentMonthFlow）随之 500。
-		 * 这里按 PRAGMA 结果只补真正缺失的列，保持对旧库的升级能力。 */
+		 * 这里按 PRAGMA 结果只补真正缺失的列，保持对旧库的升级能力。
+		 *
+		 * 低负载：先读 PRAGMA user_version（1 次查询），>= 1 说明结构已是
+		 * 最新，直接返回，省掉每次打开流量库的 3 次 PRAGMA table_info。 */
+		$ver = 0;
+		$st = $this->pdo->query('PRAGMA user_version');
+
+		if ($st !== false) {
+			$v = $st->fetchColumn();
+
+			if ($v !== false && $v !== null) {
+				$ver = intval($v);
+			}
+		}
+
+		if ($ver >= 1) {
+			return true;
+		}
+
 		$tables = array('flow_hour', 'flow_day', 'flow_month');
+		$schema_ok = true;
 
 		foreach ($tables as $table) {
 			$st = $this->pdo->query('PRAGMA table_info(' . $table . ')');
 
 			if ($st === false) {
+				$schema_ok = false;
 				continue;
 			}
 
@@ -259,8 +288,14 @@ class Flow
 			}
 
 			if (!$has_cache) {
-				$this->pdo->exec('ALTER TABLE ' . $table . ' ADD COLUMN flow_cache INTEGER NULL DEFAULT 0');
+				if ($this->pdo->exec('ALTER TABLE ' . $table . ' ADD COLUMN flow_cache INTEGER NULL DEFAULT 0') === false) {
+					$schema_ok = false;
+				}
 			}
+		}
+
+		if ($schema_ok) {
+			$this->pdo->exec('PRAGMA user_version = 1');
 		}
 
 		return true;

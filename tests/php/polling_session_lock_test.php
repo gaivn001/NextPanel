@@ -11,6 +11,12 @@
  *   - admin migrate::whmQuery (1s，迁移任务执行期间)
  *   - admin health::testOne / checkNow（探测目标 / 全量探测，受超时约束）
  *   - admin backupremote::testRemote（远端存储连通测试，含网络等待）
+ *   - admin host::setSshPort / toggleSsh / changeRootPassword（宿主命令，可含镜像拉取）
+ *   - admin docker::start / stop / restart（容器操作，受 300s 超时约束）
+ *   - admin slave::checkSlave（远端 DNS 连通测试）
+ *   - admin certdeploy::runNow（立即跑一轮证书分发）
+ *   - admin manynode::testNode / sync / syncAll / syncRegion / checkVersions /
+ *     upgradeNodes / upgradeNode / checkResolution（多节点网络同步与解析检查）
  *
  * 反例：webapp::ajaxCheckDownload 完成时会 unset $_SESSION['webapp_download']，
  * 释放过早会把这次写入丢掉，因此明确不应在该动作内释放。
@@ -53,6 +59,22 @@ $cases = array(
 	array('admin/control/health.ctl.php', 'testOne', "apicall('healthprobe', 'checkTarget'"),
 	array('admin/control/health.ctl.php', 'checkNow', "apicall('healthprobe', 'run'"),
 	array('admin/control/backupremote.ctl.php', 'testRemote', "apicall('remotestorage', 'testRemote'"),
+	array('admin/control/host.ctl.php', 'setSshPort', "apicall('host', 'setSshPort'"),
+	array('admin/control/host.ctl.php', 'toggleSsh', "apicall('host', 'setSshEnabled'"),
+	array('admin/control/host.ctl.php', 'changeRootPassword', "apicall('host', 'changeRootPassword'"),
+	array('admin/control/docker.ctl.php', 'start', "apicall('docker', 'startContainer'"),
+	array('admin/control/docker.ctl.php', 'stop', "apicall('docker', 'stopContainer'"),
+	array('admin/control/docker.ctl.php', 'restart', "apicall('docker', 'restartContainer'"),
+	array('admin/control/slave.ctl.php', 'checkSlave', "apicall('dnssync', 'test_dns'"),
+	array('admin/control/certdeploy.ctl.php', 'runNow', "apicall('certtask', 'runOnce'"),
+	array('admin/control/manynode.ctl.php', 'testNode', "apicall('cdn', 'test_node'"),
+	array('admin/control/manynode.ctl.php', 'sync', "apicall('cdnPrimary', 'sync_node'"),
+	array('admin/control/manynode.ctl.php', 'syncAll', "apicall('cdnPrimary', 'sync_all'"),
+	array('admin/control/manynode.ctl.php', 'syncRegion', "apicall('cdnPrimary', 'sync_region'"),
+	array('admin/control/manynode.ctl.php', 'checkVersions', "apicall('cdnPrimary', 'check_versions'"),
+	array('admin/control/manynode.ctl.php', 'upgradeNodes', "apicall('cdnPrimary', 'upgrade_nodes'"),
+	array('admin/control/manynode.ctl.php', 'upgradeNode', "apicall('cdnPrimary', 'upgrade_node'"),
+	array('admin/control/manynode.ctl.php', 'checkResolution', 'resolveHostIps($host)'),
 );
 
 $pass = 0;

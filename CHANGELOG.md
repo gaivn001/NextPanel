@@ -26,6 +26,22 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 高并发：把慢动作会话锁释放覆盖扩大到 16 个只读会话的管理端动作——
+  `admin host::setSshPort` / `toggleSsh` / `changeRootPassword`（宿主命令，可含
+  最长 15 分钟的 busybox 镜像拉取）、`admin docker::start` / `stop` / `restart`
+  （300s 超时约束）、`admin slave::checkSlave`（远端 DNS 连通测试）、
+  `admin certdeploy::runNow`（立即执行证书分发）、`admin manynode::testNode` /
+  `sync` / `syncAll` / `syncRegion` / `checkVersions` / `upgradeNodes` /
+  `upgradeNode` / `checkResolution`（最多 180s 的批量域名解析检查）。这些动作
+  后续均不写会话，释放后仍可读 `$_SESSION`，不再因等待远端/命令完成而阻塞
+  同一管理员其它标签页与 AJAX 请求。`polling_session_lock_test` 扩至
+  `PASS=47 FAIL=0`（新增用例旧实现 RED 为 `PASS=15 FAIL=32`）。
+- 低负载：流量库 `Flow` 增加结构版本标记——`init()` 建表后 / `upgrade()` 补列
+  成功后写入 `PRAGMA user_version = 1`，已存在流量库再次打开时先读 1 次
+  `PRAGMA user_version`，版本 >= 1 直接跳过每次 3 次的 `PRAGMA table_info`
+  （用户首页流量统计、后台流量页每次加载都会触发）。旧库（user_version=0）
+  仍会补齐 `flow_cache` 并升级版本号。
+  `flow_schema_version_test` 旧实现 RED 为 `PASS=6 FAIL=2`，修复后 `PASS=8 FAIL=0`。
 - 低负载 + 高并发：API 防重放 nonce 写入复用 DAO 已建立的 `$dbs['vhs']` 连接，
   仅当默认库 DSN 与 `vhs.db` 一致且不在事务中时复用；旧实现每个 API 请求在已读
   setting 表后再 `db_connectx()` 新开一条 PDO，重复执行 busy_timeout / WAL /
