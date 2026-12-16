@@ -30,7 +30,7 @@ function slave_add()
 	$.ajax({
 		type:'post',
 		url:'?c=slave&a=slaveAdd',
-		data:'server=' + s +'&slave=' + i + '&ns=' + n + '&skey=' + sk,
+		data: {server: s, slave: i, ns: n, skey: sk},
 		success:function(msg) {
 			if (msg != '成功') {
 				return alert(msg);
@@ -45,7 +45,7 @@ function slave_del(s,sl)
 	$.ajax({
 		type:'post',
 		url: '?c=slave&a=slaveDel',
-		data:'server=' + s + '&slave=' + sl,
+		data: {server: s, slave: sl},
 		success:function(msg) {
 			if (msg != "成功") {
 				return alert(msg);

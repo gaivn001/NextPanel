@@ -189,6 +189,9 @@ $cases = array(
 	array('admin/control/record.ctl.php', 'recordDel', "apicall('record', 'recordDel'"),
 	array('admin/control/servers.ctl.php', 'serverUpdate', "apicall('server', 'serverUpdate'"),
 	array('admin/control/servers.ctl.php', 'serverDel', "apicall('server', 'serverDel'"),
+	array('vhost/control/cron.ctl.php', 'add', "apicall('cron', 'add'"),
+	array('vhost/control/cron.ctl.php', 'del', "apicall('cron', 'del'"),
+	array('vhost/control/cron.ctl.php', 'sync', "apicall('cron', 'sync'"),
 );
 
 $pass = 0;

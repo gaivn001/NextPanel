@@ -26,6 +26,25 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 可靠性 + 高并发：新增 `SettingDAO::addMany()` 单事务批量写入并接入 5 个多设置
+  保存入口——`backup::add`（17 项）与 `resetTime`（2 项）、`backupremote::save`
+  （22 项凭据/类型）、`security::add`（6 项登录白名单/验证码）、
+  `health::saveSettings`（2 项探测选项）、`nodes::edit`（16 项节点设置）。
+  任一项写库或提交失败整批回滚，避免界面提示保存失败但前几项已生效的半套
+  配置；成功时只提交一次 SQLite 事务（原每项一次自动提交）。数据库不支持
+  事务时自动退回逐项写入。`setting_add_many_test` 验证事务顺序/回滚/降级与
+  5 个控制器接线（旧实现 RED `PASS=0 FAIL=11`，修复后 `PASS=26 FAIL=0`）。
+- 低负载 + 安全：管理端域名列表 `DomainsDAO::domainPageList()` 不再 SELECT
+  `passwd` 哈希与 `salt`（模板只用 `name/max_record/server/status`），只取必要
+  列并避免凭据平白进入 Smarty 模板变量；同时 `DomainsDAO::domainPageList()`
+  与 `RecordsDAO::recordPageList()` 的多过滤条件由覆盖改为 `AND` 组合
+  （同时传 server+name 或 id+domain+view 不再只剩最后一个条件）。
+  `dns_dao_query_test` 最终 `PASS=7 FAIL=0`。
+- 高并发：站点计划任务 `vhost cron::add` / `del` / `sync` 在鉴权后释放文件
+  会话锁——`CronAPI::add()` 校验公网 URL 会同步解析 DNS，`sync()` 会逐条复检
+  URL 解析并原子写 cron XML，旧实现等待期间阻塞同站点其它标签页/请求。
+  `polling_session_lock_test` 扩至 `PASS=244 FAIL=0`（新增用例旧实现 RED
+  `PASS=238 FAIL=6`）。
 - 高并发：慢动作会话锁释放再覆盖 16 个动作——`vhost http3::save` / `recheck`
   （内核特征探测 + 写设置/同步）、`webwaf::recheck` / `webwafSwitch`（内核/套接字
   探测与访问链写入）、`geoip::checkSource`（强制重探内核/WHM）、`hsts::setHsts` /
@@ -169,6 +188,22 @@
   （新增用例旧实现 RED `PASS=83 FAIL=49`）。
 
 ### Fixed
+- 站点计划任务失败静默：`CronControl::add` / `del` / `sync` 旧实现忽略
+  `CronAPI` 返回值，时间格式非法、URL 非公网/不可解析、超出任务配额或 cron XML
+  写入失败时仍刷新列表页，用户误以为保存成功；同时列表页 DAO 失败返回 false
+  直接赋给模板会触发 foreach 告警。现失败时向模板传 `msg`（读取 API last_error
+  或按动作给出兜底说明）并在 `cron/index.html` 顶部以可转义提示条显示，列表
+  对 DAO false 兜底为空数组。`cron_control_feedback_test` 旧实现 RED
+  `PASS=5 FAIL=9`，修复后 `PASS=14 FAIL=0`。
+- 管理端 DNS 弹层存储型 XSS 与参数截断：`server.js` 的 `ep_server_update` /
+  `ep_slave_add` / `ep_slave_update` 把数据库中的 server/slave/ns 直接拼进
+  HTML 字符串后 `.append()`，点击含引号/标签的服务器名即可在管理员浏览器执行
+  脚本；多个 AJAX 以 `'server=' + s` 字符串拼接，名称含 `&` 时参数被截断。
+  现新增 `ep_esc_html()` 对弹层与 data-ep-arg 中所有动态值做 HTML 转义，AJAX
+  data 改为对象由 jQuery 编码（含 slave 页内联脚本与状态检查）；服务端
+  `serverAdd` / `serverUpdate` 同步拒绝含控制字符/HTML 元字符/反斜杠或超过
+  64 字节的服务器名，并保留前端转义兜底历史数据。`admin_dns_js_escape_test`
+  为 `PASS=15 FAIL=0`。
 - ACME DNS bridge 一次性 hook token 未按签发域名限定范围：`issueHookToken($credId, $domain)`
   把目标域名存进 `acme_hook_token.domain`，但 `hookHandle()` 完全忽略该字段，
   拿到某次签发 token 后可用任意 `fulldomain` 借同一条 DNS 凭据增删该账号下其它

@@ -155,19 +155,23 @@ class RecordsDAO extends DAO
 			$order_field = 'id';
 		}
 
-		$where = null;
+		/* 多条件用 AND 组合：旧实现每个条件都覆盖 $where，同时传 id/domain/view
+		 * 时只剩最后一个条件。 */
+		$conds = array();
 
 		if (isset($where_arr['id']) && $where_arr['id']) {
-			$where = $this->getFieldValue2('id', $where_arr['id']);
+			$conds[] = $this->getFieldValue2('id', $where_arr['id']);
 		}
 
 		if (isset($where_arr['domain']) && $where_arr['domain']) {
-			$where = $this->getFieldValue2('domain', $where_arr['domain']);
+			$conds[] = $this->getFieldValue2('domain', $where_arr['domain']);
 		}
 
 		if (isset($where_arr['view']) && $where_arr['view']) {
-			$where = $this->getFieldValue2('view', $where_arr['view']);
+			$conds[] = $this->getFieldValue2('view', $where_arr['view']);
 		}
+
+		$where = empty($conds) ? null : implode(' AND ', $conds);
 
 		return $this->selectPage($fields, $where, $order_field, false, $page, $page_count, $count);
 	}

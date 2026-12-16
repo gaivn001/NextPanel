@@ -6,9 +6,9 @@ class BackupControl extends control
 	{
 		$this->require_post();
 		// 原实现忽略写入结果仍重新渲染表单：数据库异常时备份计时未清零，
-		// 定时备份会认为本轮已执行而跳过，用户以为重置成功。
-		if (!daocall('setting', 'add', array('last_all_time', 0))
-			|| !daocall('setting', 'add', array('backup_last_time', 0))) {
+		// 定时备份会认为本轮已执行而跳过，用户以为重置成功。两项时间需单事务
+		// 一起成功/回滚，避免只清零其中一项。
+		if (daocall('setting', 'addMany', array(array('last_all_time' => 0, 'backup_last_time' => 0))) !== true) {
 			exit('重置备份计时失败（数据库写入异常）');
 		}
 
@@ -233,12 +233,13 @@ class BackupControl extends control
 			'backup_web' => intval(ep_request_str('backup_web')),
 		);
 
-		// 逐项检查写入结果：数据库异常时原实现仍重新渲染表单，用户以为已保存，
-		// 实际备份开关 / 目录 / 口令仍是旧值。
-		foreach ($settings as $name => $value) {
-			if (!daocall('setting', 'add', array($name, $value))) {
-				exit('保存备份设置失败：' . $name . '（数据库写入异常）');
-			}
+		// 可靠性 + 低负载：17 项备份设置单事务原子写入；任一项失败全部回滚，
+		// 避免「保存失败」但前几项已生效的半套配置，并只做一次 SQLite 提交。
+		$failed = daocall('setting', 'addMany', array($settings));
+
+		if ($failed !== true) {
+			$name = is_string($failed) && $failed !== '__commit__' ? $failed : '数据库事务提交失败';
+			exit('保存备份设置失败：' . $name . '（数据库写入异常）');
 		}
 
 		return $this->addForm();

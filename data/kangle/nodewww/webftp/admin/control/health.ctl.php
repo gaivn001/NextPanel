@@ -206,9 +206,12 @@ class HealthControl extends Control
 		$auto = isset($_REQUEST['auto_del']) && intval($_REQUEST['auto_del']) === 1 ? 1 : 0;
 		$notify = isset($_REQUEST['notify']) && intval($_REQUEST['notify']) === 0 ? 0 : 1;
 
-		// 原实现不检查写入结果，数据库异常时仍跳转 success=1，健康探测选项实际未保存。
-		if (!daocall('setting', 'add', array('healthprobe_auto_del', $auto))
-			|| !daocall('setting', 'add', array('healthprobe_notify', $notify))) {
+		// 原实现不检查写入结果，数据库异常时仍跳转 success=1，健康探测选项实际未保存；
+		// 两项选项单事务写入，避免只保存其中一项导致「自动移除」与通知开关错配。
+		if (daocall('setting', 'addMany', array(array(
+			'healthprobe_auto_del' => $auto,
+			'healthprobe_notify' => $notify,
+		))) !== true) {
 			audit('health', 'saveSettings', '-', 'error', array('auto_del' => $auto, 'notify' => $notify));
 			header('Location:?c=health&a=index&error=1');
 			exit();

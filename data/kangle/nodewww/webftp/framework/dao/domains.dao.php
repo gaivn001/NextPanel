@@ -46,7 +46,9 @@ class DomainsDAO extends DAO
 
 	public function domainPageList($page, $page_count, &$count, $where_arr = null, $order_field = null)
 	{
-		$fields = array('name', 'passwd', 'salt', 'status', 'max_record', 'server');
+		/* 低负载/安全：域名列表模板只用 name/max_record/server/status，
+		 * 旧实现把 passwd 哈希与 salt 也选进 PHP 并赋给模板变量；这里只取必要列。 */
+		$fields = array('name', 'status', 'max_record', 'server');
 
 		$where_arr = is_array($where_arr) ? $where_arr : array();
 
@@ -54,15 +56,19 @@ class DomainsDAO extends DAO
 			$order_field = 'name';
 		}
 
-		$where = null;
+		/* 多条件用 AND 组合：旧实现后一个条件直接覆盖前一个，同时传 server+name
+		 * 时只剩 name 条件。 */
+		$conds = array();
 
 		if (isset($where_arr['server']) && $where_arr['server']) {
-			$where = $this->getFieldValue2('server', $where_arr['server']);
+			$conds[] = $this->getFieldValue2('server', $where_arr['server']);
 		}
 
 		if (isset($where_arr['name']) && $where_arr['name']) {
-			$where = $this->getFieldValue2('name', $where_arr['name']);
+			$conds[] = $this->getFieldValue2('name', $where_arr['name']);
 		}
+
+		$where = empty($conds) ? null : implode(' AND ', $conds);
 
 		return $this->selectPage($fields, $where, $order_field, false, $page, $page_count, $count);
 	}

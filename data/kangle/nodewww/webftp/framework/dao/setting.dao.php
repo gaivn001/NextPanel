@@ -22,6 +22,65 @@ class SettingDAO extends DAO
 		return $this->insert($arr, 'REPLACE');
 	}
 
+	/**
+	 * 批量写入设置（单事务原子提交）。
+	 *
+	 * 备份/远程备份/安全/健康探测/节点设置页会一次写多项配置；旧实现逐项
+	 * add() 自动提交，第 N 项失败时前 N-1 项已生效形成半套配置，且每项一次
+	 * SQLite 提交。这里整批放入一个事务：任一项失败回滚全部；数据库不支持
+	 * 事务时退回逐项写入。
+	 *
+	 * @param array $settings name => value
+	 * @return true|string true 表示全部成功；失败返回失败项键名；提交失败返回 '__commit__'
+	 */
+	public function addMany($settings)
+	{
+		if (!is_array($settings) || empty($settings)) {
+			return true;
+		}
+
+		$in_tx = false;
+
+		try {
+			$in_tx = (bool) $this->begin();
+		}
+		catch (Throwable $e) {
+			$in_tx = false;
+		}
+
+		$failed = '';
+
+		foreach ($settings as $name => $value) {
+			if (!$this->add($name, $value)) {
+				$failed = strval($name);
+				break;
+			}
+		}
+
+		if ($in_tx) {
+			if ($failed === '') {
+				try {
+					if ($this->commit() === false) {
+						$failed = '__commit__';
+					}
+				}
+				catch (Throwable $e) {
+					$failed = '__commit__';
+				}
+			}
+
+			if ($failed !== '') {
+				try {
+					$this->rollback();
+				}
+				catch (Throwable $e) {
+				}
+			}
+		}
+
+		return $failed === '' ? true : $failed;
+	}
+
 	public function get($name)
 	{
 		/* 低负载优化：首次 get() 就把整张小表读入请求级缓存，后续同请求内

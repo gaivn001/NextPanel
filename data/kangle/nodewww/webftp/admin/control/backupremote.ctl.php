@@ -192,11 +192,14 @@ class BackupremoteControl extends Control
 			's3_timeout' => $s3_timeout,
 		);
 
-		foreach ($settings as $setting_name => $setting_value) {
-			if (!daocall('setting', 'add', array($setting_name, $setting_value))) {
-				audit('backupremote', 'save', $type, 'error', array('setting' => $setting_name));
-				return $this->addForm('保存远程备份配置失败：' . $setting_name . ' 写入异常，请检查数据库');
-			}
+		// 22 项远程备份配置单事务原子写入：任一项失败全部回滚，避免只保存了
+		// 一部分凭据/类型导致后续定时备份连到旧存储或半套配置。
+		$failed = daocall('setting', 'addMany', array($settings));
+
+		if ($failed !== true) {
+			$setting_name = is_string($failed) && $failed !== '__commit__' ? $failed : '事务提交';
+			audit('backupremote', 'save', $type, 'error', array('setting' => $setting_name));
+			return $this->addForm('保存远程备份配置失败：' . $setting_name . ' 写入异常，请检查数据库');
 		}
 
 		// remote_storage 留痕（表未建时静默）

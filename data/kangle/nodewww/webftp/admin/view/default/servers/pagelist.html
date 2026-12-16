@@ -22,7 +22,7 @@ function check_slave(server,slave) {
 	$.ajax( {
 		type : 'get',
 		url : '?c=slave&a=checkSlave',
-		data : 'slave=' + slave + '&server=' + server,
+		data : {slave: slave, server: server},
 		dataType : 'json',
 		success : function(msg) {
 			var code = msg['code'];

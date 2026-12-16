@@ -39,13 +39,14 @@ class SecurityControl extends Control
 			'vhost_login_img_sum' => ep_request_str('vhost_login_img_sum'),
 		);
 
-		// 逐项检查写入结果：原实现忽略全部 daocall 返回值，数据库异常时仍提示
-		// 「更新设置成功」，登录 IP 白名单 / 验证码等安全设置实际未生效。
-		foreach ($settings as $name => $value) {
-			if (!daocall('setting', 'add', array($name, $value))) {
-				header('Location:?c=security&a=addFrom&error=' . rawurlencode($name));
-				exit();
-			}
+		// 单事务写入全部安全设置：任一项失败整批回滚，避免只生效部分登录白名单
+		// / 验证码开关；数据库不支持事务时 addMany 自动退回逐项写入。
+		$failed = daocall('setting', 'addMany', array($settings));
+
+		if ($failed !== true) {
+			$name = is_string($failed) && $failed !== '__commit__' ? $failed : '事务提交失败';
+			header('Location:?c=security&a=addFrom&error=' . rawurlencode($name));
+			exit();
 		}
 
 		header('Location:?c=security&a=addFrom&success=1');

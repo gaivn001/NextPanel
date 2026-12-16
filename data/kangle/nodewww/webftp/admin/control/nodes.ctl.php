@@ -302,12 +302,15 @@ class NodesControl extends Control
 			$settings['skey'] = $skey;
 		}
 
-		foreach ($settings as $setting_name => $setting_value) {
-			if (!daocall('setting', 'add', array($setting_name, $setting_value))) {
-				$GLOBALS['last_error'] = '：' . $setting_name . ' 保存失败';
-				header('Location:?c=nodes&a=editForm&e=flushconfig&name=' . $name);
-				exit();
-			}
+		// 节点设置一批 16 项左右，单事务原子写入：任一项失败整批回滚，
+		// 避免「更新失败」提示下部分设置已生效，并减少多次 SQLite 提交开销。
+		$failed = daocall('setting', 'addMany', array($settings));
+
+		if ($failed !== true) {
+			$setting_name = is_string($failed) && $failed !== '__commit__' ? $failed : '事务提交失败';
+			$GLOBALS['last_error'] = '：' . $setting_name . ' 保存失败';
+			header('Location:?c=nodes&a=editForm&e=flushconfig&name=' . $name);
+			exit();
 		}
 
 		// 原实现忽略切换结果：/usr/bin 只读时软链未建立，界面仍提示更新成功。

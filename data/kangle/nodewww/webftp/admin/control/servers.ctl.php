@@ -12,6 +12,11 @@ class ServersControl extends Control
 		if ($arr['server'] == '' || $arr['ns'] == '') {
 			exit('名称,ns/不能为空');
 		}
+		// 服务器名称会进入管理页弹层与 AJAX 参数：拒绝 HTML/脚本元字符与过长输入，
+		// 前端弹层另有 ep_esc_html 转义兜底，防存储型 XSS。
+		if (strlen($arr['server']) > 64 || preg_match('/[\x00-\x1F\x7F<>"\'&\\\\]/', $arr['server'])) {
+			exit('服务器名称不合法');
+		}
 
 		if (substr($arr['ns'], 0 - 1) != '.') {
 			exit('NS最后请加上.,如ns.kanglesoft.com.');
@@ -91,6 +96,9 @@ class ServersControl extends Control
 		$newserver = ep_request_str('newserver');
 
 		if ($newserver !== '') {
+			if (strlen($newserver) > 64 || preg_match('/[\x00-\x1F\x7F<>"\'&\\\\]/', $newserver)) {
+				exit('服务器名称不合法');
+			}
 			$arr['server'] = $newserver;
 		}
 
