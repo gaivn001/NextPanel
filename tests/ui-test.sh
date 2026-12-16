@@ -2331,6 +2331,18 @@ grep -Fq '.ep-alert-danger:not([role])' "$WEB/style/public.js" \
   && ok "危险/成功提示自动补齐 alert/status 读屏角色" \
   || bad "提示框缺少读屏语义"
 
+# ═══════════════════════════════════════════════════════════════════
+# 12) 用户侧 CC 验证挑战页主题化、响应式与深色适配
+# ═══════════════════════════════════════════════════════════════════
+anticc_ctl="vhost/control/anticc.ctl.php"
+grep -Fq 'prefers-color-scheme:dark' "$WEB/$anticc_ctl" \
+  && grep -Fq 'prefers-reduced-motion:reduce' "$WEB/$anticc_ctl" \
+  && grep -Fq 'max-width:420px' "$WEB/$anticc_ctl" \
+  && grep -Fq 'max-width:456px' "$WEB/$anticc_ctl" \
+  && grep -Fq '@media (max-width:480px)' "$WEB/$anticc_ctl" \
+  && ok "CC 验证挑战页具备统一响应式卡片、深色与减少动效降级" \
+  || bad "CC 验证挑战页仍为固定宽度旧样式"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

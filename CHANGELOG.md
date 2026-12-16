@@ -185,6 +185,14 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- UI/渲染：用户侧 CC 验证挑战页统一响应式与深色主题：
+  - `vhost/control/anticc.ctl.php` 中 5 种挑战页（延时跳转 / 点击验证 / 滑动验证 /
+    算术验证 / 图形验证码）内联样式统一升级为系统字体 + 靛蓝品牌色卡片：
+    `max-width:420px` / `456px` 居中响应式、按钮 44px 触控高度、`:focus-visible` 焦点环、
+    输入框聚焦态、`prefers-color-scheme: dark` 深色适配与 `prefers-reduced-motion`
+    动效降级；保留原有 `<html id='anticc_*'>` 模式标记与 `{{revert:...}}` 占位符契约。
+  - 回归：`tests/ui-test.sh` 506 PASS、`tests/kangle-test.sh` 1363 PASS、
+    `tests/php/*` 1321 PASS、`smoke.sh --static` 34 PASS。
 - UI/渲染：离屏图表跳过重绘与提示框自动读屏语义：
   - `ep-chart.js` 接入 `IntersectionObserver`：图表滚出视口后 `addPoint()` / resize
     只记录 `_dirty` 脏标记不再重建 SVG；滚回视口时自动补绘，`destroy()` 一并断开观察器。
