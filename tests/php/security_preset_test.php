@@ -300,6 +300,12 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($sqlRe, '/*!50000or*/ 1=1') === 1
 		&& preg_match($sqlRe, '/*!50000sleep*/ (5)') === 1
 		&& preg_match($sqlRe, 'hello world') === 0);
+	preset_check('SQL 注入正则覆盖 PostgreSQL 文件读取/目录函数',
+		is_string($sql)
+		&& preg_match($sqlRe, 'select pg_read_binary_file(1)') === 1
+		&& preg_match($sqlRe, 'select pg_ls_dir(1)') === 1
+		&& preg_match($sqlRe, 'select pg_stat_file(1)') === 1
+		&& preg_match($sqlRe, 'select user_id') === 0);
 	$exploit = $api->exploitPattern();
 	preset_check('漏洞利用载荷正则覆盖 JNDI/混淆/封装器/命令注入/LFI 且 XML 安全',
 		is_string($exploit)
@@ -511,6 +517,11 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exploitRe, 'x.phtml%00') === 1
 		&& preg_match($exploitRe, 'file.php') === 0
 		&& preg_match($exploitRe, 'normal-value') === 0);
+	preset_check('漏洞利用正则扩展覆盖 SpEL/OGNL 算术表达式',
+		is_string($exploit)
+		&& preg_match($exploitRe, '#{7*7}') === 1
+		&& preg_match($exploitRe, '*{7+7}') === 1
+		&& preg_match($exploitRe, 'normal-value') === 0);
 	preset_check('防 CC 挑战页包含引擎占位符与 HTTP 头',
 		strpos($api->challengeHtml(), 'HTTP/1.1 200 OK') === 0
 		&& strpos($api->challengeHtml(), 'cbk_defender_') !== false);
@@ -642,6 +653,16 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($ccPathRe, '/index%u002ephp/app.css') === 1
 		&& preg_match($ccPathRe, '/index%uff0ephp/app.css') === 1
 		&& preg_match($ccPathRe, '/static/app.css') === 0);
+	preset_check('防 CC PATH_INFO 补丁覆盖 ashx/asmx/cfm/jspa 等动态后缀',
+		$ccPathRe !== ''
+		&& preg_match($ccPathRe, '/index.ashx/app.css') === 1
+		&& preg_match($ccPathRe, '/index.asmx/app.css') === 1
+		&& preg_match($ccPathRe, '/index.cfm/app.css') === 1
+		&& preg_match($ccPathRe, '/index.cfc/app.css') === 1
+		&& preg_match($ccPathRe, '/index.jspa/app.css') === 1
+		&& preg_match($ccPathRe, '/index.jsw/app.css') === 1
+		&& preg_match($ccPathRe, '/index.jsv/app.css') === 1
+		&& preg_match($ccPathRe, '/static/app.css') === 0);
 
 	$sqlChain = isset($chains['secpreset_sql_v1']) ? $chains['secpreset_sql_v1'] : null;
 	preset_check('SQL 链写入 mark_param（utf-8 GET+POST 拦截）',
@@ -720,6 +741,14 @@ if (class_exists('SecpresetAPI')) {
 		$upPat !== ''
 		&& preg_match($upPat, 'shell.cfm') === 1
 		&& preg_match($upPat, 'shell.cfc') === 1
+		&& preg_match($upPat, 'normal.jpg') === 0);
+	preset_check('上传规则拦截 ashx/asmx/jspa/jsw/jsv 等脚本后缀',
+		$upPat !== ''
+		&& preg_match($upPat, 'shell.ashx') === 1
+		&& preg_match($upPat, 'shell.asmx') === 1
+		&& preg_match($upPat, 'shell.jspa') === 1
+		&& preg_match($upPat, 'shell.jsw') === 1
+		&& preg_match($upPat, 'shell.jsv') === 1
 		&& preg_match($upPat, 'normal.jpg') === 0);
 	preset_check('上传规则拒绝 .htaccess/.user.ini/web.config 等执行配置上传',
 		$upPat !== ''

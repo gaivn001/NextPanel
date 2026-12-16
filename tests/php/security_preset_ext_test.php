@@ -771,6 +771,11 @@ ext_check('CDN 边缘上传规则扩展拦截 pht/phps/jspf/war/shtml/cer 与 ph
 	&& preg_match($cdnUploadRe, 'shell.cer') === 1
 	&& preg_match($cdnUploadRe, 'shell.cfm') === 1
 	&& preg_match($cdnUploadRe, 'shell.cfc') === 1
+	&& preg_match($cdnUploadRe, 'shell.ashx') === 1
+	&& preg_match($cdnUploadRe, 'shell.asmx') === 1
+	&& preg_match($cdnUploadRe, 'shell.jspa') === 1
+	&& preg_match($cdnUploadRe, 'shell.jsw') === 1
+	&& preg_match($cdnUploadRe, 'shell.jsv') === 1
 	&& preg_match($cdnUploadRe, 'php.ini') === 1
 	&& preg_match($cdnUploadRe, '.vimrc') === 1
 	&& preg_match($cdnUploadRe, '.env') === 1
@@ -992,6 +997,11 @@ ext_check('CDN 漏洞利用规则同步覆盖脚本后缀空字节截断',
 	&& preg_match($cdnExploitRe, 'shell.php%00.jpg') === 1
 	&& preg_match($cdnExploitRe, 'x.phtml%00') === 1
 	&& preg_match($cdnExploitRe, 'file.php') === 0
+	&& preg_match($cdnExploitRe, 'normal-value') === 0);
+ext_check('CDN 漏洞利用规则同步覆盖 SpEL/OGNL 算术表达式',
+	$cdnExploitVal !== ''
+	&& preg_match($cdnExploitRe, '#{7*7}') === 1
+	&& preg_match($cdnExploitRe, '*{7+7}') === 1
 	&& preg_match($cdnExploitRe, 'normal-value') === 0);
 	$respMount = null;
 	$respTable = false;

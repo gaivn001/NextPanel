@@ -62,6 +62,8 @@ kernel.randomize_va_space = 2
 fs.suid_dumpable = 0
 # 禁用 SysRq 危险调试/内存导出/强制重启组合键，降低本地控制台滥用风险
 kernel.sysrq = 0
+# 禁止通过 kexec_load 装载未签名/替换内核，降低内核级持久化与绕过风险
+kernel.kexec_load_disabled = 1
 
 # ── 进程调试 / 性能事件 / 空指针映射防提权与内存窃取 ──────────
 # 限制非特权进程 ptrace 仅可追踪子进程、禁止非特权 perf 事件采集、

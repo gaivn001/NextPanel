@@ -144,7 +144,7 @@ class CdnpresetAPI extends API
 			'php', 'phtml', 'php2', 'php3', 'php4', 'php5', 'php6', 'php7', 'php8', 'phar',
 			'pht', 'phtm', 'phps', 'jsp', 'jspx', 'jspf', 'asp', 'aspx', 'cer', 'asa', 'cdx',
 			'shtml', 'shtm', 'cgi', 'sh', 'bash', 'pl', 'py', 'exe', 'bat', 'cmd', 'ps1', 'war',
-			'cfm', 'cfc',
+			'cfm', 'cfc', 'ashx', 'asmx', 'jspa', 'jsw', 'jsv',
 		);
 
 		return '\\.(' . implode('|', $exts) . ')(?:[. %;:].*)?$|\\.(?:htaccess|htpasswd|user\\.ini|vimrc|bashrc|profile|env)(?:[. %;:].*)?$|php\\.ini(?:[. %;:].*)?$|web\\.config$';
@@ -185,6 +185,7 @@ class CdnpresetAPI extends API
 			'\$\{T[[:space:]]*\(',
 			'#\s*\([^)]{0,40}(?:exec|getRuntime|class|forName)',
 			'(?:#|\*)\{[^}]{0,160}(?:T[[:space:]]*\(|java\.lang\.|@java\.lang\.)',
+			'(?:#|\*)\{[0-9]+[*+][0-9]+\}',
 			'@java\.lang\.[A-Za-z]+@',
 			'(?:gopher|dict)://',
 			'\$\{[^}]{0,120}(?:lower:[a-z]|upper:[a-z]|::-j)',

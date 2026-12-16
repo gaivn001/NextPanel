@@ -123,7 +123,7 @@ class SecpresetAPI extends API
 					'php', 'phtml', 'php2', 'php3', 'php4', 'php5', 'php6', 'php7', 'php8', 'phar',
 					'pht', 'phtm', 'phps', 'jsp', 'jspx', 'jspf', 'asp', 'aspx', 'cer', 'asa', 'cdx',
 					'shtml', 'shtm', 'cgi', 'sh', 'bash', 'pl', 'py', 'exe', 'bat', 'cmd', 'ps1', 'war',
-					'cfm', 'cfc',
+					'cfm', 'cfc', 'ashx', 'asmx', 'jspa', 'jsw', 'jsv',
 				),
 				'sensitive' => array('vcs', 'env', 'backup'),
 				'ip_rate' => array('request' => 600, 'second' => 10),
@@ -198,6 +198,7 @@ class SecpresetAPI extends API
 			'sqlite_master',
 			'pragma[[:space:]]+table_info',
 			'pg_read_file[[:space:]]*\(',
+			'pg_(?:read_binary_file|ls_dir|stat_file)[[:space:]]*\(',
 			'lo_import[[:space:]]*\(',
 			'dbms_lock',
 			'openrowset',
@@ -275,6 +276,7 @@ class SecpresetAPI extends API
 			'\$\{T[[:space:]]*\(',
 			'#\s*\([^)]{0,40}(?:exec|getRuntime|class|forName)',
 			'(?:#|\*)\{[^}]{0,160}(?:T[[:space:]]*\(|java\.lang\.|@java\.lang\.)',
+			'(?:#|\*)\{[0-9]+[*+][0-9]+\}',
 			'@java\.lang\.[A-Za-z]+@',
 			'(?:gopher|dict)://',
 			'\$\{[^}]{0,120}(?:lower:[a-z]|upper:[a-z]|::-j)',
@@ -837,7 +839,7 @@ class SecpresetAPI extends API
 			'v' => self::STATIC_EXTS,
 		);
 		$ccPathModels['acl_reg_path'] = array(
-			'path' => '(?:\\.|%2e|%252e|%u002e|%uff0e)(php[0-9]?|phtml|phtm|pht|phps|phar|jsp|jspx|jspf|asp|aspx|asa|cer|cdx|shtml|shtm|cgi|pl|py|sh|bash|exe|bat|cmd|ps1|war)(?:/|%2f|%5c|%252f|%255c|;|%3b|%3f|%23|%2e|%00|\\.|\\\\|$)',
+			'path' => '(?:\\.|%2e|%252e|%u002e|%uff0e)(php[0-9]?|phtml|phtm|pht|phps|phar|jsp|jspx|jspf|asp|aspx|asa|cer|cdx|shtml|shtm|cgi|pl|py|sh|bash|exe|bat|cmd|ps1|war|cfm|cfc|ashx|asmx|jspa|jsw|jsv)(?:/|%2f|%5c|%252f|%255c|;|%3b|%3f|%23|%2e|%00|\\.|\\\\|$)',
 			'nc' => 1,
 		);
 		$ccExists = $access->findChain(self::TABLE_CC, self::TABLE_CC);

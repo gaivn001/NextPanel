@@ -185,6 +185,18 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：ASP.NET/JSP 上传与 CC 后缀扩展、SpEL 算术表达式、PostgreSQL 文件函数与宿主禁用 kexec：
+  - Web 严格上传列表与 CDN 上传规则新增 `ashx`/`asmx`/`jspa`/`jsw`/`jsv` 脚本后缀拦截，
+    补齐 ASP.NET Handler 与 JSP 源/视图后缀的上传面；Web 防 CC `secpreset_cc_pathinfo_v1`
+    补丁同步追加 `cfm`/`cfc`/`ashx`/`asmx`/`jspa`/`jsw`/`jsv`，封堵后缀截断绕过静态白名单。
+  - Web 与 CDN `exploitPattern()` 新增 SpEL/OGNL 算术表达式拦截：`#{7*7}`、`*{7+7}` 等
+    无 `T(...)` 的表达式求值探测，并保持不误伤普通文本。
+  - Web `sqlPattern()` 新增 PostgreSQL 文件/目录读取函数 `pg_read_binary_file(`、
+    `pg_ls_dir(`、`pg_stat_file(` 拦截。
+  - 宿主严格基线新增 `kernel.kexec_load_disabled = 1`，禁止运行时加载替换内核，
+    降低内核级持久化与提权风险。
+  - 预设版本号保持 V1 不变，规则变化由规则指纹自动刷新既有链。
+  - 回归：`security_preset_test` 182 PASS、`security_preset_ext_test` 125 PASS、`security-test.sh` 101 PASS。
 - 安全保护：CDN X-Forwarded-Host 语法校验防投毒、脚本空字节截断与挑战页 CSP：
   - CDN 边缘新增 `X-Forwarded-Host` 主机列表语法校验链 `secpreset_cdn_poison_xhost_v1`：
     缺头放行，存在时仅允许合法主机/IPv6+端口及逗号列表，拒绝带路径、空白、分号、协议或编码值的
