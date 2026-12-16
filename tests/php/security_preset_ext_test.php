@@ -487,6 +487,26 @@ ext_check('CDN 边缘校验 X-Forwarded-Proto 非法协议值并聚合到已有�
 		&& preg_match($cdnSslRe, 'true') === 1
 		&& preg_match($cdnSslRe, 'on;evil') === 0
 		&& preg_match($cdnSslRe, 'javascript') === 0);
+	$cdnXprefix = isset($edgeChains['secpreset_cdn_poison_xprefix_v1']) ? $edgeChains['secpreset_cdn_poison_xprefix_v1'] : null;
+	$cdnPrefixRe = is_array($cdnXprefix) && isset($cdnXprefix['models']['acl_header#allow']['val'])
+		? '~' . $cdnXprefix['models']['acl_header#allow']['val'] . '~i' : '';
+	ext_check('CDN 边缘校验 X-Forwarded-Prefix 路径前缀污染（缺头放行）',
+		is_array($cdnXprefix) && $cdnXprefix['table'] === '!sec_cdn_edge'
+		&& $cdnXprefix['arr']['action'] === 'deny'
+		&& isset($cdnXprefix['models']['acl_header#present'], $cdnXprefix['models']['acl_header#allow'])
+		&& $cdnXprefix['models']['acl_header#present']['header'] === 'X-Forwarded-Prefix'
+		&& $cdnXprefix['models']['acl_header#allow']['header'] === 'X-Forwarded-Prefix'
+		&& intval($cdnXprefix['models']['acl_header#allow']['revers']) === 1
+		&& $cdnPrefixRe !== ''
+		&& preg_match($cdnPrefixRe, '/') === 1
+		&& preg_match($cdnPrefixRe, '/app') === 1
+		&& preg_match($cdnPrefixRe, '/app/v1/') === 1
+		&& preg_match($cdnPrefixRe, '/.well-known') === 1
+		&& preg_match($cdnPrefixRe, '//evil.com') === 0
+		&& preg_match($cdnPrefixRe, '/../etc') === 0
+		&& preg_match($cdnPrefixRe, '/a%2e%2e/b') === 0
+		&& preg_match($cdnPrefixRe, '/app?x=1') === 0
+		&& preg_match($cdnPrefixRe, 'http://evil') === 0);
 	$cdnPaths = isset($edgeChains['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'])
 		? $edgeChains['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'] : '';
 	$cdnPathsRe = $cdnPaths !== '' ? '~' . $cdnPaths . '~i' : '';
@@ -693,6 +713,15 @@ ext_check('CDN 漏洞利用规则同步覆盖 Log4j 混淆 Lookup/ldap-rmi SSRF/
 	&& preg_match($cdnExploitRe, 'certutil -urlcache -f http://evil/a') === 1
 	&& preg_match($cdnExploitRe, 'ldap-user') === 0
 	&& preg_match($cdnExploitRe, 'normal-value') === 0);
+ext_check('CDN 漏洞利用规则同步覆盖 glob/compress.zlib/zlib/ogg/rar 封装器',
+	$cdnExploitVal !== ''
+	&& strpos($cdnExploitVal, 'glob|compress\\.zlib|zlib|ogg|rar') !== false
+	&& preg_match($cdnExploitRe, 'glob:///var/www/*') === 1
+	&& preg_match($cdnExploitRe, 'compress.zlib:///tmp/data.txt') === 1
+	&& preg_match($cdnExploitRe, 'zlib:///tmp/data.txt') === 1
+	&& preg_match($cdnExploitRe, 'ogg:///tmp/a') === 1
+	&& preg_match($cdnExploitRe, 'rar:///tmp/a') === 1
+	&& preg_match($cdnExploitRe, 'normal-value') === 0);
 	$respMount = null;
 	$respTable = false;
 	foreach ($GLOBALS['ext_edge_calls'] as $call) {
@@ -762,7 +791,7 @@ ext_check('CDN 全局响应链补充 HSTS 防明文降级劫持',
 	&& strpos($edgeHardChain['models']['mark_add_header#hsts']['val'], 'max-age=31536000') !== false
 	&& intval($edgeHardChain['models']['mark_add_header#hsts']['force']) === 0);
 	ext_check('CDN 边缘预设写入版本标记用于后续升级迁移',
-		isset($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge_meta']['secpreset_cdn_version_v10']));
+		isset($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge_meta']['secpreset_cdn_version_v11']));
 
 	/* 模拟旧版边缘链（缺版本标记、旧规则内容）：再次应用应 editChain 刷新并触发同步 */
 	unset($GLOBALS['ext_edge_state']['tables']['!sec_cdn_edge_meta']);
@@ -793,7 +822,7 @@ ext_check('CDN 全局响应链补充 HSTS 防明文降级劫持',
 		&& in_array('!sec_cdn_edge:secpreset_cdn_upload_v1', $editSeen, true)
 		&& in_array('!sec_cdn_edge_resp:secpreset_cdn_resp_hardening_v1', $editSeen, true)
 		&& strpos($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge']['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'], '%2e%2e') !== false
-		&& isset($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge_meta']['secpreset_cdn_version_v10'])
+		&& isset($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge_meta']['secpreset_cdn_version_v11'])
 		&& isset($rm['edge']['upload'], $rm['edge']['req_nocache'], $rm['edge']['exploit'], $rm['edge']['resp_hardening'])
 		&& count($rm['edge']) === 16
 		&& $syncMig === 1);
@@ -901,6 +930,11 @@ ext_check('安全页文案说明 CDN X-Forwarded-Scheme/Ssl 校验与 Log4j 混�
 	&& strpos($tpl, 'X-Original-Proto') !== false
 	&& strpos($tpl, '::-j') !== false
 	&& strpos($tpl, 'certutil') !== false);
+ext_check('安全页文案说明 SQL 注释混淆与 X-Forwarded-Prefix 校验',
+	strpos($tpl, '/**/') !== false
+	&& strpos($tpl, 'X-Forwarded-Prefix') !== false
+	&& strpos($tpl, 'pht/phtm/phps') !== false
+	&& strpos($tpl, 'glob://') !== false);
 $bindApi = (string) @file_get_contents($web . '/framework/api/bind.api.php');
 ext_check('BIND 生成器接入预设渲染与在线应用（含校验/重载）',
 	strpos($bindApi, 'public function renderNamedConf') !== false

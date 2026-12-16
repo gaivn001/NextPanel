@@ -22,7 +22,7 @@ class CdnpresetAPI extends API
 	const TABLE_EDGE = '!sec_cdn_edge';
 	const TABLE_EDGE_RESP = '!sec_cdn_edge_resp';
 	const TABLE_EDGE_META = '!sec_cdn_edge_meta';
-	const META_VERSION = 'secpreset_cdn_version_v10';
+	const META_VERSION = 'secpreset_cdn_version_v11';
 	const CHAIN_METHOD_PREFIX = 'secpreset_cdn_method_';
 	const CHAIN_SCANNER = 'secpreset_cdn_scanner_v1';
 	const CHAIN_PATHS = 'secpreset_cdn_paths_v1';
@@ -40,6 +40,7 @@ class CdnpresetAPI extends API
 	const CHAIN_POISON_XPORT = 'secpreset_cdn_poison_xport_v1';
 	const CHAIN_POISON_XSCHEME = 'secpreset_cdn_poison_xscheme_v1';
 	const CHAIN_POISON_XSSL = 'secpreset_cdn_poison_xssl_v1';
+	const CHAIN_POISON_XPREFIX = 'secpreset_cdn_poison_xprefix_v1';
 
 	public function presets()
 	{
@@ -137,6 +138,7 @@ class CdnpresetAPI extends API
 			'\$\{jndi',
 			'php://(?:filter|input|expect|fd)',
 			'(?:expect|phar|zip|data)://[^/]',
+			'(?:glob|compress\.zlib|zlib|ogg|rar)://',
 			'(?:^|/)etc/(?:passwd|shadow|hosts)',
 			'win\.ini',
 			'WEB-INF/web\.xml',
@@ -367,6 +369,26 @@ class CdnpresetAPI extends API
 					'regex' => 1,
 					'nc' => 1,
 					'val' => '^(?:on|off|true|false|1|0)$',
+				),
+			),
+		);
+		$cdnPrefixSeg = '(?:[A-Za-z0-9_:@-][A-Za-z0-9._:@-]*|\.[A-Za-z0-9_:@-][A-Za-z0-9._:@-]*)';
+		$rules['xprefix'] = array(
+			'chain' => self::CHAIN_POISON_XPREFIX,
+			'feature' => 'xorig',
+			'models' => array(
+				'acl_header#present' => array(
+					'header' => 'X-Forwarded-Prefix',
+					'regex' => 1,
+					'nc' => 1,
+					'val' => '.*',
+				),
+				'acl_header#allow' => array(
+					'header' => 'X-Forwarded-Prefix',
+					'revers' => 1,
+					'regex' => 1,
+					'nc' => 1,
+					'val' => '^(?:/' . $cdnPrefixSeg . ')*/?$',
 				),
 			),
 		);

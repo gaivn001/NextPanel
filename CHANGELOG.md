@@ -185,6 +185,20 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：SQL 注释混淆绕过、LFI 封装器、防 CC 全动态后缀与 X-Forwarded-Prefix 前缀污染加固：
+  - Web `sqlPattern()` 新增 `/**/` 注释替代空白的混淆绕过规则（`union/**/select`、
+    `select/**/1/**/from/**/users`、`or/**/1=1`、`order/**/by/**/1`、`sleep/**/(5)`、
+    `benchmark/**/(...)` 等），并保持 XML 属性安全。
+  - Web 与 CDN `exploitPattern()` 同步新增 `glob://`/`compress.zlib://`/`zlib://`/`ogg://`/`rar://`
+    本地文件封装器拦截。
+  - Web 防 CC `secpreset_cc_pathinfo_v1` 的 `acl_reg_path` 扩展覆盖 `pht`/`phtm`/`phps`/`jspf`/
+    `asa`/`cer`/`cdx`/`shtml`/`shtm`/`sh`/`bash`/`exe`/`bat`/`cmd`/`ps1`/`war` 动态脚本后缀，
+    防止这些后缀配合 PATH_INFO 静态白名单绕过防 CC。
+  - Web 与 CDN 新增 `X-Forwarded-Prefix` 路径前缀白名单校验（缺头放行；仅允许 `/` 开头、
+    合法路径段、禁止 `//host`、`.`/`..` 穿越段、`%` 编码与查询串），CDN 聚合到已有 `xorig`
+    特性保持 16 项边缘特性计数不变。
+  - Web/CDN 预设版本标记升级为 v11，旧版再应用自动 editChain 刷新既有链；安全页文案同步更新。
+  - 回归：`security_preset_test` 137 PASS、`security_preset_ext_test` 86 PASS。
 - 安全保护：Log4j 混淆/LDAP-RMI SSRF/编码命令拦截、Unicode 点变体路径、协议头污染校验与面板响应头补齐：
   - Web 与 CDN `exploitPattern()` 同步扩展：Log4j 混淆 Lookup（`${lower:x}`/`${upper:x}`/`${::-j}`）、
     `ldap://`/`ldaps://`/`rmi://`/`iiop://` SSRF 协议、PowerShell `-enc/-encodedcommand` 编码命令与

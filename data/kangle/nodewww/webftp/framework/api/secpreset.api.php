@@ -54,6 +54,7 @@ class SecpresetAPI extends API
 	const CHAIN_POISON_XFWDSSCHEME = 'secpreset_poison_xfwdscheme_v1';
 	const CHAIN_POISON_XFWDSSL = 'secpreset_poison_xfwdssl_v1';
 	const CHAIN_POISON_XORIGPROTO = 'secpreset_poison_xorigproto_v1';
+	const CHAIN_POISON_XFWDPREFIX = 'secpreset_poison_xfwdprefix_v1';
 	const CHAIN_PARAM_COUNT = 'secpreset_param_count_v1';
 	const CHAIN_PARAM_NAME = 'secpreset_sql_name_v1';
 	const CHAIN_SQL_COOKIE = 'secpreset_sql_cookie_v1';
@@ -78,7 +79,7 @@ class SecpresetAPI extends API
 	const CHAIN_HTTPS_REDIRECT = 'secpreset_https_redirect_v1';
 	const META_STRICT = 'secpreset_mode_strict_v1';
 	const META_BALANCED = 'secpreset_mode_balanced_v1';
-	const META_VERSION = 'secpreset_version_v10';
+	const META_VERSION = 'secpreset_version_v11';
 
 	const STATIC_EXTS = 'css|js|jpg|jpeg|png|gif|ico|svg|webp|woff|woff2|ttf|eot|map';
 
@@ -134,6 +135,7 @@ class SecpresetAPI extends API
 	 */
 	public function sqlPattern()
 	{
+		$sep = '(?:[[:space:]]|/\*[^*]{0,64}\*/)';
 		$alts = array(
 			'union([[:space:]]+(?:all|distinct))?[[:space:]]+select',
 			'select[[:space:]].{0,120}[[:space:]]+from[[:space:]]',
@@ -183,6 +185,16 @@ class SecpresetAPI extends API
 			'sp_oacreate',
 			'utl_file',
 			'utl_inaddr',
+			'union' . $sep . '+(?:all|distinct)?' . $sep . '*select',
+			'select' . $sep . '.{0,120}' . $sep . 'from' . $sep,
+			'insert' . $sep . '+into',
+			'update' . $sep . '.{0,80}' . $sep . 'set' . $sep,
+			'delete' . $sep . '+from',
+			'drop' . $sep . '+table',
+			'order' . $sep . '+by' . $sep . '+[0-9]+',
+			'sleep' . $sep . '*\([0-9]',
+			'benchmark' . $sep . '*\(',
+			'(or|and)' . $sep . '+[0-9]+' . $sep . '*=' . $sep . '*[0-9]+',
 		);
 
 		return '.*(' . implode('|', $alts) . ').*';
@@ -202,6 +214,7 @@ class SecpresetAPI extends API
 			'\$\{jndi',
 			'php://(?:filter|input|expect|fd)',
 			'(?:expect|phar|zip|data)://[^/]',
+			'(?:glob|compress\.zlib|zlib|ogg|rar)://',
 			'(?:^|/)etc/(?:passwd|shadow|hosts)',
 			'win\.ini',
 			'WEB-INF/web\.xml',
@@ -752,7 +765,7 @@ class SecpresetAPI extends API
 			'v' => self::STATIC_EXTS,
 		);
 		$ccPathModels['acl_reg_path'] = array(
-			'path' => '(?:\\.|%2e|%252e)(php[0-9]?|phtml|phar|jsp|jspx|asp|aspx|cgi|pl|py)(?:/|%2f|%5c|%252f|%255c|;|%3b|%3f|%23|\\\\|$)',
+			'path' => '(?:\\.|%2e|%252e)(php[0-9]?|phtml|phtm|pht|phps|phar|jsp|jspx|jspf|asp|aspx|asa|cer|cdx|shtml|shtm|cgi|pl|py|sh|bash|exe|bat|cmd|ps1|war)(?:/|%2f|%5c|%252f|%255c|;|%3b|%3f|%23|\\\\|$)',
 			'nc' => 1,
 		);
 		$ccExists = $access->findChain(self::TABLE_CC, self::TABLE_CC);
@@ -1946,6 +1959,47 @@ class SecpresetAPI extends API
 					}
 					else {
 						$poisonErrors[] = 'X-Forwarded-Ssl 污染校验规则更新失败';
+					}
+				}
+			}
+
+			/* X-Forwarded-Prefix 前缀污染校验：部分框架按该头重写基础路径，
+			 * 仅允许以 / 开头、无点段/编码/查询串的纯路径前缀，拒绝 //host、
+			 * ../ 穿越、%2e%2e 编码与查询串拼接污染跳转或缓存键。 */
+			if (empty($poisonErrors)) {
+				$prefixSeg = '(?:[A-Za-z0-9_:@-][A-Za-z0-9._:@-]*|\.[A-Za-z0-9_:@-][A-Za-z0-9._:@-]*)';
+				$prefixArr = array('action' => 'deny', 'name' => self::CHAIN_POISON_XFWDPREFIX);
+				$prefixModels = array(
+					'acl_header#present' => array(
+						'header' => 'X-Forwarded-Prefix',
+						'regex' => 1,
+						'nc' => 1,
+						'val' => '.*',
+					),
+					'acl_header#allow' => array(
+						'header' => 'X-Forwarded-Prefix',
+						'revers' => 1,
+						'regex' => 1,
+						'nc' => 1,
+						'val' => '^(?:/' . $prefixSeg . ')*/?$',
+					),
+				);
+				$prefixExists = $access->findChain(self::TABLE_DENY, self::CHAIN_POISON_XFWDPREFIX);
+
+				if (!$prefixExists) {
+					if ($access->addChain(self::TABLE_DENY, $prefixArr, $prefixModels)) {
+						$poisonAdded = true;
+					}
+					else {
+						$poisonErrors[] = 'X-Forwarded-Prefix 污染校验规则写入失败';
+					}
+				}
+				else if ($needRefresh) {
+					if ($access->editChain(self::TABLE_DENY, $prefixArr, $prefixModels)) {
+						$poisonAdded = true;
+					}
+					else {
+						$poisonErrors[] = 'X-Forwarded-Prefix 污染校验规则更新失败';
 					}
 				}
 			}

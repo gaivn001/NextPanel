@@ -263,6 +263,15 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($sqlRe, 'dblink(host=x)') === 1
 		&& preg_match($sqlRe, 'xp_dirtree x') === 1
 		&& preg_match($sqlRe, 'select user_id') === 0);
+	preset_check('SQL 注入正则覆盖 /**/ 注释混淆绕过',
+		is_string($sql) && strpos($sql, '/\*[^*]') !== false
+		&& preg_match($sqlRe, '1 union/**/select 1') === 1
+		&& preg_match($sqlRe, 'select/**/1/**/from/**/users') === 1
+		&& preg_match($sqlRe, '1 or/**/1=1') === 1
+		&& preg_match($sqlRe, 'order/**/by/**/1') === 1
+		&& preg_match($sqlRe, 'sleep/**/(5)') === 1
+		&& preg_match($sqlRe, 'benchmark/**/(1000000,md5(1))') === 1
+		&& preg_match($sqlRe, 'hello world') === 0);
 	$exploit = $api->exploitPattern();
 	preset_check('漏洞利用载荷正则覆盖 JNDI/混淆/封装器/命令注入/LFI 且 XML 安全',
 		is_string($exploit)
@@ -378,6 +387,15 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exploitRe, 'certutil -urlcache -f http://evil/a') === 1
 		&& preg_match($exploitRe, 'ldap-user') === 0
 		&& preg_match($exploitRe, 'normal-value') === 0);
+	preset_check('漏洞利用正则扩展覆盖 glob/compress.zlib/zlib/ogg/rar 封装器',
+		is_string($exploit)
+		&& strpos($exploit, 'glob|compress\\.zlib|zlib|ogg|rar') !== false
+		&& preg_match($exploitRe, 'glob:///var/www/*') === 1
+		&& preg_match($exploitRe, 'compress.zlib:///tmp/data.txt') === 1
+		&& preg_match($exploitRe, 'zlib:///tmp/data.txt') === 1
+		&& preg_match($exploitRe, 'ogg:///tmp/a') === 1
+		&& preg_match($exploitRe, 'rar:///tmp/a') === 1
+		&& preg_match($exploitRe, 'normal-value') === 0);
 	preset_check('防 CC 挑战页包含引擎占位符与 HTTP 头',
 		strpos($api->challengeHtml(), 'HTTP/1.1 200 OK') === 0
 		&& strpos($api->challengeHtml(), 'cbk_defender_') !== false);
@@ -457,6 +475,25 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($ccPathRe, '/index.php%23x.css') === 1
 		&& preg_match($ccPathRe, '/static/app.css') === 0
 		&& preg_match($ccPathRe, '/image%2epng') === 0);
+	preset_check('防 CC PATH_INFO 补丁覆盖 pht/phtm/phps/jspf/asa/cer/cdx/shtml/shtm/sh/bash/exe/war',
+		$ccPathRe !== ''
+		&& preg_match($ccPathRe, '/index.pht/app.css') === 1
+		&& preg_match($ccPathRe, '/index.phtm/app.css') === 1
+		&& preg_match($ccPathRe, '/index.phps/app.css') === 1
+		&& preg_match($ccPathRe, '/index.jspf/app.css') === 1
+		&& preg_match($ccPathRe, '/index.asa/app.css') === 1
+		&& preg_match($ccPathRe, '/index.cer/app.css') === 1
+		&& preg_match($ccPathRe, '/index.cdx/app.css') === 1
+		&& preg_match($ccPathRe, '/index.shtml/app.css') === 1
+		&& preg_match($ccPathRe, '/index.shtm/app.css') === 1
+		&& preg_match($ccPathRe, '/index.sh/app.css') === 1
+		&& preg_match($ccPathRe, '/index.bash/app.css') === 1
+		&& preg_match($ccPathRe, '/index.exe/app.css') === 1
+		&& preg_match($ccPathRe, '/index.bat/app.css') === 1
+		&& preg_match($ccPathRe, '/index.cmd/app.css') === 1
+		&& preg_match($ccPathRe, '/index.ps1/app.css') === 1
+		&& preg_match($ccPathRe, '/index.war/app.css') === 1
+		&& preg_match($ccPathRe, '/static/app.css') === 0);
 
 	$sqlChain = isset($chains['secpreset_sql_v1']) ? $chains['secpreset_sql_v1'] : null;
 	preset_check('SQL 链写入 mark_param（utf-8 GET+POST 拦截）',
@@ -921,6 +958,27 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($sslRe, '0') === 1
 		&& preg_match($sslRe, 'on;evil') === 0
 		&& preg_match($sslRe, 'javascript') === 0);
+	$xfwdPrefix = isset($chains['secpreset_poison_xfwdprefix_v1']) ? $chains['secpreset_poison_xfwdprefix_v1'] : null;
+	$prefixRe = is_array($xfwdPrefix) && isset($xfwdPrefix['models']['acl_header#allow']['val'])
+		? '~' . $xfwdPrefix['models']['acl_header#allow']['val'] . '~i' : '';
+	preset_check('X-Forwarded-Prefix 路径前缀污染请求被拒绝（缺头放行）',
+		is_array($xfwdPrefix) && $xfwdPrefix['table'] === '!sec_preset_deny'
+		&& $xfwdPrefix['arr']['action'] === 'deny'
+		&& isset($xfwdPrefix['models']['acl_header#present'], $xfwdPrefix['models']['acl_header#allow'])
+		&& $xfwdPrefix['models']['acl_header#present']['header'] === 'X-Forwarded-Prefix'
+		&& $xfwdPrefix['models']['acl_header#allow']['header'] === 'X-Forwarded-Prefix'
+		&& intval($xfwdPrefix['models']['acl_header#allow']['revers']) === 1
+		&& $prefixRe !== ''
+		&& preg_match($prefixRe, '/') === 1
+		&& preg_match($prefixRe, '/app') === 1
+		&& preg_match($prefixRe, '/app/v1/') === 1
+		&& preg_match($prefixRe, '/.well-known') === 1
+		&& preg_match($prefixRe, '//evil.com') === 0
+		&& preg_match($prefixRe, '/../etc') === 0
+		&& preg_match($prefixRe, '/a%2e%2e/b') === 0
+		&& preg_match($prefixRe, '/app?x=1') === 0
+		&& preg_match($prefixRe, 'http://evil') === 0
+		&& preg_match($prefixRe, '/app\\evil') === 0);
 	$cacheGuard = null;
 	foreach ($GLOBALS['pf_calls'] as $call) {
 		if ($call['method'] === 'addChain' && $call['args'][0] === 'BEGIN'
@@ -1007,7 +1065,7 @@ if (class_exists('SecpresetAPI')) {
 	preset_check('未启用 SSL 端口时不写入 HTTP→HTTPS 强制跳转链',
 		!isset($GLOBALS['pf_state']['site1']['chains']['BEGIN']['secpreset_https_redirect_v1']));
 	preset_check('首次应用写入预设版本标记用于后续升级迁移',
-		isset($GLOBALS['pf_state']['site1']['chains']['!sec_preset_meta']['secpreset_version_v10']));
+		isset($GLOBALS['pf_state']['site1']['chains']['!sec_preset_meta']['secpreset_version_v11']));
 
 	$syncCalls = 0;
 	foreach ($GLOBALS['pf_apicalls'] as $a) {
@@ -1283,7 +1341,7 @@ if (class_exists('SecpresetAPI')) {
 	$GLOBALS['pf_apicalls'] = array();
 	$GLOBALS['pf_port'] = '';
 	$up1 = $api->applyToVhost('siteup', 'strict');
-	unset($GLOBALS['pf_state']['siteup']['chains']['!sec_preset_meta']['secpreset_version_v10']);
+	unset($GLOBALS['pf_state']['siteup']['chains']['!sec_preset_meta']['secpreset_version_v11']);
 	$GLOBALS['pf_state']['siteup|response']['chains']['BEGIN']['secpreset_resp_hardening_v1']['models'] = array(
 		'mark_remove_header#server' => array('attr' => 'Server', 'val' => '.*'),
 	);
@@ -1314,7 +1372,7 @@ if (class_exists('SecpresetAPI')) {
 		&& in_array('!sec_preset_deny:secpreset_path_guard_v1', $upEdits, true)
 		&& isset($upHard['mark_remove_header#aspnet'], $upHard['mark_remove_header#generator'])
 		&& strpos($upPath, '%2e%2e') !== false
-		&& isset($GLOBALS['pf_state']['siteup']['chains']['!sec_preset_meta']['secpreset_version_v10'])
+		&& isset($GLOBALS['pf_state']['siteup']['chains']['!sec_preset_meta']['secpreset_version_v11'])
 		&& $upSync === 1);
 	$GLOBALS['pf_calls'] = array();
 	$GLOBALS['pf_apicalls'] = array();
@@ -1392,6 +1450,11 @@ preset_check('安全页文案说明 Log4j 混淆/SSRF 协议与 X-Forwarded-Sche
 	&& strpos($tpl, 'X-Forwarded-Ssl') !== false
 	&& strpos($tpl, 'X-Original-Proto') !== false
 	&& strpos($tpl, '%e3%80%82') !== false);
+preset_check('安全页文案说明 SQL 注释混淆/PATH_INFO 扩展后缀/前缀校验',
+	strpos($tpl, '/**/') !== false
+	&& strpos($tpl, 'pht/phtm/phps') !== false
+	&& strpos($tpl, 'X-Forwarded-Prefix') !== false
+	&& strpos($tpl, 'glob://') !== false);
 $vhostApi = (string) @file_get_contents($web . '/framework/api/vhost.api.php');
 preset_check('建站成功后按预设自动套用（失败不阻断建站）',
 	strpos($vhostApi, "'secpreset', 'applyForNewVhost'") !== false
