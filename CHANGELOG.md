@@ -185,6 +185,11 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- UI/渲染：应用安装/卸载进度轮询隐藏暂停：
+  - `vhost/view/default/webapp/downinstall.html` 与 `uninstall.html` 的 2~3 秒轮询改为
+    `scheduleAppPoll()` / `scheduleUninstall()` 统一调度；标签页隐藏时只保留标记不再
+    请求接口与更新提示，恢复可见立即续查，覆盖下载、复制安装、卸载三个进度链路。
+  - 回归：`tests/ui-test.sh` 503 PASS、`tests/php/*` 1321 PASS、`smoke.sh --static` 34 PASS。
 - UI/渲染：宽表扫描降级收敛、数据迁移轮询省电与图表绘制隔离：
   - `public.js` 仅在浏览器不支持 `ResizeObserver` 时才挂 `window.resize` /
     `orientationchange` 宽表扫描，现代浏览器由观察器按容器尺寸变化触发，避免重复扫描与

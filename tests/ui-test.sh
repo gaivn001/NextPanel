@@ -2302,6 +2302,21 @@ grep -q 'contain: layout paint' "$WEB/style/ep-theme.css" \
 grep -q 'scrollbar-color' "$WEB/style/ep-theme.css" \
   && ok "全局滚动条跟随主题变量" || bad "全局滚动条未主题化"
 
+# ═══════════════════════════════════════════════════════════════════
+# 10) 应用安装/卸载轮询隐藏暂停（后台不空转）
+# ═══════════════════════════════════════════════════════════════════
+has vhost/view/default/webapp/downinstall.html 'function scheduleAppPoll(' \
+  && has vhost/view/default/webapp/downinstall.html 'visibilitychange' \
+  && not_has vhost/view/default/webapp/downinstall.html 'setTimeout(checkDownload, 2000)' \
+  && not_has vhost/view/default/webapp/downinstall.html 'setTimeout(checkInstall, 3000)' \
+  && ok "应用下载/安装轮询隐藏暂停、恢复可见续查" \
+  || bad "应用下载/安装轮询仍在后台空转"
+has vhost/view/default/webapp/uninstall.html 'function scheduleUninstall(' \
+  && has vhost/view/default/webapp/uninstall.html 'visibilitychange' \
+  && not_has vhost/view/default/webapp/uninstall.html 'setTimeout(checkUninstall, 2000)' \
+  && ok "应用卸载轮询隐藏暂停、恢复可见续查" \
+  || bad "应用卸载轮询仍在后台空转"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

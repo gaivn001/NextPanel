@@ -5,6 +5,29 @@
    返回按钮必须走 POST（uninstallComplete 要求 POST + CSRF），因此用
    <button> 交给 epPost，而不是拼一段伪协议链接。 */
 var uninstall_url = '{{$appinfo.uninstall|escape:'javascript'}}';
+var uninstallTimer = null;
+var uninstallWait = false;
+
+/* 轮询调度：标签页隐藏时暂停，恢复可见立即续查。 */
+function scheduleUninstall(delay) {
+  if (uninstallTimer) {
+    clearTimeout(uninstallTimer);
+  }
+  uninstallTimer = setTimeout(function () {
+    uninstallTimer = null;
+    if (document.hidden) {
+      uninstallWait = true;
+      return;
+    }
+    checkUninstall();
+  }, delay);
+}
+document.addEventListener('visibilitychange', function () {
+  if (!document.hidden && uninstallWait) {
+    uninstallWait = false;
+    scheduleUninstall(0);
+  }
+});
 
 function epUninstallMsg(text) {
   var box = ep_id('msg');
@@ -36,7 +59,7 @@ function checkUninstall() {
         return;
       }
       if (data.code == 201) {
-        setTimeout(checkUninstall, 2000);
+        scheduleUninstall(2000);
         return;
       }
       if (data.code != 200) {

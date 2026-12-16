@@ -7,6 +7,31 @@
 var phy_dir = '';
 var install_url = '';
 var install_id = 0;
+var appPollTimer = null;
+var appPollFn = null;
+var appPollWait = false;
+
+/* 轮询调度：标签页隐藏时暂停，恢复可见立即续查，避免后台持续请求与写 DOM。 */
+function scheduleAppPoll(fn, delay) {
+  if (appPollTimer) {
+    clearTimeout(appPollTimer);
+  }
+  appPollFn = fn;
+  appPollTimer = setTimeout(function () {
+    appPollTimer = null;
+    if (document.hidden) {
+      appPollWait = true;
+      return;
+    }
+    fn();
+  }, delay);
+}
+document.addEventListener('visibilitychange', function () {
+  if (!document.hidden && appPollWait && appPollFn) {
+    appPollWait = false;
+    scheduleAppPoll(appPollFn, 0);
+  }
+});
 
 function epAppMsg(text) {
   var box = ep_id('msg');
@@ -56,7 +81,7 @@ function ajaxInstall() {
       install_url = data.install || '';
       install_id = data.id || 0;
       phy_dir = data.phy_dir || '';
-      setTimeout(checkInstall, 3000);
+      scheduleAppPoll(checkInstall, 3000);
     });
 }
 function checkInstall() {
@@ -68,7 +93,7 @@ function checkInstall() {
       return;
     }
     if (data.code == 201) {
-      setTimeout(checkInstall, 2000);
+      scheduleAppPoll(checkInstall, 2000);
       return;
     }
     if (data.code != 200) {
@@ -100,13 +125,13 @@ function checkDownload() {
       var finished = Number(data.finished);
       var percent = total > 0 ? Math.floor(finished * 100 / total) : 0;
       epAppMsg('正在下载中...总大小:' + total + ',已完成:' + percent + '%');
-      setTimeout(checkDownload, 2000);
+      scheduleAppPoll(checkDownload, 2000);
       return;
     }
     epAppMsg('下载出错');
   });
 }
-setTimeout(checkDownload, 2000);
+scheduleAppPoll(checkDownload, 2000);
 </script>
 
 <div class="ep-content">
