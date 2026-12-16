@@ -505,6 +505,12 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exploitRe, '${dns:address|evil.example}') === 1
 		&& preg_match($exploitRe, '${file:UTF-8:/tmp/x}') === 1
 		&& preg_match($exploitRe, 'normal-value') === 0);
+	preset_check('漏洞利用正则扩展覆盖脚本后缀空字节截断',
+		is_string($exploit)
+		&& preg_match($exploitRe, 'shell.php%00.jpg') === 1
+		&& preg_match($exploitRe, 'x.phtml%00') === 1
+		&& preg_match($exploitRe, 'file.php') === 0
+		&& preg_match($exploitRe, 'normal-value') === 0);
 	preset_check('防 CC 挑战页包含引擎占位符与 HTTP 头',
 		strpos($api->challengeHtml(), 'HTTP/1.1 200 OK') === 0
 		&& strpos($api->challengeHtml(), 'cbk_defender_') !== false);
@@ -512,6 +518,10 @@ if (class_exists('SecpresetAPI')) {
 		strpos($api->challengeHtml(), 'X-Content-Type-Options: nosniff') !== false
 		&& strpos($api->challengeHtml(), 'X-Frame-Options: SAMEORIGIN') !== false
 		&& strpos($api->challengeHtml(), 'Referrer-Policy: no-referrer') !== false);
+	preset_check('防 CC 挑战页下发 CSP 限制外部资源与基址劫持',
+		strpos($api->challengeHtml(), "Content-Security-Policy: default-src 'none'") !== false
+		&& strpos($api->challengeHtml(), "script-src 'unsafe-inline'") !== false
+		&& strpos($api->challengeHtml(), "base-uri 'none'") !== false);
 	preset_check('动态静态资源白名单覆盖现代媒体字体',
 		strpos(SecpresetAPI::STATIC_EXTS, 'avif') !== false
 		&& strpos(SecpresetAPI::STATIC_EXTS, 'bmp') !== false

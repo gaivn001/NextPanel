@@ -566,6 +566,26 @@ ext_check('CDN 边缘校验 X-Forwarded-Proto 非法协议值并聚合到已有�
 		&& $cdnOrigQuery['models']['acl_header']['header'] === 'X-Original-Query'
 		&& intval($cdnOrigQuery['models']['acl_header']['regex']) === 1
 		&& $cdnOrigQuery['models']['acl_header']['val'] === '.*');
+	$cdnXhost = isset($edgeChains['secpreset_cdn_poison_xhost_v1']) ? $edgeChains['secpreset_cdn_poison_xhost_v1'] : null;
+	$cdnXhostRe = is_array($cdnXhost) && isset($cdnXhost['models']['acl_header#allow']['val'])
+		? '~' . $cdnXhost['models']['acl_header#allow']['val'] . '~i' : '';
+	ext_check('CDN 边缘校验 X-Forwarded-Host 主机列表语法防缓存投毒（缺头放行）',
+		is_array($cdnXhost) && $cdnXhost['table'] === '!sec_cdn_edge'
+		&& $cdnXhost['arr']['action'] === 'deny'
+		&& isset($cdnXhost['models']['acl_header#present'], $cdnXhost['models']['acl_header#allow'])
+		&& $cdnXhost['models']['acl_header#present']['header'] === 'X-Forwarded-Host'
+		&& $cdnXhost['models']['acl_header#allow']['header'] === 'X-Forwarded-Host'
+		&& intval($cdnXhost['models']['acl_header#allow']['revers']) === 1
+		&& $cdnXhostRe !== ''
+		&& preg_match($cdnXhostRe, 'example.com') === 1
+		&& preg_match($cdnXhostRe, 'cdn.example.com:8443') === 1
+		&& preg_match($cdnXhostRe, 'example.com, cdn.example.com') === 1
+		&& preg_match($cdnXhostRe, '[2001:db8::1]:443') === 1
+		&& preg_match($cdnXhostRe, 'example.com/path') === 0
+		&& preg_match($cdnXhostRe, 'example.com evil') === 0
+		&& preg_match($cdnXhostRe, 'example.com;x') === 0
+		&& preg_match($cdnXhostRe, '//evil.com') === 0
+		&& preg_match($cdnXhostRe, 'example.com%0d') === 0);
 	$cdnXprotocol = isset($edgeChains['secpreset_cdn_poison_xprotocol_v1']) ? $edgeChains['secpreset_cdn_poison_xprotocol_v1'] : null;
 	$cdnProtocolRe = is_array($cdnXprotocol) && isset($cdnXprotocol['models']['acl_header#allow']['val'])
 		? '~' . $cdnXprotocol['models']['acl_header#allow']['val'] . '~i' : '';
@@ -966,6 +986,12 @@ ext_check('CDN 漏洞利用规则同步覆盖 Commons Text script/url/dns/file L
 	&& preg_match($cdnExploitRe, '${url:UTF-8:http://evil/a}') === 1
 	&& preg_match($cdnExploitRe, '${dns:address|evil.example}') === 1
 	&& preg_match($cdnExploitRe, '${file:UTF-8:/tmp/x}') === 1
+	&& preg_match($cdnExploitRe, 'normal-value') === 0);
+ext_check('CDN 漏洞利用规则同步覆盖脚本后缀空字节截断',
+	$cdnExploitVal !== ''
+	&& preg_match($cdnExploitRe, 'shell.php%00.jpg') === 1
+	&& preg_match($cdnExploitRe, 'x.phtml%00') === 1
+	&& preg_match($cdnExploitRe, 'file.php') === 0
 	&& preg_match($cdnExploitRe, 'normal-value') === 0);
 	$respMount = null;
 	$respTable = false;

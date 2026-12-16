@@ -44,6 +44,7 @@ class CdnpresetAPI extends API
 	const CHAIN_POISON_XPREFIX = 'secpreset_cdn_poison_xprefix_v1';
 	const CHAIN_POISON_XPROTOCOL = 'secpreset_cdn_poison_xprotocol_v1';
 	const CHAIN_POISON_FRONTENDHTTPS = 'secpreset_cdn_poison_frontendhttps_v1';
+	const CHAIN_POISON_XHOST = 'secpreset_cdn_poison_xhost_v1';
 
 	public function rulesFingerprint()
 	{
@@ -203,6 +204,7 @@ class CdnpresetAPI extends API
 			'cmd(?:\.exe)?[[:space:]]+/c[[:space:]]',
 			'(?:eval|assert|system|passthru|shell_exec|popen|proc_open)[[:space:]]*\([^)]{0,120}\$_(?:GET|POST|REQUEST|COOKIE|SERVER)',
 			'%80%0[45]%95',
+			'\.(?:php[0-9]?|phtml|phtm|pht|phps|phar|jsp|jspx|jspf|asp|aspx|cer|asa|cfm|cfc|cgi|pl|py|sh)(?:\x00|%00)',
 			'(?:^|/)(?:ba|z|k|da)?sh[[:space:]]+-c[[:space:]]',
 			'(?:nc|netcat|ncat)[[:space:]]+(?:-[a-z]{1,6}[[:space:]]+){0,3}-e[[:space:]]',
 			'(?:curl|wget)[^|]{0,120}\|[[:space:]]*(?:ba|z|k)?sh\b',
@@ -474,6 +476,26 @@ class CdnpresetAPI extends API
 					'regex' => 1,
 					'nc' => 1,
 					'val' => '^(?:on|off|true|false|1|0)$',
+				),
+			),
+		);
+		$cdnHostItem = '(?:[A-Za-z0-9](?:[A-Za-z0-9._-]{0,251}[A-Za-z0-9])?(?::[0-9]{1,5})?|\[[0-9A-Fa-f:]+\](?::[0-9]{1,5})?)';
+		$rules['xhost'] = array(
+			'chain' => self::CHAIN_POISON_XHOST,
+			'feature' => 'xorig',
+			'models' => array(
+				'acl_header#present' => array(
+					'header' => 'X-Forwarded-Host',
+					'regex' => 1,
+					'nc' => 1,
+					'val' => '.*',
+				),
+				'acl_header#allow' => array(
+					'header' => 'X-Forwarded-Host',
+					'revers' => 1,
+					'regex' => 1,
+					'nc' => 1,
+					'val' => '^' . $cdnHostItem . '(?:[[:space:]]*,[[:space:]]*' . $cdnHostItem . ')*$',
 				),
 			),
 		);

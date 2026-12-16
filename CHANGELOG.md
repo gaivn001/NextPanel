@@ -185,6 +185,16 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：CDN X-Forwarded-Host 语法校验防投毒、脚本空字节截断与挑战页 CSP：
+  - CDN 边缘新增 `X-Forwarded-Host` 主机列表语法校验链 `secpreset_cdn_poison_xhost_v1`：
+    缺头放行，存在时仅允许合法主机/IPv6+端口及逗号列表，拒绝带路径、空白、分号、协议或编码值的
+    缓存投毒载荷；聚合到已有 `xorig` 特性，保持 16 项边缘特性计数不变。
+  - Web 与 CDN `exploitPattern()` 新增脚本后缀 NUL 截断拦截（`.php%00`、`.phtml%00` 等，
+    兼容原始 `\x00` 与 `%00` 编码），且不误伤普通 `.php` 请求。
+  - 防 CC 挑战页新增 `Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline';
+    frame-ancestors 'self'; base-uri 'none'`，限制外部资源加载与基址劫持。
+  - 预设版本号保持 V1 不变，规则变化由规则指纹自动刷新既有链。
+  - 回归：`security_preset_test` 178 PASS、`security_preset_ext_test` 124 PASS。
 - 安全保护：挑战页安全头、现代媒体静态白名单、Commons Text Lookup 与 ColdFusion 上传拦截：
   - Web 防 CC 挑战页响应补充 `X-Content-Type-Options: nosniff`、`X-Frame-Options: SAMEORIGIN`、
     `Referrer-Policy: no-referrer`，防止挑战页被 MIME 嗅探或点击劫持。
