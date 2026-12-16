@@ -282,6 +282,9 @@ $cases = array(
 	array('admin/control/hostcdn.ctl.php', 'delHostcdn', "new Access"),
 	array('admin/control/response.ctl.php', 'addGzip', "new Access"),
 	array('admin/control/response.ctl.php', 'delGzip', "new Access"),
+	array('admin/control/security.ctl.php', 'applyCdnPreset', "apicall('cdnpreset', 'apply'"),
+	array('admin/control/security.ctl.php', 'applyDnsPreset', "apicall('dnspreset', 'apply'"),
+	array('admin/control/security.ctl.php', 'applyFullPreset', "apicall('secpreset', 'applyAll'"),
 );
 
 $pass = 0;

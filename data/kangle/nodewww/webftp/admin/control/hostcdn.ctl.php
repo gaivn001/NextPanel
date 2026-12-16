@@ -52,6 +52,28 @@ class HostcdnControl extends control
 			return header('Location: ?c=hostcdn&a=hostcdn');
 		}
 
+		/* CDN 反向代理规则直接写入 host 级访问控制链（acl_host / mark_host），
+		 * 必须校验域名/目标/端口，阻止引号/尖括号/空白/路径分隔符破坏 XML
+		 * 或构造畸形回源目标（历史实现原样落配置）。 */
+		$v = ep_strip_html_chars(trim($v));
+		$host = ep_strip_html_chars(trim($host));
+		$port = trim(strval($port));
+
+		if ($v === '' || strlen($v) > 253 || preg_match('/[\s\x00-\x1F\x7F\'"<>\\\\\/;]/', $v)) {
+			exit('匹配域名格式不正确');
+		}
+
+		if ($host === '' || strlen($host) > 253 || preg_match('/[\s\x00-\x1F\x7F\'"<>\\\\\/;]/', $host)
+			|| (!filter_var($host, FILTER_VALIDATE_IP)
+				&& !preg_match('/^[A-Za-z0-9]([A-Za-z0-9._-]{0,251}[A-Za-z0-9])?$/', $host))) {
+			exit('目标地址格式不正确');
+		}
+
+		if (!preg_match('/^[0-9]{1,5}$/', $port) || intval($port) < 1 || intval($port) > 65535) {
+			exit('端口格式不正确（1-65535）');
+		}
+
+		$port = strval(intval($port));
 		$models['acl_host'] = array('v' => $v);
 		$models['mark_host'] = array('host' => $host, 'port' => $port, 'proxy' => 1);
 		$access = new Access();

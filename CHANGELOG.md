@@ -22,8 +22,30 @@
     `tcp_synack_retries=2`、`tcp_max_syn_backlog=4096`、`somaxconn=4096`、
     `netdev_max_backlog=5000`、`tcp_fin_timeout=30`、keepalive 清理参数；新增
     `make security-preset` 一键严格防御入口（内核基线 + BBR + fail2ban）。
-  - 回归：`security_preset_test` 41 PASS、`security_preset_ctl_test` 14 PASS、
+  - 回归：`security_preset_test` 45 PASS、`security_preset_ctl_test` 14 PASS、
     `security-test.sh` 78 PASS。
+- 深度优化 Web/CDN/DNS 预设安全保护：
+  - Web 严格/均衡预设新增连接层 DDoS 频率上限（`!sec_preset_limit` 的
+    `acl_ip_rate`：严格 600 次/10 秒、均衡 1200 次/10 秒，组合静态后缀
+    `acl_file_ext revers=1` 排除 css/js/图片/字体）、危险 HTTP 方法
+    TRACE/TRACK/CONNECT 拒绝、扫描器 User-Agent（sqlmap/nikto/nuclei 等）拦截；
+    SQL 注入正则补充报错注入（extractvalue/updatexml）与恒真式（or/and 1=1）。
+  - 新增 CDN 预设安全保护（`CdnpresetAPI`）：对全部 CDN 同步站点套用对应档位
+    Web 防护、写入本机 host 级 `!sec_cdn_edge` 边缘防护表（方法/扫描器/敏感路径）
+    并触发 `cdnPrimary::sync_all` 下发节点；幂等、部分失败如实汇总；新增
+    `VhostDAO::listCdnSyncSiteNames()` 单列查询；新站建站后按 `cdn_preset_mode`
+    自动套用；`hostcdn::addHostcdn` 新增域名/目标/端口白名单校验防配置注入。
+  - 新增 DNS（BIND）预设安全保护（`DnspresetAPI` + `BindAPI`）：严格/均衡档关闭
+    递归与任意 AXFR、限制查询 ACL、隐藏 version、开启 minimal-responses；严格档
+    额外启用 BIND RRL `rate-limit`（responses/nxdomains/errors/referrals 5/s、
+    slip 2）缓解 DNS 反射/放大攻击；`applySecurityPreset()` 保留现有 rndc secret、
+    临时文件 named-checkconf 校验后原子替换并 `rndc reconfig` 重载，BIND 未安装/
+    未初始化返回 pending，初始化生成 named.conf 自动读取 `dns_preset_mode`。
+  - 后台「安全设置」页新增 CDN 预设、DNS 预设卡片与「一键开启全套严格防御
+    （Web + CDN + DNS）」按钮；三个新动作均强制 POST、释放文件会话锁、单事务
+    保存对应 mode/time 并写审计，失败不虚报；新增 3 个慢动作会话锁探针。
+  - 回归：`security_preset_test` 45 PASS；`security_preset_ext_test` 38 PASS；
+    `security_preset_full_ctl_test` 21 PASS；`polling_session_lock_test` 430 PASS。
 - 新增「NextPanel Signature 2026」视觉层：深空墨蓝侧栏、香槟金细节、玻璃顶栏、
   分层卡片与更清晰的标题层级，并覆盖深色模式、窄屏与减少动态效果偏好。
 - 语言包扩展至十种：简体中文、繁體中文、日本語、한국어、Español、Français、

@@ -27,12 +27,16 @@ class SecpresetAPI extends API
 	const TABLE_SQL = '!anti_sql';
 	const TABLE_UPLOAD = '!anti_up_inject';
 	const TABLE_DENY = '!sec_preset_deny';
+	const TABLE_LIMIT = '!sec_preset_limit';
 
 	const CHAIN_SQL = 'secpreset_sql_v1';
 	const CHAIN_UPLOAD = 'secpreset_upload_v1';
 	const CHAIN_VCS = 'secpreset_vcs_v1';
 	const CHAIN_ENV = 'secpreset_env_v1';
 	const CHAIN_BACKUP = 'secpreset_backup_v1';
+	const CHAIN_IP_RATE = 'secpreset_ip_rate_v1';
+	const CHAIN_SCANNER = 'secpreset_scanner_v1';
+	const CHAIN_METHOD_PREFIX = 'secpreset_method_';
 
 	const STATIC_EXTS = 'css|js|jpg|jpeg|png|gif|ico|svg|webp|woff|woff2|ttf|eot|map';
 
@@ -54,6 +58,9 @@ class SecpresetAPI extends API
 					'exe', 'bat', 'cmd', 'ps1',
 				),
 				'sensitive' => array('vcs', 'env', 'backup'),
+				'ip_rate' => array('request' => 600, 'second' => 10),
+				'block_methods' => array('TRACE', 'TRACK', 'CONNECT'),
+				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles',
 			),
 			self::MODE_BALANCED => array(
 				'label' => '均衡防护',
@@ -61,6 +68,9 @@ class SecpresetAPI extends API
 				'sql' => true,
 				'upload' => array('php', 'phtml', 'phar', 'jsp', 'jspx', 'asp', 'aspx'),
 				'sensitive' => array('vcs', 'env'),
+				'ip_rate' => array('request' => 1200, 'second' => 10),
+				'block_methods' => array('TRACE', 'TRACK', 'CONNECT'),
+				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles',
 			),
 		);
 	}
@@ -97,6 +107,9 @@ class SecpresetAPI extends API
 			'xp_cmdshell',
 			'waitfor[[:space:]]+delay',
 			'pg_sleep[[:space:]]*\(',
+			'extractvalue[[:space:]]*\(',
+			'updatexml[[:space:]]*\(',
+			'(or|and)[[:space:]]+[0-9]+[[:space:]]*=[[:space:]]*[0-9]+',
 		);
 
 		return '.*(' . implode('|', $alts) . ').*';
@@ -433,6 +446,153 @@ class SecpresetAPI extends API
 					}
 				}
 			}
+		}
+
+		/* ── 5. DDoS 连接层频率上限（排除静态资源，避免误杀正常静态访问）── */
+		$rateErrors = array();
+		$rateAdded = false;
+
+		if (!empty($cfg['ip_rate']) && is_array($cfg['ip_rate'])) {
+			if ($this->ensureTable($access, $tableMap, self::TABLE_LIMIT, $rateErrors)) {
+				if (!$access->findChain(self::TABLE_LIMIT, self::CHAIN_IP_RATE)) {
+					$rateModels = array(
+						'acl_file_ext' => array(
+							'revers' => 1,
+							'icase' => 1,
+							'split' => '|',
+							'v' => self::STATIC_EXTS,
+						),
+						'acl_ip_rate' => array(
+							'request' => intval($cfg['ip_rate']['request']),
+							'second' => intval($cfg['ip_rate']['second']),
+						),
+					);
+
+					if ($access->addChain(self::TABLE_LIMIT, array(
+						'action' => 'deny',
+						'name' => self::CHAIN_IP_RATE,
+					), $rateModels)) {
+						$rateAdded = true;
+					}
+					else {
+						$rateErrors[] = 'DDoS 频率限制规则写入失败';
+					}
+				}
+
+				if (empty($rateErrors)) {
+					$mount = $this->ensureMount($access, self::TABLE_LIMIT, $rateErrors);
+
+					if ($mount === false) {
+						$rateErrors[] = '挂载 DDoS 频率限制表失败';
+					}
+					else if ($mount === 'added') {
+						$rateAdded = true;
+					}
+				}
+			}
+		}
+
+		if (!empty($rateErrors)) {
+			$res['errors'] = array_merge($res['errors'], $rateErrors);
+			$this->applyFeatureState($res, 'ip_rate', 'failed');
+		}
+		else {
+			$this->applyFeatureState($res, 'ip_rate', $rateAdded ? 'applied' : 'skipped');
+		}
+
+		/* ── 6. 危险 HTTP 方法拦截（TRACE/TRACK/CONNECT）──────────── */
+		$methodErrors = array();
+		$methodAdded = false;
+		$methods = isset($cfg['block_methods']) && is_array($cfg['block_methods']) ? $cfg['block_methods'] : array();
+
+		if (!empty($methods)) {
+			if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $methodErrors)) {
+				foreach ($methods as $meth) {
+					$meth = strtoupper(trim(strval($meth)));
+
+					if (!in_array($meth, array('TRACE', 'TRACK', 'CONNECT'), true)) {
+						continue;
+					}
+
+					$chainName = self::CHAIN_METHOD_PREFIX . strtolower($meth) . '_v1';
+
+					if (!$access->findChain(self::TABLE_DENY, $chainName)) {
+						if ($access->addChain(self::TABLE_DENY, array(
+							'action' => 'deny',
+							'name' => $chainName,
+						), array('acl_meth' => array('meth' => $meth)))) {
+							$methodAdded = true;
+						}
+						else {
+							$methodErrors[] = '危险方法拦截规则写入失败: ' . $meth;
+						}
+					}
+				}
+
+				if (empty($methodErrors)) {
+					$mount = $this->ensureMount($access, self::TABLE_DENY, $methodErrors);
+
+					if ($mount === false) {
+						$methodErrors[] = '挂载危险方法拦截表失败';
+					}
+					else if ($mount === 'added') {
+						$methodAdded = true;
+					}
+				}
+			}
+		}
+
+		if (!empty($methodErrors)) {
+			$res['errors'] = array_merge($res['errors'], $methodErrors);
+			$this->applyFeatureState($res, 'methods', 'failed');
+		}
+		else {
+			$this->applyFeatureState($res, 'methods', $methodAdded ? 'applied' : 'skipped');
+		}
+
+		/* ── 7. 扫描器 User-Agent 拦截（sqlmap/nikto/nuclei 等）──── */
+		$scanErrors = array();
+		$scanAdded = false;
+		$scanners = isset($cfg['scanners']) && is_scalar($cfg['scanners']) ? trim(strval($cfg['scanners'])) : '';
+
+		if ($scanners !== '') {
+			if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $scanErrors)) {
+				if (!$access->findChain(self::TABLE_DENY, self::CHAIN_SCANNER)) {
+					if ($access->addChain(self::TABLE_DENY, array(
+						'action' => 'deny',
+						'name' => self::CHAIN_SCANNER,
+					), array('acl_header' => array(
+						'header' => 'User-Agent',
+						'regex' => 1,
+						'nc' => 1,
+						'val' => $scanners,
+					)))) {
+						$scanAdded = true;
+					}
+					else {
+						$scanErrors[] = '扫描器 User-Agent 拦截规则写入失败';
+					}
+				}
+
+				if (empty($scanErrors)) {
+					$mount = $this->ensureMount($access, self::TABLE_DENY, $scanErrors);
+
+					if ($mount === false) {
+						$scanErrors[] = '挂载扫描器拦截表失败';
+					}
+					else if ($mount === 'added') {
+						$scanAdded = true;
+					}
+				}
+			}
+		}
+
+		if (!empty($scanErrors)) {
+			$res['errors'] = array_merge($res['errors'], $scanErrors);
+			$this->applyFeatureState($res, 'scanners', 'failed');
+		}
+		else {
+			$this->applyFeatureState($res, 'scanners', $scanAdded ? 'applied' : 'skipped');
 		}
 
 		if ($res['changed']) {

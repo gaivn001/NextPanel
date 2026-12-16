@@ -51,6 +51,32 @@ class SecurityControl extends Control
 		$this->_tpl->assign('preset_time', $presetTime);
 		$this->_tpl->assign('preset_time_text', $presetTime > 0 ? date('Y-m-d H:i:s', $presetTime) : '');
 
+		$cdnMode = isset($setting['cdn_preset_mode']) ? strtolower(trim(strval($setting['cdn_preset_mode']))) : '';
+
+		if (!in_array($cdnMode, array('strict', 'balanced', 'off'), true)) {
+			$cdnMode = '';
+		}
+
+		$cdnTime = isset($setting['cdn_preset_time']) ? intval($setting['cdn_preset_time']) : 0;
+		$this->_tpl->assign('cdn_preset_mode', $cdnMode);
+		$this->_tpl->assign('cdn_preset_label', $cdnMode === 'strict' ? '严格防御（默认）' : ($cdnMode === 'balanced' ? '均衡防护' : ''));
+		$this->_tpl->assign('cdn_preset_applied', ($cdnMode === 'strict' || $cdnMode === 'balanced') ? 1 : 0);
+		$this->_tpl->assign('cdn_preset_time', $cdnTime);
+		$this->_tpl->assign('cdn_preset_time_text', $cdnTime > 0 ? date('Y-m-d H:i:s', $cdnTime) : '');
+
+		$dnsMode = isset($setting['dns_preset_mode']) ? strtolower(trim(strval($setting['dns_preset_mode']))) : '';
+
+		if (!in_array($dnsMode, array('strict', 'balanced', 'off'), true)) {
+			$dnsMode = '';
+		}
+
+		$dnsTime = isset($setting['dns_preset_time']) ? intval($setting['dns_preset_time']) : 0;
+		$this->_tpl->assign('dns_preset_mode', $dnsMode);
+		$this->_tpl->assign('dns_preset_label', $dnsMode === 'strict' ? '严格防御（默认）' : ($dnsMode === 'balanced' ? '均衡防护' : ''));
+		$this->_tpl->assign('dns_preset_applied', ($dnsMode === 'strict' || $dnsMode === 'balanced') ? 1 : 0);
+		$this->_tpl->assign('dns_preset_time', $dnsTime);
+		$this->_tpl->assign('dns_preset_time_text', $dnsTime > 0 ? date('Y-m-d H:i:s', $dnsTime) : '');
+
 		return $this->_tpl->fetch('security/add.html');
 	}
 
@@ -170,6 +196,279 @@ class SecurityControl extends Control
 
 		header('Location:?c=security&a=addFrom&success=1');
 		exit();
+	}
+
+	/**
+	 * CDN 预设安全保护：Web 防护覆盖全部 CDN 同步站点 + 边缘防护 + 节点同步。
+	 */
+	public function applyCdnPreset()
+	{
+		$this->require_post();
+		ep_session_release_lock();
+		$mode = strtolower(ep_request_str('mode', 'strict'));
+
+		if (!in_array($mode, array('strict', 'balanced', 'off'), true)) {
+			$mode = 'strict';
+		}
+
+		$now = time();
+		@set_time_limit(0);
+		$res = apicall('cdnpreset', 'apply', array($mode));
+
+		if (!is_array($res) || !array_key_exists('ok', $res)) {
+			audit('security', 'cdn_preset', $mode, 'error', array('reason' => 'api_unavailable'));
+			$this->panelMsg = 'CDN 预设失败：服务不可用或站点列表读取失败';
+			return $this->addFrom();
+		}
+
+		$errors = isset($res['errors']) && is_array($res['errors']) ? $res['errors'] : array();
+		$failed = daocall('setting', 'addMany', array(array(
+			'cdn_preset_mode' => $mode,
+			'cdn_preset_time' => $now,
+		)));
+
+		if ($mode === 'off') {
+			$ok = !empty($res['ok']) && $failed === true;
+			audit('security', 'cdn_preset', 'off', $ok ? 'success' : 'error', array());
+
+			if ($failed !== true) {
+				$this->panelMsg = '关闭 CDN 预设失败：数据库写入异常';
+				return $this->addFrom();
+			}
+
+			$this->panelMsg = !empty($res['ok'])
+				? '已关闭 CDN 预设：既有站点与节点规则保留，新站点不再自动套用。'
+				: '关闭 CDN 预设失败：' . implode('；', array_slice($errors, 0, 5));
+			return $this->addFrom();
+		}
+
+		$sitesOk = isset($res['sites_ok']) ? intval($res['sites_ok']) : 0;
+		$sitesFailed = isset($res['sites_failed']) ? intval($res['sites_failed']) : 0;
+		$applied = isset($res['features_applied']) ? intval($res['features_applied']) : 0;
+		$skipped = isset($res['features_skipped']) ? intval($res['features_skipped']) : 0;
+		$success = !empty($res['ok']) && $failed === true;
+
+		audit('security', 'cdn_preset', $mode, $success ? 'success' : 'error', array(
+			'sites_ok' => $sitesOk,
+			'sites_failed' => $sitesFailed,
+			'features_applied' => $applied,
+			'features_skipped' => $skipped,
+		));
+
+		if ($failed !== true) {
+			$this->panelMsg = 'CDN 预设规则已下发，但策略保存失败（数据库写入异常），新站点不会自动套用。';
+			return $this->addFrom();
+		}
+
+		$label = $mode === 'strict' ? '严格防御' : '均衡防护';
+		$msg = '已应用“' . $label . '”CDN 预设：' . $sitesOk . ' 个站点成功';
+
+		if ($sitesFailed > 0) {
+			$msg .= $sitesOk === 0 ? '，' . $sitesFailed . ' 个站点全部失败' : '，' . $sitesFailed . ' 个站点部分失败';
+		}
+
+		$msg .= '（防护规则 ' . $applied . ' 项生效，跳过 ' . $skipped . ' 项）';
+
+		if (!empty($res['sync'])) {
+			$msg .= '，已触发节点同步';
+		}
+
+		if (!empty($errors)) {
+			$msg .= ' 失败详情：' . implode('；', array_slice($errors, 0, 5));
+		}
+
+		$this->panelMsg = $msg;
+		return $this->addFrom();
+	}
+
+	/**
+	 * DNS（BIND）预设安全保护：防递归/AXFR/版本泄露/最小响应 + 严格档 RRL 限速。
+	 */
+	public function applyDnsPreset()
+	{
+		$this->require_post();
+		ep_session_release_lock();
+		$mode = strtolower(ep_request_str('mode', 'strict'));
+
+		if (!in_array($mode, array('strict', 'balanced', 'off'), true)) {
+			$mode = 'strict';
+		}
+
+		$now = time();
+		@set_time_limit(0);
+		$res = apicall('dnspreset', 'apply', array($mode));
+
+		if (!is_array($res) || !array_key_exists('ok', $res)) {
+			audit('security', 'dns_preset', $mode, 'error', array('reason' => 'api_unavailable'));
+			$this->panelMsg = 'DNS 预设失败：服务不可用';
+			return $this->addFrom();
+		}
+
+		$errors = isset($res['errors']) && is_array($res['errors']) ? $res['errors'] : array();
+
+		if (empty($res['ok'])) {
+			audit('security', 'dns_preset', $mode, 'error', array('errors' => $errors));
+			$this->panelMsg = 'DNS 预设失败：' . (!empty($errors)
+				? implode('；', array_slice($errors, 0, 5))
+				: 'BIND 配置校验或重载失败');
+			return $this->addFrom();
+		}
+
+		$failed = daocall('setting', 'addMany', array(array(
+			'dns_preset_mode' => $mode,
+			'dns_preset_time' => $now,
+		)));
+
+		audit('security', 'dns_preset', $mode, $failed === true ? 'success' : 'error', array(
+			'skipped' => !empty($res['skipped']),
+		));
+
+		if ($failed !== true) {
+			$this->panelMsg = 'DNS 预设已处理，但策略保存失败（数据库写入异常），后续初始化可能不生效。';
+			return $this->addFrom();
+		}
+
+		if ($mode === 'off') {
+			$this->panelMsg = '已关闭 DNS 预设：BIND 配置已恢复基础基线（未安装/未初始化时将在初始化后生效）。';
+			return $this->addFrom();
+		}
+
+		if (!empty($res['skipped']) && !empty($res['message'])) {
+			$this->panelMsg = 'DNS 预设策略已保存：' . $res['message'];
+			return $this->addFrom();
+		}
+
+		$label = $mode === 'strict' ? '严格防御' : '均衡防护';
+		$msg = '已应用“' . $label . '”DNS 预设';
+
+		if (!empty($res['message'])) {
+			$msg .= '：' . $res['message'];
+		}
+
+		if (!empty($res['features']) && is_array($res['features'])) {
+			$msg .= '（' . count($res['features']) . ' 项防护）';
+		}
+
+		$this->panelMsg = $msg;
+		return $this->addFrom();
+	}
+
+	/**
+	 * 一键开启 Web + CDN + DNS 全套严格防御。
+	 */
+	public function applyFullPreset()
+	{
+		$this->require_post();
+		ep_session_release_lock();
+		@set_time_limit(0);
+		$now = time();
+
+		$web = apicall('secpreset', 'applyAll', array('strict'));
+		$cdn = apicall('cdnpreset', 'apply', array('strict'));
+		$dns = apicall('dnspreset', 'apply', array('strict'));
+
+		$settings = array();
+		$parts = array();
+		$errors = array();
+		$allOk = true;
+
+		if (is_array($web) && array_key_exists('success', $web)) {
+			$settings['security_preset_mode'] = 'strict';
+			$settings['security_preset_time'] = $now;
+			$okSites = isset($web['sites_ok']) ? intval($web['sites_ok']) : 0;
+			$badSites = isset($web['sites_failed']) ? intval($web['sites_failed']) : 0;
+			$parts[] = 'Web：' . $okSites . ' 个站点成功' . ($badSites > 0 ? '，' . $badSites . ' 个站点部分失败' : '');
+
+			if (empty($web['success']) || $badSites > 0) {
+				$allOk = false;
+			}
+
+			if (!empty($web['errors']) && is_array($web['errors'])) {
+				$errors = array_merge($errors, array_slice($web['errors'], 0, 5));
+			}
+		}
+		else {
+			$allOk = false;
+			$parts[] = 'Web：服务不可用';
+			$errors[] = 'Web 安全预设服务不可用';
+		}
+
+		if (is_array($cdn) && array_key_exists('ok', $cdn)) {
+			$settings['cdn_preset_mode'] = 'strict';
+			$settings['cdn_preset_time'] = $now;
+			$okSites = isset($cdn['sites_ok']) ? intval($cdn['sites_ok']) : 0;
+			$badSites = isset($cdn['sites_failed']) ? intval($cdn['sites_failed']) : 0;
+			$parts[] = 'CDN：' . $okSites . ' 个站点成功' . ($badSites > 0 ? '，' . $badSites . ' 个站点部分失败' : '');
+
+			if (empty($cdn['ok']) || $badSites > 0) {
+				$allOk = false;
+			}
+
+			if (!empty($cdn['errors']) && is_array($cdn['errors'])) {
+				$errors = array_merge($errors, array_slice($cdn['errors'], 0, 5));
+			}
+		}
+		else {
+			$allOk = false;
+			$parts[] = 'CDN：服务不可用';
+			$errors[] = 'CDN 预设服务不可用';
+		}
+
+		if (is_array($dns) && array_key_exists('ok', $dns)) {
+			$dnsOk = !empty($dns['ok']);
+			$dnsSkip = !empty($dns['skipped']);
+			$parts[] = 'DNS：' . ($dnsOk ? ($dnsSkip ? '待初始化生效' : '已应用') : '失败');
+
+			if ($dnsOk) {
+				$settings['dns_preset_mode'] = 'strict';
+				$settings['dns_preset_time'] = $now;
+			}
+			else {
+				$allOk = false;
+			}
+
+			if (!empty($dns['errors']) && is_array($dns['errors'])) {
+				$errors = array_merge($errors, array_slice($dns['errors'], 0, 5));
+			}
+		}
+		else {
+			$allOk = false;
+			$parts[] = 'DNS：服务不可用';
+			$errors[] = 'DNS 预设服务不可用';
+		}
+
+		if (!empty($settings)) {
+			$saved = daocall('setting', 'addMany', array($settings));
+
+			if ($saved !== true) {
+				$allOk = false;
+				$errors[] = '策略保存失败（数据库写入异常）';
+			}
+		}
+		else {
+			$allOk = false;
+		}
+
+		audit('security', 'full_preset', 'strict', $allOk ? 'success' : 'error', array(
+			'web' => is_array($web),
+			'cdn' => is_array($cdn),
+			'dns' => is_array($dns),
+			'saved' => count($settings),
+		));
+
+		if (empty($settings) && $errors !== array()) {
+			$msg = '全套严格防御失败：' . implode('；', array_slice($errors, 0, 5));
+		}
+		else {
+			$msg = '全套严格防御已执行：' . implode('；', $parts);
+
+			if (!empty($errors)) {
+				$msg .= ' 失败详情：' . implode('；', array_slice($errors, 0, 5));
+			}
+		}
+
+		$this->panelMsg = $msg;
+		return $this->addFrom();
 	}
 
 	public function sslForm()

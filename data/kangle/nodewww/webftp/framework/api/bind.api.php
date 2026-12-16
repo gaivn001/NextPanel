@@ -853,16 +853,47 @@ class BindAPI extends API
 	 * Enter description here ...
 	 * @param unknown_type $key
 	 */
-	private function generateNamedConf($key)
+	/**
+	 * 按 DNS 安全预设渲染 named.conf 内容。
+	 *
+	 * strict/balanced 加固：关闭递归与任意 AXFR、隐藏版本、最小响应；
+	 * strict 额外启用 BIND RRL 响应限速缓解 DNS 放大/反射攻击。
+	 * off/'' 保持历史基线（allow-transfer 127.0.0.1）。
+	 */
+	public function renderNamedConf($key, $mode = '')
 	{
-		if (!file_exists($this->domain_config_dir)) {
-			mkdir($this->domain_config_dir, 448, true);
+		$mode = strtolower(trim(is_scalar($mode) ? strval($mode) : ''));
+
+		if (!in_array($mode, array('strict', 'balanced', 'off'), true)) {
+			$mode = '';
 		}
+
 		$string = "options {\n";
 		$string .= "\t\tdirectory \"" . $this->zonedir . "\";\n";
 		$string .= " \t    notify  yes;\n";
 		$string .= "\t\trecursion no;\n";
-		$string .= "\t\tallow-transfer  { 127.0.0.1; };\n";
+
+		if ($mode === 'strict' || $mode === 'balanced') {
+			$string .= "\t\tallow-query { any; };\n";
+			$string .= "\t\tallow-recursion { none; };\n";
+			$string .= "\t\tallow-transfer { none; };\n";
+			$string .= "\t\tversion none;\n";
+			$string .= "\t\tminimal-responses yes;\n";
+
+			if ($mode === 'strict') {
+				$string .= "\t\trate-limit {\n";
+				$string .= "\t\t\tresponses-per-second 5;\n";
+				$string .= "\t\t\tnxdomains-per-second 5;\n";
+				$string .= "\t\t\terrors-per-second 5;\n";
+				$string .= "\t\t\treferrals-per-second 5;\n";
+				$string .= "\t\t\tslip 2;\n";
+				$string .= "\t\t};\n";
+			}
+		}
+		else {
+			$string .= "\t\tallow-transfer  { 127.0.0.1; };\n";
+		}
+
 		$string .= "};\n";
 		$string .= "key \"rndc-key\" {\n";
 		$string .= "\t\talgorithm hmac-md5;\n";
@@ -874,19 +905,161 @@ class BindAPI extends API
 		$string .= "};\n";
 		$string .= "include \"/vhs/bind/etc/ip.conf\";\n";
 		$string .= "include \"" . $this->domain_config_dir . $this->include_file . "\";\n";
+		return $string;
+	}
+
+	private function currentPresetMode()
+	{
+		if (!function_exists('daocall')) {
+			return '';
+		}
+
+		$mode = daocall('setting', 'get', array('dns_preset_mode'));
+		$mode = strtolower(trim(is_scalar($mode) ? strval($mode) : ''));
+
+		return in_array($mode, array('strict', 'balanced', 'off'), true) ? $mode : '';
+	}
+
+	/**
+	 * 在线应用 DNS 安全预设：保留现有 rndc key，原子替换 named.conf，
+	 * 经 named-checkconf 校验后执行 rndc reconfig；BIND 未安装/未初始化时
+	 * 返回 skipped（设置仍由调用方保存，待初始化生成时自动使用）。
+	 */
+	public function applySecurityPreset($mode = 'strict')
+	{
+		$mode = strtolower(trim(is_scalar($mode) ? strval($mode) : ''));
+
+		if (!in_array($mode, array('strict', 'balanced', 'off'), true)) {
+			return array('ok' => false, 'changed' => false, 'skipped' => false, 'errors' => array('未知 DNS 预设模式'));
+		}
+
+		if (!is_file($this->bind_dir . 'sbin/named')) {
+			return array(
+				'ok' => true, 'changed' => false, 'skipped' => true, 'mode' => $mode,
+				'message' => '未安装 BIND，预设策略已保存，安装/初始化时生效',
+				'errors' => array(),
+			);
+		}
+
+		$name_file = $this->domain_config_dir . '/' . $this->named_config;
+
+		if (!is_file($name_file)) {
+			return array(
+				'ok' => true, 'changed' => false, 'skipped' => true, 'mode' => $mode,
+				'message' => 'BIND 尚未初始化，预设策略将在初始化时生效',
+				'errors' => array(),
+			);
+		}
+
+		$old = @file_get_contents($name_file);
+
+		if ($old === false) {
+			return array('ok' => false, 'changed' => false, 'skipped' => false, 'mode' => $mode, 'errors' => array('无法读取 named.conf'));
+		}
+
+		if (!preg_match('/^[ \t]*(secret\s+"[A-Za-z0-9+\/=]+";?)[ \t]*$/mi', $old, $m)) {
+			return array('ok' => false, 'changed' => false, 'skipped' => false, 'mode' => $mode, 'errors' => array('named.conf 缺少 rndc secret，拒绝覆盖'));
+		}
+
+		$new = $this->renderNamedConf(trim($m[1]), $mode);
+
+		if ($new === $old) {
+			return array(
+				'ok' => true, 'changed' => false, 'skipped' => false, 'mode' => $mode,
+				'message' => 'DNS 安全预设已生效，无需重复写入',
+				'errors' => array(),
+			);
+		}
+
+		if (!file_exists($this->domain_config_dir)) {
+			@mkdir($this->domain_config_dir, 0700, true);
+		}
+
+		$tmp = @tempnam($this->domain_config_dir, '.namedconf-');
+
+		if ($tmp === false) {
+			return array('ok' => false, 'changed' => false, 'skipped' => false, 'mode' => $mode, 'errors' => array('无法创建 named.conf 临时文件'));
+		}
+
+		if (@file_put_contents($tmp, $new) !== strlen($new)) {
+			@unlink($tmp);
+			return array('ok' => false, 'changed' => false, 'skipped' => false, 'mode' => $mode, 'errors' => array('写入 named.conf 临时文件不完整'));
+		}
+
+		@chmod($tmp, 0644);
+
+		if (!$this->checkConf($tmp)) {
+			$msg = isset($GLOBALS['bind_error_msg']) && $GLOBALS['bind_error_msg'] ? $GLOBALS['bind_error_msg'] : 'named-checkconf 校验失败';
+			@unlink($tmp);
+			return array('ok' => false, 'changed' => false, 'skipped' => false, 'mode' => $mode, 'errors' => array($msg));
+		}
+
+		if (!@rename($tmp, $name_file)) {
+			@unlink($tmp);
+			return array('ok' => false, 'changed' => false, 'skipped' => false, 'mode' => $mode, 'errors' => array('替换 named.conf 失败'));
+		}
+
+		unset($GLOBALS['bind_error_msg']);
+		$out = array();
+		$status = 1;
+		@exec($this->bind_dir . 'sbin/rndc reconfig 2>&1', $out, $status);
+
+		if ($status !== 0 && $status !== -1) {
+			if (!$this->rndcReload()) {
+				$msg = 'named.conf 已更新但重载失败：' . trim(implode(' ', array_slice($out, 0, 3)));
+				return array('ok' => false, 'changed' => true, 'skipped' => false, 'mode' => $mode, 'errors' => array($msg));
+			}
+		}
+
+		return array(
+			'ok' => true, 'changed' => true, 'skipped' => false, 'mode' => $mode,
+			'message' => $mode === 'off' ? '已恢复 DNS 基础配置' : 'DNS 安全预设已应用并重载 BIND',
+			'errors' => array(),
+		);
+	}
+
+	private function generateNamedConf($key)
+	{
+		if (!file_exists($this->domain_config_dir)) {
+			mkdir($this->domain_config_dir, 448, true);
+		}
+
+		$string = $this->renderNamedConf($key, $this->currentPresetMode());
 		$name_file = $this->domain_config_dir . "/" . $this->named_config;
-		$fp = fopen($name_file, "wt");
-		if (!$fp) {
-			$this->setErrorMsg("不能打开文件" . $name_file . " line " . 669);
+
+		/* 原子写入：临时文件写满并语法校验（环境已具备 include 时）后 rename，
+		 * 避免半截 named.conf 让 named 重启直接失败。 */
+		$tmp = @tempnam($this->domain_config_dir, '.namedconf-');
+
+		if ($tmp === false) {
+			$this->setErrorMsg("不能创建文件" . $name_file . " line " . 669);
 			return false;
 		}
-		if (fwrite($fp, $string) !== strlen($string)) {
-			fclose($fp);
-			@unlink($name_file);
+
+		if (@file_put_contents($tmp, $string) !== strlen($string)) {
+			@unlink($tmp);
 			$this->setErrorMsg("写入 named 配置不完整" . $name_file . " line " . 669);
 			return false;
 		}
-		fclose($fp);
+
+		@chmod($tmp, 0644);
+		$can_check = is_executable($this->bind_dir . 'sbin/named-checkconf')
+			&& is_file('/vhs/bind/etc/ip.conf')
+			&& is_file($this->domain_config_dir . $this->include_file);
+
+		if ($can_check && !$this->checkConf($tmp)) {
+			$msg = isset($GLOBALS['bind_error_msg']) && $GLOBALS['bind_error_msg'] ? $GLOBALS['bind_error_msg'] : 'named-checkconf 校验失败';
+			@unlink($tmp);
+			$this->setErrorMsg($msg);
+			return false;
+		}
+
+		if (!@rename($tmp, $name_file)) {
+			@unlink($tmp);
+			$this->setErrorMsg("不能写入文件" . $name_file . " line " . 669);
+			return false;
+		}
+
 		return true;
 	}
 }

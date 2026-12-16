@@ -350,6 +350,39 @@ class VhostDAO extends DAO
 		return $this->getData($where, $result);
 	}
 
+	/**
+	 * CDN 同步所覆盖的全部非 @ 普通站点名（单列查询，低负载）。
+	 *
+	 * 与 CdnPrimaryAPI::load_local_vhs() 的 listVhostNotcdn 口径一致：
+	 * name 不以 @ 开头的站点都会被同步到辅节点，CDN 预设据此逐站套用
+	 * 安全防护，不再把整张 vhost 表读进 PHP。
+	 *
+	 * @return array 查询失败返回空数组
+	 */
+	public function listCdnSyncSiteNames()
+	{
+		$sql = 'SELECT `name` AS `name` FROM ' . $this->_TABLE . " WHERE substr(`name`,0,1)!='@'";
+		$rows = $this->executex($sql, 'rows');
+
+		if (!is_array($rows)) {
+			return array();
+		}
+
+		$names = array();
+
+		foreach ($rows as $row) {
+			if (is_array($row) && isset($row['name']) && is_scalar($row['name'])) {
+				$name = trim(strval($row['name']));
+
+				if ($name !== '') {
+					$names[] = $name;
+				}
+			}
+		}
+
+		return $names;
+	}
+
 	public function listCdnVhost($prefix = null, $fields = null)
 	{
 		$where = '';

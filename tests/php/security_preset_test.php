@@ -171,6 +171,10 @@ if (class_exists('SecpresetAPI')) {
 	preset_check('SQL 注入正则覆盖 union/select/outfile/information_schema',
 		is_string($sql) && stripos($sql, 'union') !== false && stripos($sql, 'select') !== false
 		&& stripos($sql, 'outfile') !== false && stripos($sql, 'information_schema') !== false);
+	preset_check('SQL 注入正则覆盖报错注入与恒真式',
+		is_string($sql) && stripos($sql, 'extractvalue') !== false
+		&& stripos($sql, 'updatexml') !== false
+		&& strpos($sql, '(or|and)') !== false);
 	preset_check('SQL 注入正则不含 XML 属性危险字符',
 		is_string($sql) && !preg_match('/[\'"<>&]|]]>/', $sql));
 	preset_check('防 CC 挑战页包含引擎占位符与 HTTP 头',
@@ -184,9 +188,9 @@ if (class_exists('SecpresetAPI')) {
 	$res = $api->applyToVhost('site1', 'strict');
 	preset_check('首次严格应用成功', is_array($res) && !empty($res['ok']));
 	preset_check('首次严格应用标记 changed', !empty($res['changed']));
-	preset_check('首次严格应用 6 项功能全部 applied',
-		isset($res['features']) && count($res['features']) === 6
-		&& count(array_keys($res['features'], 'applied', true)) === 6);
+	preset_check('首次严格应用 9 项功能全部 applied',
+		isset($res['features']) && count($res['features']) === 9
+		&& count(array_keys($res['features'], 'applied', true)) === 9);
 
 	$chains = array();
 	$mounts = array();
@@ -206,12 +210,13 @@ if (class_exists('SecpresetAPI')) {
 		}
 	}
 
-	preset_check('BEGIN 挂载了 anticc / anti_sql / anti_up_inject / sec_preset_deny',
-		isset($mounts['!anticc'], $mounts['!anti_sql'], $mounts['!anti_up_inject'], $mounts['!sec_preset_deny'])
+	preset_check('BEGIN 挂载了 anticc / anti_sql / anti_up_inject / sec_preset_deny / sec_preset_limit',
+		isset($mounts['!anticc'], $mounts['!anti_sql'], $mounts['!anti_up_inject'], $mounts['!sec_preset_deny'], $mounts['!sec_preset_limit'])
 		&& $mounts['!anticc']['action'] === 'table:!anticc'
 		&& $mounts['!anti_sql']['action'] === 'table:!anti_sql'
 		&& $mounts['!anti_up_inject']['action'] === 'table:!anti_up_inject'
-		&& $mounts['!sec_preset_deny']['action'] === 'table:!sec_preset_deny');
+		&& $mounts['!sec_preset_deny']['action'] === 'table:!sec_preset_deny'
+		&& $mounts['!sec_preset_limit']['action'] === 'table:!sec_preset_limit');
 
 	$cc = isset($chains['!anticc']) ? $chains['!anticc'] : null;
 	preset_check('防 CC 链写入 mark_anti_cc 严格阈值与安全跳转挑战',
@@ -251,6 +256,33 @@ if (class_exists('SecpresetAPI')) {
 		&& strpos($chains['secpreset_vcs_v1']['models']['acl_reg_path']['path'], '(git|svn') !== false
 		&& strpos($chains['secpreset_env_v1']['models']['acl_reg_path']['path'], '.env') !== false
 		&& strpos($chains['secpreset_backup_v1']['models']['acl_reg_path']['path'], '(bak|') !== false);
+	/* 新增：连接层 DDoS 频率上限（非静态请求） */
+	$rateChain = isset($chains['secpreset_ip_rate_v1']) ? $chains['secpreset_ip_rate_v1'] : null;
+	preset_check('DDoS 频率上限链写入 acl_ip_rate 严格 600/10 秒并排除静态资源',
+		is_array($rateChain) && $rateChain['table'] === '!sec_preset_limit'
+		&& $rateChain['arr']['action'] === 'deny'
+		&& intval($rateChain['models']['acl_ip_rate']['request']) === 600
+		&& intval($rateChain['models']['acl_ip_rate']['second']) === 10
+		&& intval($rateChain['models']['acl_file_ext']['revers']) === 1);
+
+	/* 新增：危险 HTTP 方法全局拒绝 */
+	preset_check('危险方法 TRACE/TRACK/CONNECT 分别写入 deny 链',
+		isset($chains['secpreset_method_trace_v1'], $chains['secpreset_method_track_v1'], $chains['secpreset_method_connect_v1'])
+		&& $chains['secpreset_method_trace_v1']['arr']['action'] === 'deny'
+		&& $chains['secpreset_method_trace_v1']['models']['acl_meth']['meth'] === 'TRACE'
+		&& $chains['secpreset_method_track_v1']['models']['acl_meth']['meth'] === 'TRACK'
+		&& $chains['secpreset_method_connect_v1']['models']['acl_meth']['meth'] === 'CONNECT');
+
+	/* 新增：扫描器 User-Agent 拒绝 */
+	$scanChain = isset($chains['secpreset_scanner_v1']) ? $chains['secpreset_scanner_v1'] : null;
+	preset_check('扫描器 User-Agent 写入 deny 链且正则不区分大小写',
+		is_array($scanChain) && $scanChain['arr']['action'] === 'deny'
+		&& $scanChain['models']['acl_header']['header'] === 'User-Agent'
+		&& intval($scanChain['models']['acl_header']['regex']) === 1
+		&& intval($scanChain['models']['acl_header']['nc']) === 1
+		&& strpos($scanChain['models']['acl_header']['val'], 'sqlmap') !== false
+		&& strpos($scanChain['models']['acl_header']['val'], 'nikto') !== false);
+
 	$syncCalls = 0;
 	foreach ($GLOBALS['pf_apicalls'] as $a) {
 		if ($a[0] === 'vhost' && $a[1] === 'updateVhostSyncseq' && $a[2] === array('site1')) {
@@ -264,8 +296,8 @@ if (class_exists('SecpresetAPI')) {
 	$GLOBALS['pf_apicalls'] = array();
 	$res2 = $api->applyToVhost('site1', 'strict');
 	preset_check('重复应用成功且 changed=false', is_array($res2) && !empty($res2['ok']) && empty($res2['changed']));
-	preset_check('重复应用 6 项全部 skipped',
-		isset($res2['features']) && count(array_keys($res2['features'], 'skipped', true)) === 6);
+	preset_check('重复应用 9 项全部 skipped',
+		isset($res2['features']) && count(array_keys($res2['features'], 'skipped', true)) === 9);
 	$newAdds = 0;
 	for ($i = $callsBefore; $i < count($GLOBALS['pf_calls']); ++$i) {
 		if ($GLOBALS['pf_calls'][$i]['method'] === 'addChain') {
@@ -308,12 +340,12 @@ if (class_exists('SecpresetAPI')) {
 	preset_check('applyAll 忽略 CDN/空名并去重，2 个站点全部成功',
 		is_array($all) && !empty($all['success']) && intval($all['total']) === 2
 		&& intval($all['sites_ok']) === 2 && intval($all['sites_failed']) === 0);
-	preset_check('applyAll 汇总 12 项新应用',
-		intval($all['features_applied']) === 12 && intval($all['features_skipped']) === 0);
+	preset_check('applyAll 汇总 18 项新应用',
+		intval($all['features_applied']) === 18 && intval($all['features_skipped']) === 0);
 	$all2 = $api->applyAll('strict');
-	preset_check('applyAll 再次执行幂等 12 项 skipped',
+	preset_check('applyAll 再次执行幂等 18 项 skipped',
 		is_array($all2) && !empty($all2['success'])
-		&& intval($all2['features_applied']) === 0 && intval($all2['features_skipped']) === 12);
+		&& intval($all2['features_applied']) === 0 && intval($all2['features_skipped']) === 18);
 
 	$GLOBALS['pf_vhosts'] = false;
 	$allBad = $api->applyAll('strict');

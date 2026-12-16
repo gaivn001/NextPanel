@@ -189,6 +189,18 @@ class VhostAPI extends API
 				catch (Throwable $e) {
 					trigger_error('安全预设应用到新站点异常: ' . $arr['name'] . ' ' . $e->getMessage());
 				}
+
+				try {
+					$cdnPreset = apicall('cdnpreset', 'applyForNewVhost', array($arr['name']));
+
+					if (is_array($cdnPreset) && !empty($cdnPreset['enabled']) && empty($cdnPreset['ok'])) {
+						$errs = isset($cdnPreset['errors']) && is_array($cdnPreset['errors']) ? $cdnPreset['errors'] : array();
+						trigger_error('CDN 预设应用到新站点失败: ' . $arr['name'] . ' ' . implode('; ', $errs));
+					}
+				}
+				catch (Throwable $e) {
+					trigger_error('CDN 预设应用到新站点异常: ' . $arr['name'] . ' ' . $e->getMessage());
+				}
 			}
 
 			return true;

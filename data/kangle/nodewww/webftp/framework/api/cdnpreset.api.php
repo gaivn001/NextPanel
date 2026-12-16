@@ -1,0 +1,401 @@
+<?php
+/**
+ * cdnpreset.api.php —— CDN 预设安全保护。
+ *
+ * CDN 边缘节点的站点配置来自主控同步的 access 文件。本预设：
+ *   1. 对全部 CDN 同步站点（非 @ 主机）按对应档位套用 Web 安全预设
+ *      （防 CC/DDoS 频控/注入/上传/敏感路径/危险方法/扫描器），
+ *      随后触发 cdnPrimary::sync_all 立即下发到各辅节点；
+ *   2. 在本机 host 级访问控制链写入 CDN 边缘防护表 !sec_cdn_edge：
+ *      拒绝 TRACE/TRACK/CONNECT、扫描器 User-Agent 与 .git/.env 等敏感路径；
+ *   3. 幂等：链已存在时跳过，不改动既有用户自定义规则；单站失败如实汇总。
+ *
+ * 新建站点时由 VhostAPI::addVhost 调用 applyForNewVhost()，按 cdn_preset_mode
+ * 自动套用（失败仅告警不阻断建站）。
+ */
+class CdnpresetAPI extends API
+{
+	const MODE_STRICT = 'strict';
+	const MODE_BALANCED = 'balanced';
+	const MODE_OFF = 'off';
+
+	const TABLE_EDGE = '!sec_cdn_edge';
+	const CHAIN_METHOD_PREFIX = 'secpreset_cdn_method_';
+	const CHAIN_SCANNER = 'secpreset_cdn_scanner_v1';
+	const CHAIN_PATHS = 'secpreset_cdn_paths_v1';
+
+	public function presets()
+	{
+		return array(
+			self::MODE_STRICT => array(
+				'label' => '严格防御',
+				'web_mode' => 'strict',
+				'block_methods' => array('TRACE', 'TRACK', 'CONNECT'),
+				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles',
+				'paths' => '^/(\\.git|\\.svn|\\.hg)(/|$)|(^|/)\\.env(\\.|$)',
+			),
+			self::MODE_BALANCED => array(
+				'label' => '均衡防护',
+				'web_mode' => 'balanced',
+				'block_methods' => array('TRACE', 'TRACK', 'CONNECT'),
+				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles',
+				'paths' => '^/(\\.git|\\.svn|\\.hg)(/|$)|(^|/)\\.env(\\.|$)',
+			),
+		);
+	}
+
+	private function validVhost($vhost)
+	{
+		if (!is_string($vhost)) {
+			return false;
+		}
+
+		$vhost = trim($vhost);
+
+		if ($vhost === '' || strlen($vhost) > 100 || strpos($vhost, '..') !== false
+			|| strpos($vhost, '/') !== false || strpos($vhost, '\\') !== false
+			|| strpos($vhost, "\0") !== false) {
+			return false;
+		}
+
+		return preg_match('/^[A-Za-z0-9_@.\-]+$/', $vhost) === 1;
+	}
+
+	private function ensureTable($access, &$tableMap, $table, &$errors)
+	{
+		if (isset($tableMap[$table])) {
+			return true;
+		}
+
+		if (!$access->addTable($table)) {
+			$errors[] = '创建 CDN 边缘防护表失败: ' . $table;
+			return false;
+		}
+
+		$tableMap[$table] = true;
+		return true;
+	}
+
+	private function ensureMount($access, $table, &$errors)
+	{
+		if ($access->findChain('BEGIN', $table)) {
+			return 'exists';
+		}
+
+		$ok = $access->addChain('BEGIN', array(
+			'action' => 'table:' . $table,
+			'name' => $table,
+		));
+
+		if (!$ok) {
+			$errors[] = '挂载 CDN 边缘防护表失败: ' . $table;
+			return false;
+		}
+
+		return 'added';
+	}
+
+	/**
+	 * 本机 host 级 CDN 边缘防护表（!sec_cdn_edge）。
+	 */
+	private function applyEdgeGuard($cfg)
+	{
+		$out = array(
+			'ok' => true,
+			'changed' => false,
+			'features' => array(),
+			'errors' => array(),
+		);
+
+		load_lib('pub:access');
+		$access = new Access();
+		$tables = $access->listTable();
+		$tableMap = array();
+
+		if (is_array($tables)) {
+			foreach ($tables as $t) {
+				if (is_scalar($t)) {
+					$tableMap[strval($t)] = true;
+				}
+			}
+		}
+
+		$errors = array();
+
+		if (!$this->ensureTable($access, $tableMap, self::TABLE_EDGE, $errors)) {
+			foreach (array('trace', 'track', 'connect', 'scanner', 'paths') as $f) {
+				$out['features'][$f] = 'failed';
+			}
+			$out['ok'] = false;
+			$out['errors'] = $errors;
+			return $out;
+		}
+
+		$rules = array();
+
+		foreach ($cfg['block_methods'] as $meth) {
+			$meth = strtoupper(trim(strval($meth)));
+
+			if (!in_array($meth, array('TRACE', 'TRACK', 'CONNECT'), true)) {
+				continue;
+			}
+
+			$rules[strtolower($meth)] = array(
+				'chain' => self::CHAIN_METHOD_PREFIX . strtolower($meth) . '_v1',
+				'models' => array('acl_meth' => array('meth' => $meth)),
+			);
+		}
+
+		$rules['scanner'] = array(
+			'chain' => self::CHAIN_SCANNER,
+			'models' => array('acl_header' => array(
+				'header' => 'User-Agent',
+				'regex' => 1,
+				'nc' => 1,
+				'val' => $cfg['scanners'],
+			)),
+		);
+		$rules['paths'] = array(
+			'chain' => self::CHAIN_PATHS,
+			'models' => array('acl_reg_path' => array('path' => $cfg['paths'], 'nc' => 1)),
+		);
+
+		$states = array();
+		$failed = false;
+
+		foreach ($rules as $feature => $rule) {
+			$oneErrors = array();
+			$added = false;
+
+			if (!$access->findChain(self::TABLE_EDGE, $rule['chain'])) {
+				if ($access->addChain(self::TABLE_EDGE, array(
+					'action' => 'deny',
+					'name' => $rule['chain'],
+				), $rule['models'])) {
+					$added = true;
+					$out['changed'] = true;
+				}
+				else {
+					$oneErrors[] = 'CDN 边缘规则写入失败: ' . $feature;
+				}
+			}
+
+			if (!empty($oneErrors)) {
+				$errors = array_merge($errors, $oneErrors);
+				$states[$feature] = 'failed';
+				$failed = true;
+			}
+			else {
+				$states[$feature] = $added ? 'applied' : 'skipped';
+			}
+		}
+
+		$mount = $this->ensureMount($access, self::TABLE_EDGE, $errors);
+
+		if ($mount === false) {
+			$failed = true;
+
+			foreach ($states as $f => $st) {
+				if ($st !== 'failed') {
+					$states[$f] = 'failed';
+				}
+			}
+		}
+		else if ($mount === 'added') {
+			$out['changed'] = true;
+
+			foreach ($states as $f => $st) {
+				if ($st === 'skipped') {
+					$states[$f] = 'applied';
+				}
+			}
+		}
+
+		$out['features'] = $states;
+		$out['ok'] = !$failed;
+		$out['errors'] = $errors;
+		return $out;
+	}
+
+	/**
+	 * 应用 CDN 预设：逐站套用 Web 预设 + 本机边缘防护 + 触发节点同步。
+	 *
+	 * @return array ok/changed/mode/sites_ok/sites_failed/features_applied/features_skipped/edge/sync/errors
+	 */
+	public function apply($mode = self::MODE_STRICT)
+	{
+		$mode = strtolower(trim(is_scalar($mode) ? strval($mode) : ''));
+		$presets = $this->presets();
+
+		if ($mode === self::MODE_OFF) {
+			return array(
+				'ok' => true, 'changed' => false, 'mode' => $mode,
+				'sites_ok' => 0, 'sites_failed' => 0,
+				'features_applied' => 0, 'features_skipped' => 0,
+				'edge' => array(), 'sync' => false, 'errors' => array(),
+			);
+		}
+
+		if (!isset($presets[$mode])) {
+			return array(
+				'ok' => false, 'changed' => false, 'mode' => $mode,
+				'sites_ok' => 0, 'sites_failed' => 0,
+				'features_applied' => 0, 'features_skipped' => 0,
+				'edge' => array(), 'sync' => false,
+				'errors' => array('未知 CDN 预设模式: ' . $mode),
+			);
+		}
+
+		$cfg = $presets[$mode];
+		$rows = daocall('vhost', 'listCdnSyncSiteNames', array());
+
+		if (!is_array($rows)) {
+			return array(
+				'ok' => false, 'changed' => false, 'mode' => $mode,
+				'sites_ok' => 0, 'sites_failed' => 0,
+				'features_applied' => 0, 'features_skipped' => 0,
+				'edge' => array(), 'sync' => false,
+				'errors' => array('读取 CDN 同步站点失败'),
+			);
+		}
+
+		$names = array();
+
+		foreach ($rows as $row) {
+			$name = is_scalar($row) ? trim(strval($row)) : '';
+
+			if ($name !== '' && substr($name, 0, 1) !== '@' && !isset($names[$name])) {
+				$names[$name] = true;
+			}
+		}
+
+		$res = array(
+			'ok' => true, 'changed' => false, 'mode' => $mode,
+			'sites_ok' => 0, 'sites_failed' => 0,
+			'features_applied' => 0, 'features_skipped' => 0,
+			'edge' => array(), 'sync' => false, 'errors' => array(),
+		);
+
+		foreach (array_keys($names) as $name) {
+			$one = apicall('secpreset', 'applyToVhost', array($name, $cfg['web_mode']));
+
+			if (!is_array($one)) {
+				++$res['sites_failed'];
+				$res['ok'] = false;
+				$res['errors'][] = $name . ': Web 安全预设服务不可用';
+				continue;
+			}
+
+			if (!empty($one['ok'])) {
+				++$res['sites_ok'];
+			}
+			else {
+				++$res['sites_failed'];
+				$res['ok'] = false;
+				$errs = isset($one['errors']) && is_array($one['errors']) ? $one['errors'] : array();
+				$res['errors'][] = $name . ': ' . implode('; ', $errs);
+			}
+
+			if (!empty($one['changed'])) {
+				$res['changed'] = true;
+			}
+
+			if (isset($one['features']) && is_array($one['features'])) {
+				foreach ($one['features'] as $state) {
+					if ($state === 'applied') {
+						++$res['features_applied'];
+					}
+					else if ($state === 'skipped') {
+						++$res['features_skipped'];
+					}
+				}
+			}
+		}
+
+		$edge = $this->applyEdgeGuard($cfg);
+
+		if (!$edge['ok']) {
+			$res['ok'] = false;
+			$res['errors'] = array_merge($res['errors'], $edge['errors']);
+		}
+
+		if (!empty($edge['changed'])) {
+			$res['changed'] = true;
+		}
+
+		$res['edge'] = $edge['features'];
+
+		foreach ($edge['features'] as $state) {
+			if ($state === 'applied') {
+				++$res['features_applied'];
+			}
+			else if ($state === 'skipped') {
+				++$res['features_skipped'];
+			}
+		}
+
+		if ($res['changed']) {
+			$sync = apicall('cdnPrimary', 'sync_all', array());
+
+			if ($sync === false) {
+				$res['ok'] = false;
+				$res['errors'][] = '触发 CDN 节点全量同步失败';
+			}
+			else if (is_array($sync) && array_key_exists('success', $sync) && empty($sync['success'])) {
+				$res['ok'] = false;
+				$res['errors'][] = '触发 CDN 节点全量同步失败（部分节点未同步）';
+			}
+			else {
+				$res['sync'] = true;
+			}
+		}
+
+		return $res;
+	}
+
+	/**
+	 * 新建站点自动套用 CDN 预设（对应设置 cdn_preset_mode）。
+	 */
+	public function applyForNewVhost($vhost)
+	{
+		$vhost = is_string($vhost) ? trim($vhost) : '';
+		$mode = daocall('setting', 'get', array('cdn_preset_mode'));
+		$mode = strtolower(trim(is_scalar($mode) ? strval($mode) : ''));
+		$presets = $this->presets();
+
+		if (!isset($presets[$mode]) || !$this->validVhost($vhost)) {
+			return array(
+				'enabled' => false, 'ok' => true, 'changed' => false,
+				'vhost' => $vhost, 'mode' => $mode,
+				'features' => array(), 'errors' => array(),
+			);
+		}
+
+		$one = apicall('secpreset', 'applyToVhost', array($vhost, $presets[$mode]['web_mode']));
+
+		if (!is_array($one)) {
+			return array(
+				'enabled' => true, 'ok' => false, 'changed' => false,
+				'vhost' => $vhost, 'mode' => $mode,
+				'features' => array(), 'errors' => array('Web 安全预设服务不可用'),
+			);
+		}
+
+		$errors = isset($one['errors']) && is_array($one['errors']) ? $one['errors'] : array();
+		$ok = !empty($one['ok']);
+
+		if (!$ok && empty($errors)) {
+			$errors[] = 'CDN 安全预设应用失败';
+		}
+
+		return array(
+			'enabled' => true,
+			'ok' => $ok,
+			'changed' => !empty($one['changed']),
+			'vhost' => $vhost,
+			'mode' => $mode,
+			'features' => isset($one['features']) && is_array($one['features']) ? $one['features'] : array(),
+			'errors' => $errors,
+		);
+	}
+}
