@@ -82,6 +82,8 @@ class AccessControl extends Control
 	public function emptyFilter()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		// 清空关键字失败时原实现仍删除访问链并跳转，用户以为已清空，但旧关键字
 		// 仍在库中，下次编辑会重建过滤链；delData 返回 0 表示本来就没有记录，不算失败。
 		if (daocall('filter', 'clear') === false) {
@@ -105,6 +107,8 @@ class AccessControl extends Control
 	public function startFilter()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$access = new Access(null, 'response');
 		$chain = $access->findChain(BEGIN, DENY_FILTER_TABLE);
 		$status = intval(ep_request_str('status'));
@@ -292,6 +296,8 @@ class AccessControl extends Control
 	public function addip()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$ip = ep_request_str('ip');
 
 		// ACL 目标是 kangle 的源地址表，必须只接受合法 IP / CIDR；
@@ -360,6 +366,8 @@ class AccessControl extends Control
 	public function delip()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$access = new Access();
 		$id = intval(ep_request_str('id'));
 

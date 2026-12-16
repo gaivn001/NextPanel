@@ -97,6 +97,8 @@ class CacheControl extends Control
 	public function cacheAdd()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$mode = ep_request_str('mode');
 		// trim() 参数加 is_scalar 守卫：PHP 8 下 $_* 可能为数组，trim(array) 抛 TypeError，未定义或数组时降级为空串。
 		$cache_value = ep_request_str('cache_value');
@@ -170,6 +172,8 @@ class CacheControl extends Control
 	public function cacheCheckOn()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$status = intval(ep_request_str('status'));
 
 		if ($status == 2) {
@@ -204,6 +208,8 @@ class CacheControl extends Control
 	public function cacheDel()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$id = intval(ep_request_str('id'));
 
 		if ($this->access->delChain(CACHE_TABLE, $id)) {

@@ -282,28 +282,16 @@ class SessionControl extends Control
 			$str .= "\$GLOBALS['node_db']='sqlite';\r\n";
 			$str .= "define('DAO_SQLITE_DRIVER',1);\r\n";
 			$str .= "@include_once \$GLOBALS['safe_dir'].'node.cfg.php';\r\n";
-			$fp = fopen($config_file, 'w');
-
-			if (false === $fp) {
-				trigger_error('不能写入配置文件:' . $config_file);
+			// 原子写入：临时文件完整写入并设权限后再 rename。旧实现直接 fopen('w')
+			// 截断，并发首次登录/短写失败时可能留下半截 config.php，或 unlink 掉
+			// 另一请求刚写好的有效配置，后续所有请求白屏。
+			if (!ep_write_file_atomic($config_file, $str, 0644)) {
+				trigger_error('配置文件写入不完整:' . $config_file);
 				$this->_tpl->assign('msg', '无法生成 config.php，请检查面板目录权限与磁盘空间后重试');
 				return $this->_tpl->display('login_error.html');
 			}
-			else {
-				// 短写/落盘失败会留下语法残缺的 config.php，后续所有请求都会白屏；
-				// 原实现只判 fopen，随后仍 include 该文件。
-				$written = fwrite($fp, $str);
-				$closed = fclose($fp);
 
-				if ($written !== strlen($str) || !$closed) {
-					@unlink($config_file);
-					trigger_error('配置文件写入不完整:' . $config_file);
-					$this->_tpl->assign('msg', '无法生成 config.php，请检查面板目录权限与磁盘空间后重试');
-					return $this->_tpl->display('login_error.html');
-				}
-
-				include $config_file;
-			}
+			include $config_file;
 		}
 
 		$easypanel = ep_db_version();
@@ -454,18 +442,9 @@ class SessionControl extends Control
 		$str .= '<destroy_event event=\'vhost.whm:destroy_vh\'/>';
 		$str .= '</vh_templete></vhs></config>';
 		$file = $GLOBALS['safe_dir'] . '../ext/all_in_one.xml';
-		$fp = @fopen($file, 'wb');
-
-		if (!$fp) {
-			trigger_error('cann\'t write all_in_one.xml');
-			return false;
-		}
-
-		// 短写会留下无法解析的 XML，kangle 启动后站点模板缺失；原实现不校验
-		// fwrite 结果并恒返回 NULL，调用方无从得知初始化已失败。
-		$ok = (@fwrite($fp, $str) === strlen($str));
-
-		if (!@fclose($fp) || !$ok) {
+		// 原子写入：短写/崩溃不会留下半截 XML；失败保留旧文件并明确报错，
+		// 调用方 install_sql() 据此中止初始化而非继续留下坏模板。
+		if (!ep_write_file_atomic($file, $str, 0644)) {
 			trigger_error('all_in_one.xml incomplete');
 			return false;
 		}

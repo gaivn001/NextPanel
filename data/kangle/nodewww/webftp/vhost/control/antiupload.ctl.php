@@ -73,6 +73,8 @@ class AntiuploadControl extends Control
 	public function antiuploadAdd()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		// trim() 参数加 is_scalar 守卫：PHP 8 下 $_* 可能为数组，trim(array) 抛 TypeError，未定义或数组时降级为空串。
 		$filename_str = ep_request_str('filename');
 
@@ -123,6 +125,8 @@ class AntiuploadControl extends Control
 	public function antiuploadEmpty()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$find_result = $this->access->findChain(BEGIN, UPLOAD_TABLE_NAME);
 
 		if ($find_result) {
@@ -142,6 +146,8 @@ class AntiuploadControl extends Control
 	public function antiuploadStart()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$find_result = $this->access->findChain(BEGIN, UPLOAD_TABLE_NAME);
 		$status = intval(ep_request_str('status'));
 		$chain_ok = true;

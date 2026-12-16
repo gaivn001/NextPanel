@@ -51,6 +51,8 @@ class RealipControl extends Control
 	public function save()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$check_result = apicall('access', 'checkAccess', array());
 
 		if ($check_result !== true) {

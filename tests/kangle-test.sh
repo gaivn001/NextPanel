@@ -571,6 +571,7 @@ PHPEOF
       && "$RT7Z" a -t7z tgt.7z p2/inside/ok.txt >/dev/null 2>&1 ) || true
   cat > "$_arc_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 $src = file_get_contents($argv[1]);
 $name = 'ep_archive_list_safe';
 $start = strpos($src, 'function ' . $name . '(');
@@ -631,6 +632,7 @@ _sso_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_sso_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_sso_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 $src = file_get_contents($argv[1]);
 $start = strpos($src, 'function ep_sso_safe_redirect(');
 if ($start === false) exit(2);
@@ -683,6 +685,7 @@ _fm_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_fm_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_fm_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 $src = file_get_contents($argv[1]);
 $start = strpos($src, 'private function safeName(');
 if ($start === false) exit(2);
@@ -741,6 +744,7 @@ _dns_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_dns_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_dns_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 $src = file_get_contents($argv[1]);
 $start = strpos($src, 'private function get_salt(');
 if ($start === false) exit(2);
@@ -793,6 +797,7 @@ _ns_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_ns_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_ns_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 $runtime = file_get_contents($argv[1]);
 $bind = file_get_contents($argv[2]);
 function ep_probe_extract($src, $needle)
@@ -908,6 +913,7 @@ _view_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_view_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_view_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 $runtime = file_get_contents($argv[1]);
 $sync = file_get_contents($argv[2]);
 $ctl = file_get_contents($argv[3]);
@@ -1006,6 +1012,7 @@ _cronlog_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_cronlog_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_cronlog_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 $src = file_get_contents($argv[1]);
 function ep_probe_extract($src, $needle)
 {
@@ -1069,6 +1076,7 @@ _hplock_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_hplock_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_hplock_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 $src = file_get_contents($argv[1]);
 $work = $argv[2];
 function ep_probe_extract($src, $needle)
@@ -1137,6 +1145,7 @@ _domainpath_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_domainpath_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_domainpath_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 $src = file_get_contents($argv[1]);
 function ep_probe_extract($src, $needle)
 {
@@ -1204,6 +1213,7 @@ _certname_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_certname_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_certname_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 $runtime = file_get_contents($argv[1]);
 $ssl = file_get_contents($argv[2]);
 function ep_probe_extract($src, $needle)
@@ -1261,6 +1271,7 @@ _domown_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_domown_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_domown_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 $src = file_get_contents($argv[1]);
 function ep_probe_extract($src, $needle)
 {
@@ -1510,6 +1521,7 @@ _ssooracle_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_ssooracle_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_ssooracle_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 function ep_probe_extract($src, $needle)
 {
     $start = strpos($src, $needle);
@@ -1732,6 +1744,7 @@ _access_cdata_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_access_cdata_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_access_cdata_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 function ep_probe_extract($src, $needle)
 {
     $start = strpos($src, $needle);
@@ -1837,6 +1850,7 @@ _protection_xml_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_protection_xml_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_protection_xml_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 function ep_probe_extract($src, $needle)
 {
     $start = strpos($src, $needle);
@@ -1947,6 +1961,7 @@ _antisql_xml_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_antisql_xml_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_antisql_xml_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 function ep_probe_extract($src, $needle)
 {
     $start = strpos($src, $needle);
@@ -2169,6 +2184,7 @@ _cache_ext_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_cache_ext_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_cache_ext_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 function ep_probe_extract($src, $needle)
 {
     $start = strpos($src, $needle);
@@ -2283,6 +2299,7 @@ _anticc_ext_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_anticc_ext_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_anticc_ext_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 function ep_probe_extract($src, $needle)
 {
     $start = strpos($src, $needle);
@@ -2426,6 +2443,7 @@ _banurl_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_banurl_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_banurl_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 function ep_probe_extract($src, $needle)
 {
     $start = strpos($src, $needle);
@@ -2572,6 +2590,7 @@ _reauth_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_reauth_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_reauth_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 $src = file_get_contents($argv[1]);
 function ep_probe_extract($src, $needle)
 {
@@ -2705,6 +2724,7 @@ _susp_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_susp_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_susp_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 $apiSrc = file_get_contents($argv[1]);
 $rtSrc  = file_get_contents($argv[2]);
 function ep_probe_extract($src, $needle)
@@ -2932,6 +2952,7 @@ _cclean_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_cclean_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_cclean_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 $src = file_get_contents($argv[1]);
 function ep_probe_extract($src, $needle)
 {
@@ -3021,6 +3042,7 @@ _webapp_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_webapp_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_webapp_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 $apiSrc = file_get_contents($argv[1]);
 $ctlSrc = file_get_contents($argv[2]);
 require $argv[3];
@@ -3165,6 +3187,7 @@ except Exception:
   done
   cat > "$_cdnsync_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 $src = file_get_contents($argv[1]);
 $work = rtrim($argv[2], '/');
 $port = intval($argv[3]);
@@ -3284,6 +3307,7 @@ except Exception:
   done
   cat > "$_htls_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 $src = file_get_contents($argv[1]);
 function ep_probe_extract($src, $needle)
 {
@@ -3356,6 +3380,7 @@ _sqliteperm_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_sqliteperm_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_sqliteperm_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 $src = file_get_contents($argv[1]);
 $work = $argv[2];
 function ep_probe_extract($src, $needle)
@@ -3459,6 +3484,7 @@ _ssoctl_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_ssoctl_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_ssoctl_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 $runtime = file_get_contents($argv[1]);
 function ep_extract_fn($src, $needle)
 {
@@ -3534,6 +3560,7 @@ _bak_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_bak_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_bak_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 $src = file_get_contents($argv[1]);
 $start = strpos($src, 'private function acquireLock()');
 if ($start === false) exit(2);
@@ -4167,6 +4194,7 @@ _implogin_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_implogin_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_implogin_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 function ep_probe_extract($src, $needle)
 {
     $start = strpos($src, $needle);
@@ -4818,6 +4846,7 @@ _cronurl_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_cronurl_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_cronurl_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 require_once $argv[2];
 $src = file_get_contents($argv[1]);
 function ep_probe_extract($src, $needle)
@@ -4978,6 +5007,7 @@ _dbcred_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_dbcred_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_dbcred_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 $src = file_get_contents($argv[1]);
 function ep_probe_extract($src, $needle)
 {
@@ -6426,9 +6456,9 @@ grep -Fq '无法删除证书分发调度文件' "$ROOT/data/kangle/nodewww/webft
   && ok "证书分发卸载回读残留调度文件并报错" \
   || bad "uninstall_cron 无条件成功，残留 cron 继续执行"
 
-grep -Fq '!== strlen($script)' "$ROOT/data/kangle/nodewww/webftp/framework/api/dnsapi.api.php" \
-  && ok "acme DNS bridge 脚本校验写入字节数" \
-  || bad "bridge 脚本短写仍报告安装成功，续期时才失败"
+grep -Fq "ep_write_file_atomic(\$dir . '/' . \$name . '.sh', \$script, 0755)" "$ROOT/data/kangle/nodewww/webftp/framework/api/dnsapi.api.php" \
+  && ok "acme DNS bridge 脚本原子写入并设 0755" \
+  || bad "bridge 脚本非原子覆盖或权限未收紧，并发续期可能读到半截脚本"
 
 grep -Fq 'function delAll($vhost)' "$ROOT/data/kangle/nodewww/webftp/framework/dao/httpauth.dao.php" \
   && ok "HTTP 认证 DAO 已实现 delAll，删除站点不再遗留认证行" \
@@ -6496,9 +6526,10 @@ grep -Fq 'all_in_one.xml incomplete' "$ROOT/data/kangle/nodewww/webftp/admin/con
   && ok "all_in_one.xml 校验完整写入" \
   || bad "all_in_one.xml 短写仍被当作成功"
 
-grep -Fq '=== strlen(NEXPANEL_VERSION)' "$ROOT/data/kangle/nodewww/webftp/framework/api/install.api.php" \
-  && ok "install.lock 版本号校验完整写入" \
-  || bad "writeVersion 短写仍返回 true，版本丢失会反复重放安装 SQL"
+grep -Fq "ep_write_file_atomic(\$GLOBALS['lock_file'], NEXPANEL_VERSION, 0644)" "$ROOT/data/kangle/nodewww/webftp/framework/api/install.api.php" \
+  && grep -Fq '写入 install.lock 失败' "$ROOT/data/kangle/nodewww/webftp/framework/api/install.api.php" \
+  && ok "install.lock 版本号原子写入，失败返回 false" \
+  || bad "writeVersion 短写/崩溃仍可能留下残片，版本丢失会反复重放安装 SQL"
 
 grep -Fq 'write easypanel_shell.whm' "$ROOT/data/kangle/nodewww/webftp/framework/api/process.api.php" \
   && ok "whm 配置写入失败显式返回而非 fatal" \
@@ -6676,9 +6707,10 @@ grep -Fq '站点确实删除后再清理 CDN 同步配置' "$ROOT/data/kangle/no
   && ok "删除站点成功后才清理 CDN 配置且结果可判定" \
   || bad "CDN 配置先于站点删除，或 delCdnAccessFile 仍无返回值"
 
-[[ $(grep -Fc '无法生成 config.php' "$ROOT/data/kangle/nodewww/webftp/admin/control/session.ctl.php") -ge 2 ]] \
-  && ok "config.php 打开失败与短写都返回错误页" \
-  || bad "config.php fopen 失败仍继续执行"
+grep -Fq 'ep_write_file_atomic($config_file, $str, 0644)' "$ROOT/data/kangle/nodewww/webftp/admin/control/session.ctl.php" \
+  && grep -Fq '无法生成 config.php' "$ROOT/data/kangle/nodewww/webftp/admin/control/session.ctl.php" \
+  && ok "config.php 原子写入失败返回错误页" \
+  || bad "config.php 仍直接截断写入失败后继续执行"
 
 grep -Fq '本地配置写入失败（权限或磁盘空间不足）' "$ROOT/data/kangle/nodewww/webftp/admin/control/session.ctl.php" \
   && ok "修改管理信息时本地配置写入失败会如实提示" \
@@ -8162,6 +8194,7 @@ $_SERVER['REQUEST_METHOD'] = $argv[2];
 $GLOBALS['status_calls'] = array();
 class API {}
 function needRole($role) {}
+function ep_session_release_lock() { return true; }
 function daocall($name, $method, $args = array())
 {
     if ($name === 'setting' && $method === 'getAll') {
@@ -9932,6 +9965,7 @@ _realip_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_realip_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_realip_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 function getRole($role) { return 'tenant-a'; }
 function notice_cdn_changed() {}
 function load_lib($x) {}
@@ -10062,6 +10096,7 @@ _ssl_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_ssl_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_ssl_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 class EpProbeExit extends Exception {}
 function ep_probe_exit($msg = '') { throw new EpProbeExit(strval($msg)); }
 function getRole($role) { return 'tenant-a'; }
@@ -10248,6 +10283,7 @@ _anticc_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_anticc_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_anticc_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 define('BEGIN', 'BEGIN');
 define('TABLENAME', '!anticc');
 define('ACTION', 'table:!anticc');
@@ -10365,6 +10401,7 @@ _acmessl_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_acmessl_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_acmessl_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 function ep_extract_method($src, $name)
 {
     $p = strpos($src, 'function ' . $name . '(');
@@ -10440,6 +10477,7 @@ _acparent_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_acparent_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_acparent_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 function ep_extract_method($src, $name)
 {
     $p = strpos($src, 'function ' . $name . '(');
@@ -10520,6 +10558,7 @@ _certdir_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_certdir_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_certdir_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 function ep_extract_method($src, $name)
 {
     $p = strpos($src, 'function ' . $name . '(');
@@ -10605,6 +10644,7 @@ _certtask_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_certtask_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_certtask_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 function ep_extract_method($src, $name)
 {
     $p = strpos($src, 'function ' . $name . '(');
@@ -10746,6 +10786,7 @@ _cdnread_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_cdnread_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_cdnread_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 function ep_extract_method($src, $name)
 {
     $p = strpos($src, 'function ' . $name . '(');
@@ -10833,6 +10874,7 @@ if [ -n "$_cd_tmp" ] && command -v php >/dev/null 2>&1; then
   : > "$_cd_tmp/work/evil/fullchain.cer"
   cat > "$_cd_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 $src = file_get_contents($argv[1]);
 $start = strpos($src, 'private function getCertDir(');
 if ($start === false) exit(2);
@@ -10960,6 +11002,7 @@ if [ -n "$_ssf_tmp" ] && command -v php >/dev/null 2>&1; then
   ln -s "$_ssf_tmp/secret.txt" "$_ssf_tmp/doc/link.key" 2>/dev/null
   cat > "$_ssf_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 function is_win() { return false; }
 $src = file_get_contents($argv[1]);
 $start = strpos($src, 'public function setSystemFile(');
@@ -11015,6 +11058,7 @@ if [ -n "$_docf_tmp" ] && command -v php >/dev/null 2>&1; then
   ln -s "$_docf_tmp/outside" "$_docf_tmp/doc/sub" 2>/dev/null
   cat > "$_docf_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 $src = file_get_contents($argv[1]);
 $start = strpos($src, 'function ep_doc_file(');
 if ($start === false) exit(2);
@@ -11069,6 +11113,7 @@ if [ -n "$_dirs_tmp" ] && command -v php >/dev/null 2>&1; then
   mkdir -p "$_dirs_tmp/nested" && ln -s "$_dirs_tmp/real" "$_dirs_tmp/nested/sub" 2>/dev/null
   cat > "$_dirs_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 $src = file_get_contents($argv[1]);
 $start = strpos($src, 'function ep_dir_no_symlink(');
 if ($start === false) exit(2);
@@ -11117,6 +11162,7 @@ _exc_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_exc_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_exc_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 $src = file_get_contents($argv[1]);
 $get = function ($name) use ($src) {
     $start = strpos($src, 'private function ' . $name . '(');
@@ -11170,6 +11216,7 @@ _mig_tmp="$(mktemp -d 2>/dev/null || true)"
 if [ -n "$_mig_tmp" ] && command -v php >/dev/null 2>&1; then
   cat > "$_mig_tmp/probe.php" <<'PHPEOF'
 <?php
+if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
 $src = file_get_contents($argv[1]);
 $save = $argv[2] . '/tmp/';
 define('TMP_FILE_DIR', $save);

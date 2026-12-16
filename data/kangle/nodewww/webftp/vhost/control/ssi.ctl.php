@@ -6,6 +6,8 @@ class SsiControl extends Control
 	public function add()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$name = intval(ep_request_str('file_ext')) . ',' . filterParam(ep_request_str('value', '', null, false));
 		apicall('vhost', 'addInfo', array(getRole('vhost'), $name, 3, SSI_MAP, true, filterParam(ep_request_str('id'))));
 		return $this->show();
@@ -14,6 +16,8 @@ class SsiControl extends Control
 	public function del()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		apicall('vhost', 'delInfo', array(getRole('vhost'), filterParam(ep_request_str('name')), 3));
 		return $this->show();
 	}

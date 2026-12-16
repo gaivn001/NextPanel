@@ -651,6 +651,8 @@ class PhpsetControl extends Control
 	public function change()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$vhost = $this->assertTargetIsSelf();
 		$versions = modcall('php', 'php_get_version');
 		// trim() 参数加 is_scalar 守卫：PHP 8 下 $_* 可能为数组，trim(array) 抛 TypeError，未定义或数组时降级为空串。

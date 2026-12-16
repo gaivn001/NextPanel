@@ -64,6 +64,8 @@ class CdnControl extends Control
 	public function switchIp()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$status = intval(ep_request_str('status'));
 		$access = new Access(getRole('vhost'));
 
@@ -105,6 +107,8 @@ class CdnControl extends Control
 	public function addBanip()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$ip = ep_request_str('ip');
 
 		if (!$this->checkIp($ip)) {
@@ -134,6 +138,8 @@ class CdnControl extends Control
 	public function delBanip()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$id = intval(ep_request_str('id'));
 		$access = new Access(getRole('vhost'));
 

@@ -117,6 +117,8 @@ class GeoipControl extends Control
 	public function switchGeo()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$this->requireGeo();
 		$mode = $this->modeParam();
 		$table = $this->tableOf($mode);
@@ -163,6 +165,8 @@ class GeoipControl extends Control
 	public function addRegion()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$this->requireGeo();
 		$mode = $this->modeParam();
 		$table = $this->tableOf($mode);
@@ -220,6 +224,8 @@ class GeoipControl extends Control
 	public function addPreset()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$this->requireGeo();
 		$preset = isset($_REQUEST['preset']) ? strtolower(filterParam($_REQUEST['preset'])) : '';
 
@@ -303,6 +309,8 @@ class GeoipControl extends Control
 	public function delRegion()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$this->requireGeo();
 		$mode = $this->modeParam();
 		$table = $this->tableOf($mode);
@@ -328,6 +336,8 @@ class GeoipControl extends Control
 	public function delRegionAll()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$this->requireGeo();
 		$mode = $this->modeParam();
 		$table = $this->tableOf($mode);

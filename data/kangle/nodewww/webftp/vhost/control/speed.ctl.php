@@ -74,6 +74,8 @@ class SpeedControl extends Control
 	public function speedAdd()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$path = filterParam(ep_request_str('path'), 'dir');
 		$limit = intval(ep_request_str('limit'));
 
@@ -132,6 +134,8 @@ class SpeedControl extends Control
 	public function speedDel()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$id = intval(ep_request_str('id'));
 
 		if ($this->access->delChain(TABLENAME, $id)) {
@@ -145,6 +149,8 @@ class SpeedControl extends Control
 	public function speedCheckOn()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$status = intval(ep_request_str('status'));
 		$chain_ok = true;
 

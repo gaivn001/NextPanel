@@ -3702,6 +3702,94 @@ function ep_session_start()
  * （多标签页 / AJAX 轮询 / 大文件下载）会被串行排队。对只读取会话、后续不再写
  * 入的慢动作（文件下载、日志轮询），读完会话后立即调用本函数释放锁，可让同会话
  * 其它请求立即并行。幂等：无活动会话时返回 false，不报错；数据先落盘再关锁。 */
+/**
+ * 原子写入文件：同目录随机临时文件 + 完整写入 + 权限设置 + rename 替换。
+ *
+ * 直接 fopen('w')/file_put_contents() 覆盖会先截断目标：写入中途进程被杀或磁盘满
+ * 会留下半截配置；某些旧实现短写失败后 unlink 目标，反而删掉并发请求刚写好的
+ * 有效文件。这里失败时只清理临时文件，旧目标保持原样。
+ *
+ * @param string $file    目标绝对路径（父目录必须已存在）
+ * @param string $content 文件内容
+ * @param int|null $mode  显式权限（如 0600/0700）；null 表示保留旧权限，新文件 0644
+ * @return bool
+ */
+function ep_write_file_atomic($file, $content, $mode = null)
+{
+	if (!is_string($file) || $file === '' || !is_string($content)) {
+		return false;
+	}
+
+	$dir = dirname($file);
+
+	if ($dir === '' || !is_dir($dir)) {
+		return false;
+	}
+
+	if ($mode === null) {
+		$perm = is_file($file) ? @fileperms($file) : false;
+		$mode = ($perm !== false) ? ($perm & 0777) : 0644;
+
+		if ($mode === 0) {
+			$mode = 0644;
+		}
+	}
+
+	$mode = intval($mode) & 0777;
+	$suffix = '';
+
+	if (function_exists('random_bytes')) {
+		try {
+			$suffix = bin2hex(random_bytes(6));
+		}
+		catch (Throwable $e) {
+			$suffix = '';
+		}
+	}
+
+	if ($suffix === '') {
+		$suffix = str_replace('.', '', uniqid('', true));
+	}
+
+	$tmp = $file . '.tmp.' . getmypid() . '.' . $suffix;
+	$fp = @fopen($tmp, 'xb');
+
+	if ($fp === false) {
+		return false;
+	}
+
+	$len = strlen($content);
+	$written = 0;
+	$ok = true;
+
+	while ($written < $len) {
+		$n = @fwrite($fp, substr($content, $written, 8192));
+
+		if ($n === false || $n === 0) {
+			$ok = false;
+			break;
+		}
+
+		$written += $n;
+	}
+
+	if ($ok && !@fflush($fp)) {
+		$ok = false;
+	}
+
+	if (!@fclose($fp)) {
+		@unlink($tmp);
+		return false;
+	}
+
+	if (!$ok || !@chmod($tmp, $mode) || !@rename($tmp, $file)) {
+		@unlink($tmp);
+		return false;
+	}
+
+	return true;
+}
+
 function ep_session_release_lock()
 {
 	if (session_status() !== PHP_SESSION_ACTIVE) {

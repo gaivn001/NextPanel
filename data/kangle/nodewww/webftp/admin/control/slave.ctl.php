@@ -134,6 +134,8 @@ class SlaveControl extends Control
 	public function slaveUpdate()
 	{
 		$this->require_post();
+		// 更新从服务器可能重建 BIND 配置并 reload（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$arr['server'] = ep_request_str('server');
 		$arr['slave'] = ep_request_str('slave');
 		$arr['ns'] = ep_request_str('ns');

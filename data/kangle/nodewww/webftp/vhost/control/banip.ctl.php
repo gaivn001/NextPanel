@@ -98,6 +98,8 @@ class BanipControl extends Control
 	public function switchIp()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$status = intval(ep_request_str('status'));
 
 		switch ($status) {
@@ -136,6 +138,8 @@ class BanipControl extends Control
 	public function addBanip()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$ip = ep_request_str('ip');
 
 		if (!$ip) {
@@ -176,6 +180,8 @@ class BanipControl extends Control
 	public function addBanipBatch()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$raw = ep_request_str('ips', '', null, false);
 		$items = preg_split('/[\s,;]+/', trim($raw), -1, PREG_SPLIT_NO_EMPTY);
 
@@ -246,6 +252,8 @@ class BanipControl extends Control
 	public function delBanip()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$id = intval(ep_request_str('id'));
 
 		if (!$this->access->delChain(DENY_BANIP_TABLE, $id)) {
@@ -259,6 +267,8 @@ class BanipControl extends Control
 	public function delBanipAll()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		if (!$this->access->emptyTable(DENY_BANIP_TABLE)) {
 			exit('删除失败');
 		}
@@ -270,6 +280,8 @@ class BanipControl extends Control
 	public function switchUrl()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$status = intval(ep_request_str('status'));
 
 		switch ($status) {
@@ -308,6 +320,8 @@ class BanipControl extends Control
 	public function addBanurl()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		// trim() 参数加 is_scalar 守卫：PHP 8 下 $_* 可能为数组，trim(array) 抛 TypeError，未定义或数组时降级为空串。
 		$url = ep_request_str('url');
 		$meth = ep_request_str('meth');
@@ -351,6 +365,8 @@ class BanipControl extends Control
 	public function delBanurl()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$id = intval(ep_request_str('id'));
 
 		if (!$this->access->delChain(DENY_BANURL_TABLE, $id)) {
@@ -364,6 +380,8 @@ class BanipControl extends Control
 	public function delBanurlAll()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		if (!$this->access->emptyTable(DENY_BANURL_TABLE)) {
 			exit('删除失败');
 		}

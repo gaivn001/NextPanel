@@ -17,6 +17,8 @@ class ResponseControl extends control
 	public function addGzip()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$gzip_input = ep_request_str('gzip');
 		$val = $gzip = $gzip_input ? $gzip_input : false;
 
@@ -46,6 +48,8 @@ class ResponseControl extends control
 	public function delGzip()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$access = new Access(null, 'response');
 
 		if (!$access->delChainByName('BEGIN', GZIPNAME)) {

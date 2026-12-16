@@ -305,18 +305,11 @@ class AcmesslControl extends control
 			return;
 		}
 		$f = $this->acmeHome . '/dnsapi/ep_renew_token';
-		// 磁盘满短写会留下残缺 token，续期时才失败且难以定位；长度不符即删残片
-		// 并记日志，避免 acme.sh 带着坏 token 反复失败。
-		if (@file_put_contents($f, $pt) !== strlen($pt)) {
-			@unlink($f);
+		// token 含 DNS API 权限：原子写入并在 rename 前收紧为 chmod 0600；
+		// 失败保留旧 token，不让 0644 文件或半截 token 出现在目标路径。
+		if (!ep_write_file_atomic($f, $pt, 0600)) {
 			$this->ctllog('writePermToken failed (disk/permission)');
 			return;
-		}
-
-		// token 含 DNS API 权限，权限收紧失败时宁可删除，不让 0644 文件留在盘上。
-		if (!@chmod($f, 0600)) {
-			@unlink($f);
-			$this->ctllog('writePermToken failed (chmod 0600)');
 		}
 	}
 

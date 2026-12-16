@@ -30,6 +30,8 @@ class InfoControl extends Control
 	public function addErrorPage()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$vhost = getRole('vhost');
 		$name = intval(isset($_REQUEST['name']) ? $_REQUEST['name'] : 0);
 		// 错误页地址是站点内路径：用 dir 过滤拒绝 '..' 与 shell/XML 元字符，
@@ -51,6 +53,8 @@ class InfoControl extends Control
 	public function delErrorPage()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		if (!apicall('vhost', 'delInfo', array(getRole('vhost'), filterParam(ep_request_str('name')), 1, null))) {
 			trigger_error('删除自定义错误失败');
 		}

@@ -33,6 +33,8 @@ class MimeControl extends Control
 	public function mimeAdd()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		/* 扩展名会写进 kangle 的 MIME 配置：filterParam 只挡控制字符，这里再
 		 * 剥离引号/尖括号/反斜杠，防止闭合配置属性注入其他节点。 */
 		$file_ext = ep_strip_html_chars(filterParam(ep_request_str('file_ext')));
@@ -67,6 +69,8 @@ class MimeControl extends Control
 	public function mimeDel()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$vhost = getRole('vhost');
 		$type = 5;
 		$file_ext = ep_strip_html_chars(filterParam(ep_request_str('file_ext')));
@@ -85,6 +89,8 @@ class MimeControl extends Control
 	public function mimeUpdate()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$type = 5;
 		$file_ext = ep_strip_html_chars(filterParam(ep_request_str('file_ext')));
 		$mime_type = filterParam(ep_request_str('mime_type'), 'mime');

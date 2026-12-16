@@ -262,6 +262,8 @@ class NodesControl extends Control
 	public function edit()
 	{
 		$this->require_post();
+		// 保存节点设置需修复 MySQL 权限并写配置（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		// name 会拼进多个 Location 头：ep_request_str 已处理数组/缺失，
 		// 这里再剔除控制字符，防止 CR/LF 注入响应头；空值直接回表单。
 		$name = preg_replace('/[\x00-\x1F\x7F]/', '', ep_request_str('name'));

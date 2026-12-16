@@ -15,6 +15,8 @@ class ProductControl extends Control
 	public function test()
 	{
 		$this->require_post();
+		// shell 自检需执行外部进程（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		apicall('shell', 'check_flow', array());
 	}
 
@@ -85,6 +87,8 @@ class ProductControl extends Control
 	public function sell()
 	{
 		$this->require_post();
+		// 开通/修改站点需建库建目录并重载引擎（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$_REQUEST['double_name_as_error'] = 1;
 		$name = ep_request_str('name');
 
@@ -117,6 +121,8 @@ class ProductControl extends Control
 	public function syncCdn()
 	{
 		$this->require_post();
+		// 触发 CDN 同步需等待远端/计划任务写入（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		notice_cdn_changed(ep_request_str('name'));
 	}
 

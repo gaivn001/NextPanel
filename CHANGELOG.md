@@ -26,6 +26,32 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 可靠性：新增 `ep_write_file_atomic()`（同目录随机临时文件 + 完整写入 + 权限
+  设置 + rename 原子替换，失败只清理临时文件并保留旧目标）并接入 5 个文件 7 处
+  关键写入——首次登录生成 `config.php`（并发首次登录/短写不再留下半截配置或
+  删掉其它请求写好的有效文件）、`all_in_one.xml`、证书分发 cron runner（0700）
+  与 `/etc/cron.d/ep_certtask`（0644）、ACME DNS bridge 插件脚本（0755）、
+  ACME 长效续签 token（0600）、`install.lock` 版本号。短写/崩溃不再留下残片
+  且不破坏旧配置。`atomic_write_test` 提取 runtime 真实函数验证新建/覆盖保权/
+  显式权限/非法路径/替换失败清理与 5 个调用点接线（旧实现 RED
+  `PASS=0 FAIL=10`，修复后 `PASS=27 FAIL=0`）。
+- 高并发：会话锁释放再覆盖 86 个慢动作，统一在 `require_post()` 与鉴权之后、
+  调用 WHM/远端/批量更新前释放文件会话锁，等待期间不再阻塞同一浏览器其它
+  标签页与 AJAX：
+  - 管理端 25 个：`func::changeLoghandle` / `changeFtp` / `changeFtpConnect` /
+    `changeFtpusl` / `changeFtpdsl` / `changeHtaccess` / `resetCrontab` /
+    `delSmartyCache`，`product::sell` / `syncCdn` / `test`，
+    `manynode::del` / `syncDelNodeCdn`，`slave::slaveUpdate`，
+    `vhost::del` / `setStatus`，`nodes::edit`，`access::emptyFilter` /
+    `startFilter` / `addip` / `delip`，`hostcdn::addHostcdn` / `delHostcdn`，
+    `response::addGzip` / `delGzip`。
+  - 站点端 61 个：`anticc` 3、`antisql` 3、`antiupload` 3、`banip` 9、`cache` 3、
+    `cdn` 3、`geoip` 5、`indexfile` 2、`info` 2、`mime` 3、`phpset::change`、
+    `protection` 4、`realip::save`、`response` 2、`rewrite` 3、`speed` 3、
+    `ssi` 2、`whitelist` 9；这些动作的访问链/配置写入均经 WHM HTTP 下发并触发
+    `updateVhostSyncseq` → `process::daemon`。
+  `polling_session_lock_test` 扩至 `PASS=416 FAIL=0`（两批新增用例旧实现 RED
+  分别为 `PASS=244 FAIL=34` 与 `PASS=278 FAIL=138`）。
 - 可靠性 + 高并发：新增 `SettingDAO::addMany()` 单事务批量写入并接入 5 个多设置
   保存入口——`backup::add`（17 项）与 `resetTime`（2 项）、`backupremote::save`
   （22 项凭据/类型）、`security::add`（6 项登录白名单/验证码）、

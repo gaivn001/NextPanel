@@ -235,6 +235,8 @@ class ManynodeControl extends control
 		// 保留兼容入口，但必须 POST：GET 版本可被跨站页面借管理员会话向任意
 		// host:port 发起盲 SSRF，且 skey 会随 URL 进入访问日志。
 		$this->require_post();
+		// 通知远端节点清理需等待 HTTP 响应（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$node['name'] = ep_request_str('name');
 		$node['skey'] = ep_request_str('skey', '', null, false);
 		$node['host'] = ep_request_str('host');
@@ -421,6 +423,8 @@ class ManynodeControl extends control
 	public function del()
 	{
 		$this->require_post();
+		// 删除辅节点需回调远端清理并重装 cron（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$name = ep_request_str('name');
 		$node = daocall('manynode', 'get', array($name));
 		$return = daocall($this->daoname, 'del', array($name));

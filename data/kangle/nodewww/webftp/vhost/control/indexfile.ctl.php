@@ -25,6 +25,8 @@ class IndexfileControl extends Control
 	public function indexfileAdd()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$id = intval(isset($_REQUEST['id']) ? $_REQUEST['id'] : 0);
 		$file = filterParam(isset($_REQUEST['file']) ? $_REQUEST['file'] : '', 'dir');
 
@@ -47,6 +49,8 @@ class IndexfileControl extends Control
 	public function indexfileDel()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$file = filterParam(isset($_REQUEST['file']) ? $_REQUEST['file'] : '', 'dir');
 
 		if ($file == '' || strpos($file, '/') !== false || strpos($file, '\\') !== false) {

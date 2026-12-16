@@ -216,6 +216,8 @@ class VhostControl extends Control
 	public function del()
 	{
 		$this->require_post();
+		// 删除站点需清理数据并重载引擎（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$vhost = ep_request_str('name');
 		$json['code'] = 400;
 
@@ -243,6 +245,8 @@ class VhostControl extends Control
 	public function setStatus()
 	{
 		$this->require_post();
+		// 暂停/开通站点需同步配置并重载引擎（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$vhost = ep_request_str('name');
 		$json['code'] = 400;
 

@@ -786,17 +786,12 @@ class CerttaskAPI extends API
 			. "echo apicall('certtask', 'runOnce', array());\n"
 			. "?>\n";
 
-		// 磁盘满时 file_put_contents 返回已写入字节数而非 false，原实现只判 false，
-		// 截断的引导脚本仍被当作安装成功，cron 每分钟执行一个语法残缺的 PHP 文件。
-		$written = @file_put_contents($runner, $code);
-
-		if ($written !== strlen($code)) {
-			@unlink($runner);
-			$ret['msg'] = '引导脚本写入不完整 ' . $runner . '（' . intval($written) . '/' . strlen($code) . ' 字节）';
+		// 原子写入 + 0700：cron 每分钟可能执行 runner，直接截断覆盖会出现半截
+		// PHP 文件；失败保留旧脚本，不再 unlink 并发请求刚写好的有效文件。
+		if (!ep_write_file_atomic($runner, $code, 0700)) {
+			$ret['msg'] = '引导脚本写入不完整 ' . $runner . '（权限或磁盘空间不足）';
 			return $ret;
 		}
-
-		@chmod($runner, 0700);
 
 		$cronDir = '/etc/cron.d/';
 
@@ -809,17 +804,11 @@ class CerttaskAPI extends API
 		$line = "* * * * * root " . $php . " " . $runner . " > /dev/null 2>&1\n";
 		$msg = "SHELL=/bin/bash\nPATH=/sbin:/bin:/usr/sbin:/usr/bin\nHOME=/\n" . $line;
 
-		// 同上：短写会让 cron 行残缺（如缺少结尾换行/命令被截断），
-		// cron 静默忽略后证书分发任务永不执行，而面板显示已安装。
-		$written = @file_put_contents($cronFile, $msg);
-
-		if ($written !== strlen($msg)) {
-			@unlink($cronFile);
-			$ret['msg'] = '写入 ' . $cronFile . ' 不完整（' . intval($written) . '/' . strlen($msg) . ' 字节）';
+		// 同上：原子写入 0644 后再替换，避免 cron 读到截断行；失败保留旧 cron。
+		if (!ep_write_file_atomic($cronFile, $msg, 0644)) {
+			$ret['msg'] = '写入 ' . $cronFile . ' 不完整（权限或磁盘空间不足）';
 			return $ret;
 		}
-
-		@chmod($cronFile, 0644);
 		daocall('setting', 'add', array('certtask_cron_installed', strval(time())));
 		$ret['success'] = true;
 		$ret['msg'] = 'ep_certtask installed: ' . trim($line);

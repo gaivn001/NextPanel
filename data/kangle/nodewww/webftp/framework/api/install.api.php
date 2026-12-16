@@ -4,18 +4,9 @@ class InstallAPI extends API
 {
 	public function writeVersion()
 	{
-		$fp = @fopen($GLOBALS['lock_file'], 'wt');
-
-		if (!$fp) {
-			return false;
-		}
-
-		// install.lock 记录已安装版本。短写会留下空/截断的版本号，
-		// getInstallVersion() 读不到版本时会认为「尚未安装」，于是每次请求都
-		// 重放安装 SQL 与升级流程；原实现忽略 fwrite/fclose 结果仍返回 true。
-		$ok = (@fwrite($fp, NEXPANEL_VERSION) === strlen(NEXPANEL_VERSION));
-
-		if (!@fclose($fp) || !$ok) {
+		// install.lock 记录已安装版本：原子写入避免短写留下空/截断版本号，
+		// 否则 getInstallVersion() 会认为尚未安装并每次请求重放安装 SQL。
+		if (!ep_write_file_atomic($GLOBALS['lock_file'], NEXPANEL_VERSION, 0644)) {
 			$GLOBALS['last_error'] = '写入 install.lock 失败';
 			return false;
 		}

@@ -45,6 +45,8 @@ class AntisqlControl extends Control
 	public function antisqlAdd()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$check_result = apicall('access', 'checkAccess', array('free', '2.9.6'));
 
 		if ($check_result !== true) {
@@ -99,6 +101,8 @@ class AntisqlControl extends Control
 	public function antisqlDel()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$id = intval(ep_request_str('id'));
 
 		if ($this->access->delChain(SQL_TABLE_NAME, $id)) {
@@ -116,6 +120,8 @@ class AntisqlControl extends Control
 	public function antisqlCheckOn()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$status = intval(ep_request_str('status'));
 		$chain_ok = true;
 

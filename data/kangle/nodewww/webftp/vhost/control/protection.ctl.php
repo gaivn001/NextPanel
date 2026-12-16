@@ -78,6 +78,8 @@ class ProtectionControl extends Control
 	public function delPath()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$access = new Access(getRole('vhost'));
 		$id = intval(ep_request_str('id'));
 
@@ -92,6 +94,8 @@ class ProtectionControl extends Control
 	public function addPath()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$path = filterParam(ep_request_str('path'), 'path');
 
 		if ($path == '') {
@@ -134,6 +138,8 @@ class ProtectionControl extends Control
 	public function emptyAllSettin()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$access = new Access(getRole('vhost'));
 		$access->emptyTable(DENY_PATH_TABLE);
 
@@ -150,6 +156,8 @@ class ProtectionControl extends Control
 	public function startHotlinking()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$this->addProtectionTable();
 		$access = new Access(getRole('vhost'));
 		$status = intval(ep_request_str('status'));

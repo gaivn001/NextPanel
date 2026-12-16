@@ -27,6 +27,8 @@ class ResponseControl extends control
 	public function addGzip()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		/* 该值作为 kangle 配置属性 acl_header val 下发；filterParam 只挡控制字符，
 		 * 仍允许引号/尖括号。与 cron.api.php 的时间字段同一威胁模型：闭合属性
 		 * 即可注入其他配置节点，这里再剥离 XML 属性危险字符。 */
@@ -63,6 +65,8 @@ class ResponseControl extends control
 	public function delGzip()
 	{
 		$this->require_post();
+		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$vhost = getRole('vhost');
 		$access = new Access($vhost, 'response');
 
