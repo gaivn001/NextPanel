@@ -245,6 +245,10 @@ class AdmincronControl extends Control
 	 */
 	public function logdata()
 	{
+		// 日志轮询：会话在构造期鉴权时已读完，提前释放文件锁，避免 ajax 轮询
+		// 阻塞同浏览器其它标签页的并发请求。
+		ep_session_release_lock();
+
 		$id = intval(isset($_REQUEST['id']) ? $_REQUEST['id'] : 0);
 		$log = apicall('admincron', 'getLog', array($id));
 		header('Content-Type: text/plain; charset=UTF-8');

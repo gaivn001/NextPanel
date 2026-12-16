@@ -208,11 +208,15 @@ class PhpsetControl extends Control
 		foreach($this->php_configs as $name=>$row){
 			// fpm 版本没有 php-templete.ini（页面自带默认值即基线），先兜底防止未定义索引
 			$row['dvalue'] = $row['value'];
-			if(strpos($templete_data, $name)!==false && preg_match("/$name = (.*)/", $templete_data, $param_val)){
-				$row['dvalue'] = $param_val[1];
+			// 键必须字面匹配（preg_quote）：含 "." "+" 等元字符的键直接拼接正则会
+			// 误匹配其它行（opcache.enable 中 "." 通配）甚至让 preg_match 返回 false。
+			$tpl_val = np_ini_match_value($templete_data, $name);
+			if ($tpl_val !== null) {
+				$row['dvalue'] = $tpl_val;
 			}
-			if(strpos($ini_data, $name)!==false && preg_match("/$name = (.*)/", $ini_data, $param_val)){
-				$row['value'] = $param_val[1];
+			$ini_val = np_ini_match_value($ini_data, $name);
+			if ($ini_val !== null) {
+				$row['value'] = $ini_val;
 			}else{
 				$row['value'] = $row['dvalue'];
 			}

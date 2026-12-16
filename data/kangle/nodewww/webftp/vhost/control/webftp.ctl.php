@@ -503,6 +503,10 @@ class WebftpControl extends Control
 
 	private function downfile($file_name)
 	{
+		// 大文件下载可能持续很久：会话在 getphyfile 阶段已读完（docroot 校验），
+		// 此处提前释放文件锁，避免阻塞同浏览器其它标签页的并发请求。
+		ep_session_release_lock();
+
 		$file = fopen($file_name, 'rb');
 
 		if (!$file) {

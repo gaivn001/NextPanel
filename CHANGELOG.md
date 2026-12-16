@@ -25,7 +25,26 @@
   后缀白名单放行，脚本块内的 JS 片段与算术表达式跳过。模板不执行任何过滤，
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
+### Changed
+- 高并发：新增幂等原语 `ep_session_release_lock()`，站点大文件下载
+  （`vhost webftp downfile`）与后台日志轮询（`admincron logdata`）在读完会话
+  后提前释放文件型会话锁，避免同一浏览器的多标签页 / AJAX 请求被串行排队。
+  独立子进程加载真实 runtime 验证关锁、数据落盘与幂等，
+  `session_lock_test` 为 `PASS=5 FAIL=0`。
+- 低负载：`ep_sqlite_protect_files()` 仅在权限不是 0600 时才执行 `chmod`
+  （修改 inode 的 syscall）。该函数每请求连接被调用两次，权限在首请求后恒为
+  0600，每请求最多省 6 次 chmod，最终权限行为不变。
+- 低负载：`loadSetting()` 对极少变更的 `partner.txt` 按 mtime 进程内缓存，
+  避免每请求 `file()` 读盘，文件变更后自动刷新。
+
 ### Fixed
+- 站点 PHP 设置页读取当前 ini 值时，配置键直接拼进正则
+  （`preg_match("/$name = (.*)/", ...)`）未做 `preg_quote`：含 `.` 的键
+  会把 `.` 当通配误匹配其它行（`opcache.enable` 中 `opcacheXenable`），含
+  `+` `(` `[` 的键会令匹配失败，导致面板读到错误的当前值。抽取纯函数
+  `np_ini_match_value()` 做字面匹配，复用到模板默认值与当前值两处。探针用
+  `a+b` 与 `opcache.enable` 诱饵行证明旧实现返回错误值（未转义 `a+b`→`2`、
+  `opcache.enable`→`Evil`），修复后 `phpset_ini_test` 为 `PASS=7 FAIL=0`。
 - 双端 SSO 初始化不再通过匿名 GET 调用 `session_unset()` 清空整个 PHP 会话。
   现有管理员/站点角色、CSRF 数据与另一端 SSO 一次性密钥均保留，只轮换本端
   32 位随机密钥和会话 ID，避免外部 SSO 跳转顺带破坏当前登录状态。独立子进程

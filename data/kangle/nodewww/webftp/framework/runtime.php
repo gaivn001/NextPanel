@@ -436,15 +436,23 @@ function loadSetting($tpl)
 	$tpl->assign('ep_lang_url_en', ep_lang_switch_url('en'));
 	$tpl->assign('ep_lang_url_zh', ep_lang_switch_url('zh'));
 	$partner_file = dirname(dirname(__FILE__)) . '/partner.txt';
-
-	if (file_exists($partner_file)) {
-		$line = file($partner_file);
-		// 空文件或不可读时 file() 返回 false/空数组，直接取 [0] 会触发 PHP 8 告警。
-		$partner_id = (is_array($line) && isset($line[0])) ? trim((string) $line[0]) : '';
-
-		if ($partner_id != '') {
-			$tpl->assign('partner_id', $partner_id);
+	// 低负载优化：partner.txt 极少变更，按 mtime 进程内缓存，避免每请求 file() 读盘。
+	static $partner_cache = null;
+	$partner_mtime = @filemtime($partner_file);
+	if ($partner_cache !== null && $partner_mtime !== false && $partner_cache['mtime'] === $partner_mtime) {
+		$partner_id = $partner_cache['id'];
+	} else {
+		$partner_id = '';
+		if ($partner_mtime !== false) {
+			$line = @file($partner_file);
+			// 空文件或不可读时 file() 返回 false/空数组，直接取 [0] 会触发 PHP 8 告警。
+			$partner_id = (is_array($line) && isset($line[0])) ? trim((string) $line[0]) : '';
 		}
+		$partner_cache = array('mtime' => $partner_mtime, 'id' => $partner_id);
+	}
+
+	if ($partner_id != '') {
+		$tpl->assign('partner_id', $partner_id);
 	}
 }
 
@@ -3546,6 +3554,23 @@ function ep_session_start()
 	}
 
 	return session_status() === PHP_SESSION_ACTIVE;
+}
+
+/* 高并发优化：提前释放会话文件锁。
+ *
+ * 文件型会话从 session_start 起持有独占锁直到请求结束，同一浏览器的并发请求
+ * （多标签页 / AJAX 轮询 / 大文件下载）会被串行排队。对只读取会话、后续不再写
+ * 入的慢动作（文件下载、日志轮询），读完会话后立即调用本函数释放锁，可让同会话
+ * 其它请求立即并行。幂等：无活动会话时返回 false，不报错；数据先落盘再关锁。 */
+function ep_session_release_lock()
+{
+	if (session_status() !== PHP_SESSION_ACTIVE) {
+		return false;
+	}
+
+	session_write_close();
+
+	return session_status() === PHP_SESSION_NONE;
 }
 
 if (!empty($_SESSION['janbao_role'])) {

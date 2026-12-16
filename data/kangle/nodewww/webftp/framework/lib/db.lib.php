@@ -20,9 +20,17 @@ function ep_sqlite_protect_files($dbfile)
 			continue;
 		}
 
-		@chmod($file, 0600);
+		// 低负载优化：fileperms 命中 PHP realpath 缓存（无额外 syscall），
+		// 仅在权限不是 0600 时才执行 chmod（修改 inode 的 syscall）。
+		// 本函数每请求连接会被调用两次，权限在首请求后恒为 0600，
+		// 这样每请求最多可省 6 次 chmod，行为（最终为 0600）不变。
+		$perms = @fileperms($file);
+		if ($perms === false || ($perms & 0777) !== 0600) {
+			@chmod($file, 0600);
+			$perms = @fileperms($file);
+		}
 
-		if ((@fileperms($file) & 0777) !== 0600) {
+		if ($perms === false || ($perms & 0777) !== 0600) {
 			$ok = false;
 		}
 	}

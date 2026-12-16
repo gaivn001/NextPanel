@@ -143,3 +143,31 @@ if (!function_exists('np_ini_write')) {
 		return true;
 	}
 }
+
+if (!function_exists('np_ini_match_value')) {
+	/**
+	 * 从 ini 文本中按「配置键」字面匹配取值。
+	 *
+	 * 键必须经 preg_quote 转义后再进正则：像 opcache.enable 的 "."、未来含
+	 * "+" "(" "[" 的键若直接拼接，会被当成正则元字符，误匹配其它行甚至使
+	 * preg_match 返回 false，导致面板读到错误的「当前值」。
+	 *
+	 * @param string $data  ini 全文
+	 * @param string $name  配置键（字面）
+	 * @return string|null 命中返回行内等号右侧的值，未命中返回 null
+	 */
+	function np_ini_match_value($data, $name)
+	{
+		$name = (string)$name;
+		$esc = preg_quote($name, '/');
+
+		if (preg_match('/' . $esc . ' = (.*)/', $data, $m)) {
+			return $m[1];
+		}
+		if (preg_match('/' . $esc . '=(.*)/', $data, $m)) {
+			return $m[1];
+		}
+
+		return null;
+	}
+}
