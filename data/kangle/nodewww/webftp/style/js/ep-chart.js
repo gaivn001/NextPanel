@@ -7,11 +7,18 @@
  *
  * 设计取舍：不引入依赖、不做缩放/导出，仅保留网格、图例、悬停提示；
  * 所有文本用 textContent 写入，避免把服务端分类名当 HTML 解析。
+ *
+ * 渲染优化：
+ *   - ResizeObserver 监听容器尺寸，不再只依赖 window.resize；
+ *   - 悬停计算走 requestAnimationFrame 合帧，并用 offsetX 避免每次读取布局；
+ *   - 每次 render 缓存主题色，避免网格/刻度循环里重复 getComputedStyle；
+ *   - 渐变 id 使用递增序号，保证渲染结果确定可复现。
  */
 (function (window, document) {
   'use strict';
 
   var PALETTE = ['#b8462a', '#5c6f5a', '#b98a3a', '#4a6478'];
+  var chartSeq = 0;
 
   function cssColor(name, fallback) {
     try {
@@ -70,6 +77,7 @@
     this.el = typeof target === 'string' ? document.querySelector(target) : target;
     if (!this.el) return;
     this.opts = options || {};
+    this.uid = ++chartSeq;
     this.series = [];
     this.live = !!this.opts.live;
     this.maxPoints = this.opts.maxPoints || 100;
@@ -82,7 +90,11 @@
     ];
     this._resize = this._debounce(this.render.bind(this), 120);
     this._onResize = this.render.bind(this);
-    window.addEventListener('resize', this._resize);
+    window.addEventListener('resize', this._resize, { passive: true });
+    if (window.ResizeObserver) {
+      this._ro = new ResizeObserver(this._resize);
+      this._ro.observe(this.el);
+    }
 
     var list = this.opts.series || [];
     for (var i = 0; i < list.length; i++) {
@@ -122,7 +134,12 @@
     var innerW = Math.max(width - pad.l - pad.r, 10);
     var innerH = Math.max(height - pad.t - pad.b, 10);
 
-    box.innerHTML = '';
+    /* 一次读取主题色，供网格/刻度/悬停复用，避免循环内重复计算样式 */
+    var borderColor = cssColor('--color-border', '#e3d8c6');
+    var mutedColor = cssColor('--color-font-muted', '#8a8176');
+    var hoverColor = cssColor('--color-border-hover', '#b9a88f');
+
+    box.textContent = '';
     var shell = el('div', 'ep-chart-shell');
     var head = el('div', 'ep-chart-head');
     if (this.opts.title) head.appendChild(el('div', 'ep-chart-title', this.opts.title));
@@ -185,12 +202,12 @@
       var y = yAt(val);
       svg.appendChild(svgEl('line', {
         x1: pad.l, y1: y, x2: pad.l + innerW, y2: y,
-        stroke: cssColor('--color-border', '#e3d8c6'), 'stroke-width': 1,
+        stroke: borderColor, 'stroke-width': 1,
         'stroke-dasharray': g === 0 ? '0' : '3 5'
       }));
       var label = svgEl('text', {
         x: pad.l - 10, y: y + 4, 'text-anchor': 'end',
-        fill: cssColor('--color-font-muted', '#8a8176'), 'font-size': '10.5',
+        fill: mutedColor, 'font-size': '10.5',
         'font-family': 'inherit'
       });
       label.textContent = this.fmt(val, true);
@@ -212,7 +229,7 @@
       if (!text) continue;
       var xl = svgEl('text', {
         x: xAt(idx), y: height - 8, 'text-anchor': 'middle',
-        fill: cssColor('--color-font-muted', '#8a8176'), 'font-size': '10.5',
+        fill: mutedColor, 'font-size': '10.5',
         'font-family': 'inherit'
       });
       xl.textContent = text;
@@ -229,7 +246,7 @@
       if (si === 0) {
         var area = line + 'L' + pts[pts.length - 1][0] + ',' + (pad.t + innerH) +
           'L' + pts[0][0] + ',' + (pad.t + innerH) + 'Z';
-        var gradId = 'epArea' + Math.random().toString(36).slice(2, 8);
+        var gradId = 'epArea' + self.uid + '_0';
         var defs = svgEl('defs');
         var grad = svgEl('linearGradient', { id: gradId, x1: '0', y1: '0', x2: '0', y2: '1' });
         grad.appendChild(svgEl('stop', { offset: '0%', 'stop-color': color, 'stop-opacity': '.20' }));
@@ -253,21 +270,25 @@
       }
     });
 
-    // 悬停：最近点 + 十字线
+    // 悬停：最近点 + 十字线（rAF 合帧，offsetX 避免每次读取 getBoundingClientRect）
     var tip = el('div', 'ep-chart-tip');
     tip.style.display = 'none';
     stage.appendChild(tip);
     var hoverLine = svgEl('line', {
-      y1: pad.t, y2: pad.t + innerH, stroke: cssColor('--color-border-hover', '#b9a88f'),
+      y1: pad.t, y2: pad.t + innerH, stroke: hoverColor,
       'stroke-width': 1, 'stroke-dasharray': '3 4', opacity: 0
     });
     svg.appendChild(hoverLine);
 
     var self2 = this;
-    stage.addEventListener('mousemove', function (ev) {
-      if (count < 1) return;
-      var rect = stage.getBoundingClientRect();
-      var px = ev.clientX - rect.left;
+    var tipRaf = 0;
+    var tipPx = 0;
+    var tipActive = false;
+
+    function paintTip() {
+      tipRaf = 0;
+      if (!tipActive || count < 1) return;
+      var px = tipPx;
       var ratio = (px - pad.l) / Math.max(innerW, 1);
       var idx2 = Math.max(0, Math.min(count - 1, Math.round(ratio * (count - 1))));
       hoverLine.setAttribute('x1', xAt(idx2));
@@ -290,23 +311,49 @@
       });
       tip.textContent = '';
       lines.forEach(function (lineText, i) {
-        var ln = el('div', i === 0 ? 'tip-title' : 'tip-row', lineText);
-        tip.appendChild(ln);
+        tip.appendChild(el('div', i === 0 ? 'tip-title' : 'tip-row', lineText));
       });
       tip.style.display = 'block';
-      var left = Math.min(Math.max(px + 12, 8), width - 150);
+      var tipWidth = tip.offsetWidth || 150;
+      var left = Math.max(8, Math.min(px + 12, width - tipWidth - 8));
       tip.style.left = left + 'px';
       tip.style.top = '10px';
-    });
-    stage.addEventListener('mouseleave', function () {
+    }
+
+    function onMove(ev) {
+      if (count < 1) return;
+      tipPx = typeof ev.offsetX === 'number'
+        ? ev.offsetX
+        : (ev.clientX - stage.getBoundingClientRect().left);
+      tipActive = true;
+      if (tipRaf) return;
+      tipRaf = window.requestAnimationFrame
+        ? window.requestAnimationFrame(paintTip)
+        : window.setTimeout(paintTip, 16);
+    }
+
+    function onLeave() {
+      tipActive = false;
       hoverLine.setAttribute('opacity', '0');
       tip.style.display = 'none';
-    });
+    }
+
+    if (window.PointerEvent) {
+      stage.addEventListener('pointermove', onMove, { passive: true });
+      stage.addEventListener('pointerleave', onLeave);
+    } else {
+      stage.addEventListener('mousemove', onMove);
+      stage.addEventListener('mouseleave', onLeave);
+    }
   };
 
   EpChart.prototype.destroy = function () {
     window.removeEventListener('resize', this._resize);
-    if (this.el) this.el.innerHTML = '';
+    if (this._ro) {
+      this._ro.disconnect();
+      this._ro = null;
+    }
+    if (this.el) this.el.textContent = '';
   };
 
   window.EpChart = EpChart;

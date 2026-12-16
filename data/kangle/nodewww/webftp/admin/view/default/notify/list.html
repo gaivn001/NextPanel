@@ -9,9 +9,9 @@
     </div>
     <div class="ep-card-body">
       <div id="notifyMsg" class="ep-alert ep-alert-danger" style="display:none;"></div>
-      <div class="ep-alert ep-alert-info" style="margin-bottom:12px;">
-        <div class="ep-flex ep-gap-2" style="align-items:flex-start;">
-          <i data-lucide="info" style="flex:0 0 auto;margin-top:2px;"></i>
+      <div class="ep-alert ep-alert-info ep-mb-3">
+        <div class="ep-flex ep-gap-2 ep-items-start">
+          <i data-lucide="info" class="ep-icon-top"></i>
           <div>
             这里配置面板的<b>出站</b>通知通道：证书到期、续签/分发失败、备份失败、节点健康告警都会投递到<b>所有启用</b>的渠道。
             渠道密码/token Bot Token / 签名密钥只保存不回显，编辑时留空表示沿用原值。
@@ -41,11 +41,11 @@
                 <div class="btn-group">
                   <button type="button" class="btn btn-sm act-test" data-id="{{$row.id}}" data-name="{{$row.name|escape}}"><i data-lucide="send"></i> 测试</button>
                   <a href="?c=notify&amp;a=addFrom&amp;id={{$row.id}}" class="btn btn-sm"><i data-lucide="edit"></i> 修改</a>
-                  <form action="?c=notify&amp;a=toggle" method="post" style="display:inline;">
+                  <form action="?c=notify&amp;a=toggle" method="post" class="ep-inline-form">
                     <input type="hidden" name="id" value="{{$row.id}}">
                     <button type="submit" class="btn btn-sm {{if $row.enabled==1}}btn-secondary{{else}}btn-success{{/if}}"><i data-lucide="power"></i> {{if $row.enabled==1}}停用{{else}}启用{{/if}}</button>
                   </form>
-                  <form action="?c=notify&amp;a=del" method="post" style="display:inline;" data-ep-confirm="确定删除渠道 「{{$row.name|escape}}」？依赖它的告警将不再投递。">
+                  <form action="?c=notify&amp;a=del" method="post" class="ep-inline-form" data-ep-confirm="确定删除渠道 「{{$row.name|escape}}」？依赖它的告警将不再投递。">
                     <input type="hidden" name="id" value="{{$row.id}}">
                     <button type="submit" class="btn btn-sm btn-danger"><i data-lucide="trash"></i> 删除</button>
                   </form>
@@ -53,7 +53,7 @@
               </td>
               <td><strong>{{$row.name|escape}}</strong></td>
               <td>{{$row.type_label|escape}}</td>
-              <td style="word-break:break-all;">{{$row.target|escape}}</td>
+              <td class="ep-break-all">{{$row.target|escape}}</td>
               <td>
                 {{if $row.enabled==1}}<span class="badge badge-success">启用</span>{{else}}<span class="badge badge-warning">停用</span>{{/if}}
               </td>
@@ -66,10 +66,10 @@
                   <span class="badge">未发送</span>
                 {{/if}}
                 {{if $row.last_time>0}}
-                  <div style="font-size:12px;color:var(--color-font-secondary);">{{date('Y-m-d H:i:s',$row.last_time)}}</div>
+                  <div class="ep-text-sm ep-text-muted">{{date('Y-m-d H:i:s',$row.last_time)}}</div>
                 {{/if}}
                 {{if $row.last_status==2 && $row.last_error}}
-                  <div style="font-size:12px;color:var(--color-danger);max-width:340px;word-break:break-all;" title="{{$row.last_error|escape}}">{{$row.last_error|truncate:120:'…':true|escape}}</div>
+                  <div class="ep-text-sm text-danger ep-max-w-340 ep-break-all" title="{{$row.last_error|escape}}">{{$row.last_error|truncate:120:'…':true|escape}}</div>
                 {{/if}}
               </td>
               <td>{{$row.remark|escape}}</td>
@@ -88,7 +88,7 @@
             </tr>
             {{/if}}
             <tr>
-              <td colspan="7" style="text-align:right;">
+              <td colspan="7" class="ep-text-right">
                 {{if $page>1}}
                 <a href='?c=notify&amp;a=pageList&page=1'>首页</a>
                 <a href='?c=notify&amp;a=pageList&page={{$page-1}}'>上一页</a>

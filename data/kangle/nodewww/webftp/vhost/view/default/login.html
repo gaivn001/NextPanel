@@ -70,7 +70,7 @@
         {{$csrf_field}}
         <div class="form-group">
           <label for="username">{{$lang.login_username|default:'Username'}}</label>
-          <div class="controls"><input id="username" type="text" name="username" placeholder="{{$lang.login_username_ph|escape|default:'Enter username'}}" autocomplete="username" autofocus /></div>
+          <div class="controls"><input id="username" type="text" name="username" placeholder="{{$lang.login_username_ph|escape|default:'Enter username'}}" autocomplete="username" autocapitalize="none" spellcheck="false" enterkeyhint="next" autofocus /></div>
         </div>
         <div class="form-group">
           <label for="passwd">{{$lang.login_password|default:'Password'}}</label>
@@ -92,5 +92,4 @@
   </div>
 </div>
 
-<script>document.form1.username.focus();</script>
 {{include file='common/foot.html'}}

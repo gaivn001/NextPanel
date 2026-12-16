@@ -39,6 +39,7 @@
 		$fill.css('width', pct + '%');
 		$fill.removeClass('is-success is-warning is-danger')
 			.addClass(pct > 80 ? 'is-danger' : (pct > 60 ? 'is-warning' : 'is-success'));
+		$(bar).attr('aria-valuenow', pct);
 		$(label).text(pct + '%');
 	}
 	$(document).ready(function() {
@@ -77,7 +78,7 @@
       <div class="ep-stat-info">
         <div class="stat-label">{{$lang.main_stat_sites|default:'Websites'}}</div>
         <div class="stat-value">{{$vhost_count}}</div>
-        <div class="ep-muted" style="font-size:12px">{{$lang.main_stat_sites_hint|default:'Hosted virtual hosts'}}</div>
+        <div class="ep-stat-hint">{{$lang.main_stat_sites_hint|default:'Hosted virtual hosts'}}</div>
       </div>
     </div>
     <div class="ep-stat-card">
@@ -85,7 +86,7 @@
       <div class="ep-stat-info">
         <div class="stat-label">{{$lang.main_stat_cdn|default:'Intelligent CDN Nodes'}}</div>
         <div class="stat-value">{{$cdn_nodes}}{{if $cdn_failed>0}} <span class="text-danger" style="font-size:13px">/ {{$cdn_failed}} {{$lang.main_cdn_failed|default:'failed'}}</span>{{/if}}</div>
-        <div class="ep-muted" style="font-size:12px">{{if $cdn_nodes>0}}{{$lang.main_stat_cdn_synced|default:'Auto-sync enabled'}}{{else}}{{$lang.main_stat_cdn_single|default:'Single-node mode'}}{{/if}}</div>
+        <div class="ep-stat-hint">{{if $cdn_nodes>0}}{{$lang.main_stat_cdn_synced|default:'Auto-sync enabled'}}{{else}}{{$lang.main_stat_cdn_single|default:'Single-node mode'}}{{/if}}</div>
       </div>
     </div>
     <div class="ep-stat-card">
@@ -95,7 +96,7 @@
         <div class="stat-value">
           {{if "ok"==$dbisok}}<span class="badge badge-success">{{$lang.main_status_ok|default:'OK'}}</span>{{else}}<span class="badge badge-danger">{{$lang.main_status_error|default:'Error'}}</span>{{/if}}
         </div>
-        <div class="ep-muted" style="font-size:12px">{{if "ok"!=$dbisok}}{{$dbisok}}{{else}}{{$lang.main_stat_db_ok|default:'Integrity check passed'}}{{/if}}</div>
+        <div class="ep-stat-hint">{{if "ok"!=$dbisok}}{{$dbisok}}{{else}}{{$lang.main_stat_db_ok|default:'Integrity check passed'}}{{/if}}</div>
       </div>
     </div>
     <div class="ep-stat-card">
@@ -103,7 +104,7 @@
       <div class="ep-stat-info">
         <div class="stat-label">{{$ep_brand|escape|default:'NextPanel'}} {{$lang.main_stat_version|default:'Version'}}</div>
         <div class="stat-value">{{$NEXPANEL_VERSION}}</div>
-        <div class="ep-muted" style="font-size:12px">{{$ep_brand_core|escape|default:'Next-Gen Engine Core'}} {{$kangle_version}}</div>
+        <div class="ep-stat-hint">{{$ep_brand_core|escape|default:'Next-Gen Engine Core'}} {{$kangle_version}}</div>
       </div>
     </div>
   </div>
@@ -120,14 +121,14 @@
           <tbody>
             <tr><td class="ep-muted">{{$lang.main_server_ip|default:'Server IP'}}</td><td>{{gethostbyname($smarty.server.SERVER_NAME)}}</td></tr>
             <tr><td class="ep-muted">{{$lang.main_kangle_version|default:'Engine Core Version'}}</td><td>{{$kangle_type}} {{$kangle_version}}</td></tr>
-            <tr><td class="ep-muted">{{$lang.main_memory|default:'Memory'}}</td><td id="mem"><span class="skeleton" style="display:inline-block;width:200px;height:14px;"></span></td></tr>
+            <tr><td class="ep-muted">{{$lang.main_memory|default:'Memory'}}</td><td id="mem"><span class="skeleton ep-skeleton-line"></span></td></tr>
             <tr><td class="ep-muted">{{$lang.main_memory_usage|default:'Memory Usage'}}</td><td>
-              <div class="progress-bar" id="mem-progress"><div class="progress-fill {{if $memPct>80}}is-danger{{elseif $memPct>60}}is-warning{{else}}is-success{{/if}}" style="width:{{$memPct}}%"></div></div>
-              <span id="mem-progress-val" class="ep-muted" style="font-size:12px">{{$memPct}}%</span>
+              <div class="progress-bar" id="mem-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{$memPct}}" aria-label="{{$lang.main_memory_usage|escape|default:'Memory Usage'}}"><div class="progress-fill {{if $memPct>80}}is-danger{{elseif $memPct>60}}is-warning{{else}}is-success{{/if}}" style="width:{{$memPct}}%"></div></div>
+              <span id="mem-progress-val" class="ep-progress-val">{{$memPct}}%</span>
             </td></tr>
             <tr><td class="ep-muted">{{$lang.main_disk_usage|default:'Disk Usage'}}</td><td>
-              <div class="progress-bar" id="disk-progress"><div class="progress-fill {{if $diskPct>80}}is-danger{{elseif $diskPct>60}}is-warning{{else}}is-success{{/if}}" style="width:{{$diskPct}}%"></div></div>
-              <span id="disk-progress-val" class="ep-muted" style="font-size:12px">{{$diskPct}}%</span>
+              <div class="progress-bar" id="disk-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{$diskPct}}" aria-label="{{$lang.main_disk_usage|escape|default:'Disk Usage'}}"><div class="progress-fill {{if $diskPct>80}}is-danger{{elseif $diskPct>60}}is-warning{{else}}is-success{{/if}}" style="width:{{$diskPct}}%"></div></div>
+              <span id="disk-progress-val" class="ep-progress-val">{{$diskPct}}%</span>
             </td></tr>
             <tr><td class="ep-muted">{{$lang.main_load|default:'System Load'}}</td><td id="avg">-</td></tr>
             <tr><td class="ep-muted">{{$lang.main_uptime|default:'Uptime'}}</td><td id="time">-</td></tr>
@@ -143,8 +144,8 @@
       </div>
       <div class="ep-card-body">
         <ul class="ep-status-list">
-          <li><span>{{$lang.main_web_mysql|default:'Web / MySQL Service'}}</span><span id="node-status"><span class="badge badge-warning">{{$lang.main_status_checking|default:'Checking'}}</span></span></li>
-          <li><span>{{$lang.main_dns|default:'Intelligent DNS Service'}}</span><span id="dns-status"><span class="badge badge-warning">{{$lang.main_status_checking|default:'Checking'}}</span></span></li>
+          <li><span>{{$lang.main_web_mysql|default:'Web / MySQL Service'}}</span><span id="node-status" aria-live="polite"><span class="badge badge-warning">{{$lang.main_status_checking|default:'Checking'}}</span></span></li>
+          <li><span>{{$lang.main_dns|default:'Intelligent DNS Service'}}</span><span id="dns-status" aria-live="polite"><span class="badge badge-warning">{{$lang.main_status_checking|default:'Checking'}}</span></span></li>
           <li><span>{{$lang.main_admin|default:'Administrator'}}</span><span class="ep-muted">{{$role.admin}}</span></li>
         </ul>
 

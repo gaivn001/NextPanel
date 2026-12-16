@@ -1880,6 +1880,230 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 python3，跳过全位置凭据扫描\n'
 fi
 
+# ═══════════════════════════════════════════════════════════════════
+# 4) 渲染性能与全站 UI 深度收口
+#    - 离屏卡片跳过布局/绘制、移动端取消 fixed 背景与毛玻璃
+#    - 进度条改用合成层 transform，避免每帧重排
+#    - 图标按模板实际引用裁剪为子集，页面不再下载 500KB 全量包
+#    - 补齐缺失组件（加载指示、状态点、语言菜单、编辑弹层）与登录页修复
+# ═══════════════════════════════════════════════════════════════════
+grep -q '30\. 渲染性能与全站 UI 收口' "$WEB/style/ep-theme.css" \
+  && ok "主题包含渲染性能与 UI 收口层" || bad "缺少渲染性能收口层"
+grep -q 'content-visibility: auto' "$WEB/style/ep-theme.css" \
+  && grep -q 'contain-intrinsic-size' "$WEB/style/ep-theme.css" \
+  && ok "离屏卡片使用 content-visibility 跳过布局绘制" || bad "缺少离屏渲染优化"
+grep -q 'background-attachment: scroll' "$WEB/style/ep-theme.css" \
+  && ok "移动端取消 fixed 背景降低滚动重绘" || bad "移动端仍使用 fixed 背景"
+grep -q 'transform: scaleX(0)' "$WEB/style/ep-theme.css" \
+  && grep -q 'scaleX(' "$WEB/style/public.js" \
+  && grep -q '^\.ep-progress > span {' "$WEB/style/ep-theme.css" \
+  && ok "顶部进度条改走合成层 transform" || bad "进度条仍逐帧改 width 触发重排"
+grep -q '@media print' "$WEB/style/ep-theme.css" \
+  && grep -q 'break-inside: avoid' "$WEB/style/ep-theme.css" \
+  && ok "提供打印样式并避免卡片/表格行跨页截断" || bad "缺少打印渲染样式"
+grep -q 'accent-color: var(--color-brand)' "$WEB/style/ep-theme.css" \
+  && grep -q 'caret-color: var(--color-brand)' "$WEB/style/ep-theme.css" \
+  && ok "原生控件与输入光标使用品牌色" || bad "原生控件未接入主题色"
+grep -q '^\.ep-loader {' "$WEB/style/ep-theme.css" \
+  && grep -q 'animation: epBtnSpin' "$WEB/style/ep-theme.css" \
+  && ok "加载指示器 .ep-loader 已定义" || bad "ep-loader 仍无样式（加载中不可见）"
+grep -q '^\.ep-status\.is-success::before' "$WEB/style/ep-theme.css" \
+  && grep -q '^\.ep-status\.is-error::before' "$WEB/style/ep-theme.css" \
+  && ok "动态状态点 is-success / is-error 样式已补齐" || bad "状态点修饰类仍无样式"
+grep -q '^\.ep-lang-native {' "$WEB/style/ep-theme.css" \
+  && grep -q '^\.ep-lang-short {' "$WEB/style/ep-theme.css" \
+  && ok "语言菜单文字样式已补齐" || bad "语言菜单文字缺少样式"
+grep -q '^\.ep-edit-modal {' "$WEB/style/ep-theme.css" \
+  && grep -q '^\.ep-edit-area {' "$WEB/style/ep-theme.css" \
+  && ok "文件编辑弹层样式已收敛到主题" || bad "文件编辑弹层仍靠内联样式"
+grep -q '^\.renew-tip {' "$WEB/style/ep-theme.css" \
+  && grep -q '^\.notify-pane {' "$WEB/style/ep-theme.css" \
+  && grep -q '^\.provider-fields {' "$WEB/style/ep-theme.css" \
+  && ok "续签提示/DNS 凭据/通知分组样式已补齐" || bad "续签/通知/DNS 分组缺少样式"
+grep -q '^\.help {' "$WEB/style/ep-theme.css" \
+  && grep -q '^\.fm-path {' "$WEB/style/ep-theme.css" \
+  && grep -q '^\.fm-root {' "$WEB/style/ep-theme.css" \
+  && ok "帮助面板与文件管理路径栏样式已补齐" || bad "帮助/文件管理样式缺失"
+grep -q '^\.ep-flex-1 {' "$WEB/style/ep-theme.css" \
+  && grep -q '^\.ep-stat-hint {' "$WEB/style/ep-theme.css" \
+  && ok "弹性布局与统计提示工具类已补齐" || bad "缺少新增工具类"
+
+# 图标子集：不再向浏览器下发 523KB 全量 lucide；模板/脚本引用的图标必须全部覆盖。
+for f in admin/view/default/common/head.html vhost/view/default/common/head.html; do
+  has "$f" 'lucide-subset.js?v={{$ep_asset_ver}}' \
+    && not_has "$f" 'lucide.min.js' \
+    && has "$f" 'public.js?v={{$ep_asset_ver}}" defer' \
+    && has "$f" 'rel="icon"' \
+    && has "$f" 'fetchpriority="high"' \
+    && has "$f" 'requestAnimationFrame' \
+    && ok "$f 已切换图标子集 / public.js defer / favicon / 焦点降频" \
+    || bad "$f 资源加载尚未完成渲染优化"
+done
+if [[ -f "$WEB/style/lucide-subset.js" ]] \
+    && grep -Fq '@license lucide v1.91.0 - ISC' "$WEB/style/lucide-subset.js" \
+    && grep -Fq 'createIcons' "$WEB/style/lucide-subset.js"; then
+  subset_size=$(wc -c < "$WEB/style/lucide-subset.js")
+  if [[ "$subset_size" -gt 0 && "$subset_size" -lt 80000 ]]; then
+    ok "lucide 子集体积 ${subset_size}B（低于 80KB，原包 523KB）"
+  else
+    bad "lucide 子集体积异常: ${subset_size}B"
+  fi
+else
+  bad "缺少 lucide 图标子集或 createIcons 入口"
+fi
+if command -v node >/dev/null 2>&1; then
+  if node - "$WEB" <<'NODE'
+const fs = require('fs');
+const vm = require('vm');
+const path = require('path');
+const web = process.argv[2];
+function load(file) {
+  const ctx = {};
+  ctx.window = ctx;
+  ctx.self = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(file, 'utf8'), ctx, { filename: file });
+  return ctx.lucide;
+}
+const full = load(path.join(web, 'style/lucide.min.js'));
+const sub = load(path.join(web, 'style/lucide-subset.js'));
+if (!sub || typeof sub.createIcons !== 'function' || typeof sub.createElement !== 'function') {
+  throw new Error('subset 缺少 createIcons/createElement');
+}
+const names = new Set(['file', 'image', 'moon', 'monitor', 'sun']);
+function walk(dir) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) walk(p);
+    else if (/\.(html|js|php)$/.test(e.name)) {
+      const t = fs.readFileSync(p, 'utf8');
+      for (const m of t.matchAll(/data-lucide=["']([a-z0-9-]+)["']/g)) names.add(m[1]);
+    }
+  }
+}
+walk(path.join(web, 'admin/view/default'));
+walk(path.join(web, 'vhost/view/default'));
+function pascal(s) {
+  return s.split(/[-_ ]+/).filter(Boolean).map(function (x) { return x[0].toUpperCase() + x.slice(1); }).join('');
+}
+const missing = [];
+for (const n of names) {
+  const k = pascal(n);
+  if (!sub.icons || !sub.icons[k]) missing.push(n);
+  if (!full.icons[k]) throw new Error('lucide.min.js 缺少图标: ' + n);
+}
+if (missing.length) throw new Error('子集缺少图标: ' + missing.join(', '));
+if (sub.icons.Zodiac) throw new Error('子集不应包含未使用的 Zodiac');
+if (!sub.icons.Sun || !sub.icons.Activity) throw new Error('子集缺少常用图标');
+if (!sub.icons.File || !sub.icons.Image) throw new Error('子集缺少文件管理器动态图标');
+NODE
+  then
+    ok "lucide 子集覆盖全部模板图标且无冗余"
+  else
+    bad "lucide 子集缺图标或未正确导出"
+  fi
+  node --check "$WEB/style/lucide-subset.js" >/dev/null 2>&1 \
+    && ok "lucide-subset.js 语法通过" || bad "lucide-subset.js 语法错误"
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 node，跳过 lucide 子集校验\n'
+fi
+
+# 图表与公共脚本渲染优化
+has style/js/ep-chart.js 'ResizeObserver' \
+  && has style/js/ep-chart.js 'requestAnimationFrame' \
+  && has style/js/ep-chart.js 'pointermove' \
+  && not_has style/js/ep-chart.js 'Math.random' \
+  && ok "ep-chart 支持容器尺寸监听、rAF 悬停与确定性渐变 ID" \
+  || bad "ep-chart 仍缺容器自适应或 rAF 渲染"
+has style/public.js 'modalObserver' \
+  && has style/public.js "addEventListener('resize', scheduleTableScan, { passive: true })" \
+  && ok "公共脚本缩小观察范围并被动监听 resize" || bad "公共脚本仍全局观察属性或阻塞 resize"
+
+# 登录页渲染修复：错误页图标不依赖登录页未加载的 lucide；不再重复抢占焦点。
+for f in admin/view/default/login.html admin/view/default/login_error.html vhost/view/default/login.html; do
+  not_has "$f" 'document.form1.username.focus' \
+    && ok "$f 不再脚本重复抢占焦点" || bad "$f 仍强制聚焦表单"
+done
+for f in admin/view/default/login_error.html vhost/view/default/loginerror.html; do
+  not_has "$f" 'data-lucide' \
+    && has "$f" '<svg' \
+    && has "$f" 'role="alert"' \
+    && ok "$f 错误提示与图标内联渲染" || bad "$f 登录错误页仍缺图标或读屏提示"
+done
+has admin/view/default/login.html 'autocapitalize="none"' \
+  && has admin/view/default/login.html 'ep-flex-1' \
+  && not_has admin/view/default/login.html 'style="flex:1;"' \
+  && ok "登录页账号输入与验证码布局完成移动端优化" || bad "登录页仍有内联布局或移动端输入属性缺失"
+
+# 仪表盘与用户首页
+has admin/view/default/main.html 'role="progressbar"' \
+  && has admin/view/default/main.html 'aria-valuenow' \
+  && has admin/view/default/main.html 'ep-stat-hint' \
+  && has admin/view/default/main.html 'aria-live="polite"' \
+  && has admin/view/default/main.html "attr('aria-valuenow'" \
+  && ok "仪表盘进度条具备读屏语义并去掉内联字号" || bad "仪表盘进度语义或样式收敛未完成"
+has vhost/view/default/kfinfo.html 'ep-page-header' \
+  && has vhost/view/default/kfinfo.html 'ep-info-table' \
+  && has vhost/view/default/kfinfo.html '|ep_json_for_script' \
+  && has vhost/view/default/kfinfo.html "createElement('div')" \
+  && not_has vhost/view/default/kfinfo.html '.html(' \
+  && not_has vhost/view/default/kfinfo.html 'mouseover' \
+  && not_has vhost/view/default/kfinfo.html 'style="width:180px;"' \
+  && ok "用户首页改用安全 JSON + DOM 配额渲染并补齐大标题" || bad "用户首页仍拼 HTML/内联 hover 或无大标题"
+
+# 文件管理编辑弹层收敛到统一 modal 组件
+has admin/view/default/filemanager/ls.html 'class="modal-overlay"' \
+  && has admin/view/default/filemanager/ls.html 'modal-content ep-edit-modal' \
+  && has admin/view/default/filemanager/ls.html 'ep-edit-area' \
+  && not_has admin/view/default/filemanager/ls.html 'background:rgba(15,23,42' \
+  && ok "文件编辑弹层使用统一 modal 组件与主题变量" || bad "文件编辑弹层仍自绘内联样式"
+
+# 内联样式收口：通知渠道 / 续签提示 / 同步帮助
+not_has admin/view/default/notify/from.html 'style="min-width:360px;"' \
+  && has admin/view/default/notify/from.html 'ep-min-w-360' \
+  && has admin/view/default/notify/from.html 'ep-mono' \
+  && ok "通知渠道表单宽度与等宽样式收敛到主题" || bad "通知渠道页仍保留内联样式"
+not_has admin/view/default/acmessl/list.html 'class="renew-tip" style=' \
+  && ok "续签提示内联样式已清理" || bad "续签提示仍内联样式"
+has admin/view/default/func/syncvhost.html 'class="help"' \
+  && not_has admin/view/default/func/syncvhost.html 'background:var(--color-bg-elevated)' \
+  && ok "同步帮助面板样式收敛到主题" || bad "同步帮助面板仍内联样式"
+
+# 模板使用的 ep-* 类必须全部有定义（钩子类 ep-quota-* 在主题中留空规则即可）
+if command -v python3 >/dev/null 2>&1; then
+  ep_undef="$(python3 - "$WEB" <<'PY'
+import re, os, sys
+web = sys.argv[1]
+css = open(os.path.join(web, 'style/ep-theme.css'), encoding='utf-8', errors='replace').read()
+css = re.sub(r'/\*.*?\*/', '', css, flags=re.S)
+defined = set(re.findall(r'\.([A-Za-z_][A-Za-z0-9_-]*)', css))
+missing = set()
+for base in ('admin/view/default', 'vhost/view/default'):
+    for dp, dn, fn in os.walk(os.path.join(web, base)):
+        for f in fn:
+            if not f.endswith(('.html', '.js')):
+                continue
+            t = open(os.path.join(dp, f), encoding='utf-8', errors='replace').read()
+            for m in re.findall(r'class=["\']([^"\']+)["\']', t):
+                for c in m.split():
+                    if c.startswith('ep-') and c not in defined:
+                        missing.add(c)
+            for m in re.findall(r"['\"](ep-(?!theme['\"])[a-z0-9-]+)['\"]", t):
+                if m not in defined:
+                    missing.add(m)
+print('\n'.join(sorted(missing)))
+PY
+)"
+  if [[ -z "$ep_undef" ]]; then
+    ok "模板/脚本使用的 ep-* 类全部有主题定义"
+  else
+    bad "存在未定义的 ep-* 类"
+    printf '%s\n' "$ep_undef" | head -10
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 python3，跳过 ep-* 类定义扫描\n'
+fi
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

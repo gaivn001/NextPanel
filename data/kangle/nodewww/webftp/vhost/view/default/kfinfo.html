@@ -1,6 +1,6 @@
 {{include file='common/head.html'}}
 <script>
-var msg = '{{$msg|escape}}';
+var msg = {{$msg|ep_json_for_script}};
 function changePassword() {}
 function rebootProcess()
 {
@@ -16,64 +16,55 @@ function refreshDbUsed(){
 		window.location.reload();
 	});
 }
-jQuery(document).ready(function() {
-	jQuery(".item").mouseover(function() {
-		jQuery(this).addClass('onMouseOver');
-	});
-	jQuery(".item").mouseout(function() {
-		jQuery(this).removeClass('onMouseOver');
-	});
-	if (msg != '') {
-		var dlog = art.dialog({id:'id232',time:3,content:msg,title:'提示',icon: 'warning',top:'53%'});
+function epQuotaBar(selector, total, used) {
+	var nodes = document.querySelectorAll(selector);
+	if (!nodes.length) return;
+	total = parseInt(total, 10) || 0;
+	used = parseInt(used, 10) || 0;
+	if (total <= 0) return;
+	var pct = (used / total) * 100;
+	if (pct < 1) pct = 1;
+	if (pct > 100) pct = 100;
+	var pctText = pct.toFixed(2) + '%';
+	var cls = pct > 80 ? 'is-danger' : (pct > 60 ? 'is-warning' : 'is-success');
+	for (var i = 0; i < nodes.length; i++) {
+		var box = nodes[i];
+		box.textContent = '';
+		var badge = document.createElement('span');
+		badge.className = 'badge badge-info';
+		badge.textContent = '大小：' + total + 'M / 已使用：' + pctText;
+		var bar = document.createElement('div');
+		bar.className = 'progress-bar';
+		bar.setAttribute('role', 'progressbar');
+		bar.setAttribute('aria-valuemin', '0');
+		bar.setAttribute('aria-valuemax', '100');
+		bar.setAttribute('aria-valuenow', String(Math.round(pct)));
+		bar.title = '大小：' + total + 'M   已使用：' + pctText;
+		var fill = document.createElement('div');
+		fill.className = 'progress-fill ' + cls;
+		fill.style.width = pctText;
+		bar.appendChild(fill);
+		box.appendChild(badge);
+		box.appendChild(bar);
 	}
+}
+document.addEventListener('DOMContentLoaded', function () {
+	if (msg) {
+		art.dialog({id:'id232',time:3,content:msg,title:'提示',icon:'warning',top:'53%'});
+	}
+	epQuotaBar('.ep-quota-webdd', '{{$user.web_quota|escape:'javascript'}}', '{{$quota.web_used|escape:'javascript'}}');
+	{{if $quota.db_limit}}epQuotaBar('.ep-quota-db', '{{$quota.db_limit|escape:'javascript'}}', '{{$quota.db_used|escape:'javascript'}}');{{/if}}
 });
-var webmit = '{{$user.web_quota|escape:'javascript'}}';
-if (webmit == '') {
-	webmit = 0;
-}
-if (webmit > 0) {
-	var web_used = '{{$quota.web_used|escape:'javascript'}}';
-	if (web_used == '') {
-		web_used = 0;
-	}
-	var web_use_len = (web_used / webmit) * 100;
-	var dbmit = '{{$quota.db_limit|escape:'javascript'}}';
-	var db_used = '{{$quota.db_used|escape:'javascript'}}';
-	if (db_used == '') {
-		db_used = 0;
-	}
-	if (dbmit == "") {
-		dbmit = 0;
-	}
-	if (dbmit > 0) {
-		var db_use_len = (db_used / dbmit) * 100;
-	}
-	jQuery(document).ready(function() {
-		if (web_use_len != null && web_use_len != 'undefined') {
-			if (web_use_len < 1) {
-				web_use_len = 1;
-			}
-			if (web_use_len > 100) {
-				web_use_len = 100;
-			}
-			var webCls = web_use_len > 80 ? 'is-danger' : (web_use_len > 60 ? 'is-warning' : 'is-success');
-			jQuery(".ep-quota-webdd").html("网页空间：<span class='badge badge-info'>大小：" + webmit + "M / 已使用：" + web_use_len.toFixed(2) + "%</span><div class='progress-bar' title='大小：" + webmit + "M   已使用：" + web_use_len.toFixed(2) + "%'><div class='progress-fill " + webCls + "' style='width:" + web_use_len.toFixed(2) + "%'></div></div>");
-		}
-		if (db_use_len != null && db_use_len != 'undefined') {
-			if (db_use_len < 1) {
-				db_use_len = 1;
-			}
-			if (db_use_len > 100) {
-				db_use_len = 100;
-			}
-			var dbCls = db_use_len > 80 ? 'is-danger' : (db_use_len > 60 ? 'is-warning' : 'is-success');
-			jQuery(".ep-quota-db").html("数据空间：<span class='badge badge-info'>大小：" + dbmit + "M / 已使用：" + db_use_len.toFixed(2) + "%</span><div class='progress-bar' title='大小：" + dbmit + "M   已使用：" + db_use_len.toFixed(2) + "%'><div class='progress-fill " + dbCls + "' style='width:" + db_use_len.toFixed(2) + "%'></div></div>");
-		}
-	});
-}
 </script>
 
 <div class="ep-content">
+  <header class="ep-page-header">
+    <div class="ep-page-header-text">
+      <span class="ep-eyebrow">{{$ep_brand|escape|default:'NextPanel'}}</span>
+      <h1>{{$lang.nav_host_info|default:'Host Info'}}</h1>
+      <p>{{$lang.main_subtitle|default:'Key resources, service status and common entry points in one place.'}}</p>
+    </div>
+  </header>
   <!-- 顶部统计卡片 -->
   <div class="ep-stats-row">
     <div class="ep-stat-card">
@@ -90,7 +81,7 @@ if (webmit > 0) {
       <div class="stat-icon-box"><i data-lucide="hard-drive"></i></div>
       <div class="ep-stat-info">
         <div class="stat-label">网页空间</div>
-        <div class="stat-value ep-quota-webdd"><span class="badge badge-info">计算中...</span></div>
+        <div class="stat-value ep-quota-webdd" aria-live="polite"><span class="badge badge-info">计算中...</span></div>
       </div>
     </div>
     {{if $quota.db_limit}}
@@ -98,7 +89,7 @@ if (webmit > 0) {
       <div class="stat-icon-box"><i data-lucide="database"></i></div>
       <div class="ep-stat-info">
         <div class="stat-label">数据空间</div>
-        <div class="stat-value ep-quota-db"><span class="badge badge-info">计算中...</span></div>
+        <div class="stat-value ep-quota-db" aria-live="polite"><span class="badge badge-info">计算中...</span></div>
       </div>
     </div>
     {{/if}}
@@ -304,9 +295,9 @@ if (webmit > 0) {
     <div class="ep-card-header"><h3><i data-lucide="info"></i> 虚拟主机信息</h3></div>
     <div class="ep-card-body">
       <div class="ep-table-responsive">
-        <table class="table">
+        <table class="table ep-table-plain ep-info-table">
           <tbody>
-            <tr><td style="width:180px;">用户名</td><td>{{$user.name|escape}}</td></tr>
+            <tr><td>用户名</td><td>{{$user.name|escape}}</td></tr>
             <tr><td>创建时间</td><td>{{date("Y-m-d H:i:s",$user.create_time)}}</td></tr>
             {{if $user.expire_time2 !=0}}
             <tr><td>到期时间</td><td>{{date("Y-m-d H:i:s",$user.expire_time2)}}</td></tr>

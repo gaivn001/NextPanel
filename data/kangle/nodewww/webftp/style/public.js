@@ -449,6 +449,7 @@ function functoin_checkon(url,data)
 
 	function scanModals() {
 		each(document.querySelectorAll('.modal-overlay'), function (modal) {
+			watchModalAttributes(modal);
 			if (!modal.hasAttribute('role')) {
 				modal.setAttribute('role', 'dialog');
 			}
@@ -458,8 +459,10 @@ function functoin_checkon(url,data)
 			var shown = isDisplayed(modal);
 			if (shown) {
 				// 页面脚本通过 style.display 重新打开时，清掉上次关闭写入的 aria-hidden
-				modal.removeAttribute('aria-hidden');
-			} else {
+				if (modal.hasAttribute('aria-hidden')) {
+					modal.removeAttribute('aria-hidden');
+				}
+			} else if (modal.getAttribute('aria-hidden') !== 'true') {
 				modal.setAttribute('aria-hidden', 'true');
 			}
 			if (shown !== !!modal.__epVisible) {
@@ -482,6 +485,23 @@ function functoin_checkon(url,data)
 		modalScanTimer = window.setTimeout(scanModals, 80);
 	}
 
+	// 只观察弹层自身的 style/class 变化：页面里进度条、骨架屏、动画会频繁改
+	// style，全局观察整个 body 属性会让回调在每次样式变化时都触发。
+	var modalObserver = null;
+	function watchModalAttributes(modal) {
+		if (!window.MutationObserver || modal.__epAttrWatched) {
+			return;
+		}
+		if (!modalObserver) {
+			modalObserver = new MutationObserver(scheduleModalScan);
+		}
+		modal.__epAttrWatched = true;
+		modalObserver.observe(modal, {
+			attributes: true,
+			attributeFilter: ['style', 'class', 'aria-hidden']
+		});
+	}
+
 	// 记录 mousedown / touchstart 的目标：从弹层内部拖到遮罩上松手时不应关闭
 	var pressTarget = null;
 	document.addEventListener('mousedown', function (event) {
@@ -489,7 +509,7 @@ function functoin_checkon(url,data)
 	}, true);
 	document.addEventListener('touchstart', function (event) {
 		pressTarget = event.target;
-	}, true);
+	}, {capture: true, passive: true});
 
 	document.addEventListener('click', function (event) {
 		var el = event.target;
@@ -588,8 +608,8 @@ function functoin_checkon(url,data)
 		tableScanTimer = window.setTimeout(scanTables, 150);
 	}
 
-	window.addEventListener('resize', scheduleTableScan);
-	window.addEventListener('orientationchange', scheduleTableScan);
+	window.addEventListener('resize', scheduleTableScan, { passive: true });
+	window.addEventListener('orientationchange', scheduleTableScan, { passive: true });
 	window.addEventListener('load', scanTables);
 
 	/* ---- 导航进度：原生应用式的顶部加载反馈 ---- */
@@ -613,13 +633,13 @@ function functoin_checkon(url,data)
 		progressEl.classList.add('is-active');
 		progressEl.classList.remove('is-done');
 		progressValue = 8;
-		bar.style.width = progressValue + '%';
+		bar.style.transform = 'scaleX(' + (progressValue / 100) + ')';
 		if (progressTimer) {
 			window.clearInterval(progressTimer);
 		}
 		progressTimer = window.setInterval(function () {
 			progressValue += (88 - progressValue) * 0.12;
-			bar.style.width = progressValue + '%';
+			bar.style.transform = 'scaleX(' + (progressValue / 100) + ')';
 		}, 180);
 		// 下载等不跳页的场景 10 秒后自动收尾，避免进度条卡住
 		if (progressFallback) {
@@ -643,11 +663,11 @@ function functoin_checkon(url,data)
 		var el = progressEl;
 		var bar = el.firstChild;
 		el.classList.add('is-done');
-		bar.style.width = '100%';
+		bar.style.transform = 'scaleX(1)';
 		window.setTimeout(function () {
 			el.classList.remove('is-active');
 			el.classList.remove('is-done');
-			bar.style.width = '0';
+			bar.style.transform = 'scaleX(0)';
 		}, 240);
 	}
 	window.addEventListener('pageshow', finishProgress);
@@ -731,37 +751,38 @@ function functoin_checkon(url,data)
 		scanModals();
 		scanTables();
 		if (window.MutationObserver && document.body) {
+			// 只观察新增节点；弹层显示/隐藏的属性变化由 watchModalAttributes
+			// 逐弹层观察，避免进度条等高频 style 变化反复触发全局扫描。
 			var observer = new MutationObserver(function (mutations) {
+				var needModals = false;
+				var needTables = false;
 				for (var i = 0; i < mutations.length; i++) {
-					var mutation = mutations[i];
-					if (mutation.type === 'childList') {
-						for (var j = 0; j < mutation.addedNodes.length; j++) {
-							var node = mutation.addedNodes[j];
-							if (node.nodeType !== 1 || !node.querySelector) {
-								continue;
-							}
-							if (node.classList.contains('modal-overlay') ||
-								node.classList.contains('ep-table-responsive') ||
-								node.querySelector('.modal-overlay, .ep-table-responsive')) {
-								scheduleModalScan();
-								scheduleTableScan();
-								return;
-							}
+					var added = mutations[i].addedNodes;
+					for (var j = 0; j < added.length; j++) {
+						var node = added[j];
+						if (node.nodeType !== 1) {
+							continue;
 						}
-						continue;
+						if ((node.classList && node.classList.contains('modal-overlay')) ||
+							(node.querySelector && node.querySelector('.modal-overlay'))) {
+							needModals = true;
+						}
+						if ((node.classList && node.classList.contains('ep-table-responsive')) ||
+							(node.querySelector && node.querySelector('.ep-table-responsive'))) {
+							needTables = true;
+						}
 					}
-					if (mutation.target && mutation.target.classList &&
-						mutation.target.classList.contains('modal-overlay')) {
-						scheduleModalScan();
-						return;
-					}
+				}
+				if (needModals) {
+					scheduleModalScan();
+				}
+				if (needTables) {
+					scheduleTableScan();
 				}
 			});
 			observer.observe(document.body, {
 				subtree: true,
-				childList: true,
-				attributes: true,
-				attributeFilter: ['style', 'class', 'aria-hidden']
+				childList: true
 			});
 		}
 		window.addEventListener('offline', function () {

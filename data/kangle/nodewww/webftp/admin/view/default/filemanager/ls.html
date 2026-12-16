@@ -3,27 +3,27 @@
   <div class="ep-card">
     <div class="ep-card-header">
       <h3>文件管理</h3>
-      <span class="ep-muted" style="font-size:12px;">根目录固定为容器内 /home/ftp（站点家目录），仅管理员可见；所有写操作均记录审计日志。</span>
+      <span class="ep-muted ep-text-sm">根目录固定为容器内 /home/ftp（站点家目录），仅管理员可见；所有写操作均记录审计日志。</span>
     </div>
     <div class="ep-card-body">
       <div id="msg" class="ep-alert ep-alert-danger" style="display:none;"></div>
       <div id="okmsg" class="ep-alert ep-alert-success" style="display:none;"></div>
 
       <!-- 路径面包屑 -->
-      <div class="fm-path ep-flex ep-gap-1 ep-mb-3" style="align-items:center;flex-wrap:wrap;">
-        <a href="#" data-dir="/" class="fm-root" style="font-weight:600;color:var(--color-brand,#7c3aed);">/home/ftp</a>
+      <div class="fm-path ep-flex ep-gap-1 ep-mb-3">
+        <a href="#" data-dir="/" class="fm-root">/home/ftp</a>
         <span id="pathtrail"></span>
       </div>
 
       <!-- 工具栏 -->
-      <div class="ep-flex ep-gap-2 ep-mb-3" style="align-items:center;flex-wrap:wrap;">
+      <div class="ep-flex ep-gap-2 ep-mb-3 ep-items-center ep-flex-wrap">
         <button id="refreshBtn" class="btn btn-sm">刷新</button>
         <button id="uploadBtn" class="btn btn-sm btn-primary">上传</button>
         <button id="mkdirBtn" class="btn btn-sm">新建文件夹</button>
         <button id="batchZipBtn" class="btn btn-sm">打包下载</button>
         <button id="batchDelBtn" class="btn btn-sm btn-danger">批量删除</button>
-        <span id="selInfo" class="ep-muted" style="font-size:12px;"></span>
-        <span id="prog" class="ep-muted" style="font-size:12px;color:var(--color-brand,#7c3aed);"></span>
+        <span id="selInfo" class="ep-muted ep-text-sm"></span>
+        <span id="prog" class="ep-muted ep-text-sm ep-text-brand"></span>
         <input type="file" id="fileInput" multiple style="display:none;">
       </div>
 
@@ -40,7 +40,7 @@
             </tr>
           </thead>
           <tbody id="fbody">
-            <tr><td colspan="6" class="ep-muted" style="text-align:center;padding:24px;">加载中…</td></tr>
+            <tr><td colspan="6" class="ep-muted fm-loading">加载中…</td></tr>
           </tbody>
         </table>
       </div>
@@ -48,14 +48,14 @@
   </div>
 </div>
 
-<!-- 文本编辑弹层 -->
-<div id="editModal" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:100000;align-items:center;justify-content:center;">
-  <div style="width:760px;max-width:94vw;max-height:86vh;background:var(--color-bg-elevated);color:var(--color-font-primary);border:1px solid var(--color-border);border-radius:var(--radius-lg);box-shadow:var(--shadow-lg);display:flex;flex-direction:column;overflow:hidden;">
-    <div style="padding:14px 18px;font-weight:600;color:var(--color-font-primary);border-bottom:1px solid var(--color-border);" id="editTitle">编辑文件</div>
-    <textarea id="editArea" style="flex:1;min-height:320px;border:none;padding:12px 14px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;line-height:1.5;resize:none;outline:none;background:var(--color-bg-elevated);color:var(--color-font-primary);"></textarea>
-    <div style="padding:10px 18px 16px;display:flex;justify-content:flex-end;gap:10px;">
-      <button id="editCancel" class="btn btn-sm btn-secondary">取消</button>
-      <button id="editSave" class="btn btn-sm btn-primary">保存</button>
+<!-- 文本编辑弹层：统一 modal 组件，复用遮罩/焦点圈定/Esc 关闭 -->
+<div id="editModal" class="modal-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="editTitle">
+  <div class="modal-content ep-edit-modal">
+    <div class="modal-header" id="editTitle">编辑文件</div>
+    <textarea id="editArea" class="ep-edit-area" spellcheck="false" aria-label="文件内容"></textarea>
+    <div class="modal-footer">
+      <button id="editCancel" type="button" class="btn btn-sm btn-secondary">取消</button>
+      <button id="editSave" type="button" class="btn btn-sm btn-primary">保存</button>
     </div>
   </div>
 </div>

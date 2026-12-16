@@ -50,7 +50,7 @@
       <span class="eyebrow">{{$lang.login_error_console|default:'Sign in again'}}</span>
       <h1>{{$lang.login_error_heading|default:'Administrator Sign In'}}</h1>
       <p>{{$lang.login_admin_sub|default:'Enter your account and password to continue.'}}</p>
-      <div class="ep-alert ep-alert-danger" style="margin-bottom:16px;">
+      <div class="ep-alert ep-alert-danger ep-mb-4" role="alert">
         {{$msg|escape|default:$lang.login_error_msg|default:'Incorrect username or password. Please try again.'}}
       </div>
       <form action="index.php?c=session&amp;a=login" method="post" name="form1" class="ep-form">
@@ -59,7 +59,7 @@
         <div class="form-group">
           <label for="username">{{$lang.login_username|default:'Username'}}</label>
           <div class="controls">
-            <input id="username" type="text" name="username" placeholder="{{$lang.login_username_ph|escape|default:'Enter username'}}" autocomplete="username" autofocus />
+            <input id="username" type="text" name="username" placeholder="{{$lang.login_username_ph|escape|default:'Enter username'}}" autocomplete="username" autocapitalize="none" spellcheck="false" enterkeyhint="next" autofocus />
           </div>
         </div>
         <div class="form-group">
@@ -73,17 +73,16 @@
           <label for="imgnumber">{{$lang.login_captcha|default:'Captcha'}}</label>
           <div class="controls">
             <div class="ep-flex ep-gap-2">
-              <input id="imgnumber" type="text" name="imgnumber" placeholder="{{$lang.login_captcha_ph|escape|default:'Captcha'}}" autocomplete="off" style="flex:1;" />
+              <input id="imgnumber" type="text" name="imgnumber" placeholder="{{$lang.login_captcha_ph|escape|default:'Captcha'}}" autocomplete="off" class="ep-flex-1" />
               <img class="ep-captcha-img" src="?c=session&amp;a=initImg&amp;action=init" data-ep-call="ep_captcha_refresh" alt="{{$lang.login_captcha|escape|default:'Captcha'}}" />
             </div>
           </div>
         </div>
         {{/if}}
-        <button type="submit" class="btn btn-login"><i data-lucide="log-in"></i> {{$lang.login_submit|default:'Sign In'}}</button>
+        <button type="submit" class="btn btn-login"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></svg> {{$lang.login_submit|default:'Sign In'}}</button>
       </form>
     </div>
   </div>
 </div>
 
-<script>document.form1.username.focus();</script>
 {{include file='common/foot.html'}}

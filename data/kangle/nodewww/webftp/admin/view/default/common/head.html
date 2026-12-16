@@ -12,10 +12,11 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#f7f5f0" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0d1019" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23453a99'/%3E%3Cpath d='M8 9h16M8 9v14M8 23h16M8 16h11' stroke='%23f0d8a6' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
 {{* CSRF token：由 Control::fetch() 统一 assign，csrf.js 读取后全局注入所有 POST（AD-4） *}}
 <meta name="csrf-token" content="{{$csrf_token|default:''}}">
 <title>{{$title|escape|default:'NextPanel Admin'}}</title>
-{{if $ep_theme_url}}<link rel="stylesheet" href="{{$ep_theme_url}}">{{/if}}
+{{if $ep_theme_url}}<link rel="stylesheet" href="{{$ep_theme_url}}" fetchpriority="high">{{/if}}
 <script>
 (function(){
   var theme = localStorage.getItem('ep-theme') || 'auto';
@@ -28,7 +29,7 @@
 </script>
 {{* 轻量交互层（无依赖）：表单防重复提交、弹层焦点管理、轻提示。
     登录页也加载，保证登录按钮同样有提交中状态。 *}}
-<script src="/style/public.js?v={{$ep_asset_ver}}"></script>
+<script src="/style/public.js?v={{$ep_asset_ver}}" defer></script>
 {{* 登录页只加载主题 CSS + 轻量交互脚本：不需要 jQuery / 弹层 / CSRF 全局钩子 / 图标库 *}}
 {{if $layout_type != 'login'}}
 <script src="/style/jquery.js?v={{$ep_asset_ver}}"></script>
@@ -40,7 +41,7 @@
     不依赖 jQuery，放在 csrf.js 之后即可。 *}}
 <script src="{{$STATIC}}common/reauth.js?v={{$ep_asset_ver}}"></script>
 <script src="/style/dialog.js?v={{$ep_asset_ver}}"></script>
-<script src="/style/lucide.min.js?v={{$ep_asset_ver}}" defer></script>
+<script src="/style/lucide-subset.js?v={{$ep_asset_ver}}" defer></script>
 {{/if}}
 <script>
 document.addEventListener('DOMContentLoaded', function(){
@@ -90,10 +91,17 @@ document.addEventListener('DOMContentLoaded', function(){
   document.addEventListener('keydown', function(e){
     if(e.key === 'Escape') closeSidebar();
   });
-  // 旋转到宽屏后抽屉已无意义，顺手关闭并解除背景锁定（与 CSS 的 1024 断点一致）
+  // 旋转到宽屏后抽屉已无意义，顺手关闭并解除背景锁定（与 CSS 的 1024 断点一致）；
+  // resize 用 rAF 合帧，拖动窗口时避免每次事件都触发布局读取
+  var resizePending = false;
   window.addEventListener('resize', function(){
-    if(window.innerWidth > 1024) closeSidebar();
-  });
+    if(resizePending) return;
+    resizePending = true;
+    window.requestAnimationFrame(function(){
+      resizePending = false;
+      if(window.innerWidth > 1024) closeSidebar();
+    });
+  }, {passive: true});
 
   // Theme toggle
   var themes = ['auto', 'light', 'dark'];

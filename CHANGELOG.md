@@ -185,6 +185,32 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- UI/渲染：全站界面与渲染链路深度优化：
+  - 图标按模板实际引用裁剪为 `style/lucide-subset.js`（106 个图标，23.6KB，原全量包
+    523KB 降低约 95%），保持 `createIcons`/`createElement` 接口与模板 `data-lucide`
+    兼容；管理端/用户端头部改为加载子集，并补充内联 SVG favicon、主题样式
+    `fetchpriority="high"`、`public.js defer` 与 resize rAF 合帧，降低首屏阻塞。
+  - 新增主题第 30 节渲染性能层：离屏卡片 `content-visibility: auto` +
+    `contain-intrinsic-size`；移动端/触控设备取消 `background-attachment: fixed` 与毛玻璃
+    `backdrop-filter`；顶部导航进度条由逐帧改 `width` 改为合成层 `transform: scaleX()`；
+    补充 `@media print` 打印样式、全局 `:focus-visible`、`accent-color`/`caret-color`、
+    禁用态与文件选择按钮样式。
+  - 补齐缺失组件样式：`.ep-loader` 加载指示（此前 JS 输出的加载点完全不可见）、
+    `.ep-status.is-success/.is-error`、`.ep-lang-native/.ep-lang-short`、按钮次级层级
+    （`.btn-edit`/`.act-log`/`.act-test`）、通知/DNS 分组、续签提示、帮助面板、文件管理
+    路径栏与统一文本编辑弹层（复用 `.modal-overlay/.modal-content`，获得遮罩点击、Esc、
+    焦点圈定与深色适配）。
+  - `public.js` 弹层监听改为逐弹层观察属性，避免全局观察 body 属性被进度条等高频样式
+    变化反复触发；`ep-chart.js` 增加 `ResizeObserver`、rAF 合帧悬停、主题色缓存与确定性
+    渐变 ID，修复隐藏容器/窄屏 tooltip 溢出问题。
+  - 登录页修复：错误页内联 SVG 图标（不再引用登录页未加载的 lucide）、错误提示补
+    `role="alert"`、移除重复的强制 focus 脚本、验证码输入改为弹性布局并补充移动端
+    `autocapitalize/spellcheck/enterkeyhint` 属性。
+  - 用户首页 `kfinfo.html` 改用 `ep_json_for_script` + DOM API 构建配额进度条（移除
+    `.html()` 拼接与内联 hover），补齐统一大标题与信息表样式；仪表盘进度条补
+    `role="progressbar"`/`aria-valuenow`/`aria-live`；通知、ACME 续签、同步帮助、文件管理
+    等页面内联样式收敛到主题类。
+  - 回归：`tests/ui-test.sh` 450 PASS、`tests/php/*` 1321 PASS、`smoke.sh --static` 34 PASS。
 - 安全：预设安全保护新增「防污染攻击」防护层：
   - **Host 头白名单**：`SecpresetAPI` 读取站点 vhostinfo 已绑定域名生成 `Host` 允许正则
     （支持 `*.domain` 与 `:port`，忽略 `server://` 非域名行；无域名/通配 `*` 时跳过或自动

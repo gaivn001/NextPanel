@@ -49,10 +49,10 @@
     <div class="login-card">
       <span class="eyebrow">{{$lang.login_error_site_console|default:'Sign in failed'}}</span>
       <h1>{{$lang.login_error_site_heading|default:'Sign-in Failed'}}</h1>
-      <div class="ep-alert ep-alert-danger" style="margin-bottom:16px;">
+      <div class="ep-alert ep-alert-danger ep-mb-4" role="alert">
         {{$errormsg|escape|default:$lang.login_error_site_msg|default:'Incorrect username or password.'}}
       </div>
-      <a href="?c=session&amp;a=loginForm" class="btn ep-w-full"><i data-lucide="log-in"></i> {{$lang.login_error_retry|default:'Sign In Again'}}</a>
+      <a href="?c=session&amp;a=loginForm" class="btn ep-w-full"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></svg> {{$lang.login_error_retry|default:'Sign In Again'}}</a>
     </div>
   </div>
 </div>

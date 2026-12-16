@@ -3648,14 +3648,17 @@ label.ep-switch,
 .ep-progress > span {
   display: block;
   height: 100%;
-  width: 0;
+  width: 100%;
+  transform: scaleX(0);
+  transform-origin: 0 50%;
   background: linear-gradient(
     90deg,
     var(--color-brand),
     color-mix(in oklab, var(--color-brand) 55%, var(--color-info))
   );
   box-shadow: 0 0 8px color-mix(in oklab, var(--color-brand) 55%, transparent);
-  transition: width 0.18s var(--ease-standard);
+  /* 只改合成层 transform，避免每帧 width 触发布局与重绘 */
+  transition: transform 0.18s var(--ease-standard);
 }
 
 /* ---- 28.5 安全区：登录页与表单底部避开 Home 指示条 ---- */
@@ -4346,5 +4349,325 @@ table.table > tbody > tr:hover > td,
   :root:not([data-theme="light"]) .stat-icon-box {
     background: linear-gradient(150deg, color-mix(in oklab, var(--np-indigo) 42%, transparent), color-mix(in oklab, var(--np-gold) 22%, transparent));
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 8px 20px -14px #000;
+  }
+}
+
+/* =========================================================
+   30. 渲染性能与全站 UI 收口（2026）
+   ---------------------------------------------------------
+   - 离屏卡片跳过布局/绘制，长页面首屏更快、内存占用更低
+   - 移动端/触控设备取消 fixed 背景与毛玻璃，降低滚动掉帧
+   - 顶部进度条改用合成层 transform，避免每帧重排
+   - 补齐缺失组件：加载指示、状态点、按钮层级、语言菜单、帮助面板
+   - 全局键盘焦点、原生控件着色、工具栏与打印样式
+   ========================================================= */
+
+/* ---- 30.1 离屏渲染跳过（content-visibility） ---- */
+.ep-card,
+.ep-chart-stage {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 240px;
+}
+.ep-card {
+  contain-intrinsic-size: auto 180px;
+}
+
+/* ---- 30.2 移动端 / 触控设备：减少合成与重绘成本 ---- */
+@media (max-width: 768px), (pointer: coarse) {
+  body {
+    background-attachment: scroll;
+  }
+  .ep-header,
+  .ep-sidebar,
+  .ep-lang-panel,
+  .login-card,
+  .modal-overlay,
+  .btn-secondary,
+  .ep-toast {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .ep-header,
+  .ep-lang-panel,
+  .login-card,
+  .btn-secondary {
+    background: var(--color-bg-elevated);
+  }
+}
+
+/* ---- 30.3 顶部进度条：transform 走合成层 ---- */
+@media (prefers-reduced-motion: reduce) {
+  .ep-progress > span {
+    transition: none;
+  }
+}
+
+/* ---- 30.4 加载指示与动态状态点 ---- */
+.ep-loader {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  vertical-align: -3px;
+  box-sizing: border-box;
+  border: 2px solid color-mix(in oklab, var(--color-brand) 26%, transparent);
+  border-top-color: var(--color-brand);
+  border-radius: 50%;
+  animation: epBtnSpin 0.7s linear infinite;
+}
+.ep-loader-sm {
+  width: 13px;
+  height: 13px;
+  border-width: 2px;
+}
+.ep-status.is-success::before { background: var(--color-success); }
+.ep-status.is-error::before { background: var(--color-danger); }
+.ep-status.is-warning::before { background: var(--color-warning); }
+.ep-status.is-info::before { background: var(--color-info); }
+@media (prefers-reduced-motion: reduce) {
+  .ep-loader {
+    animation: none;
+    opacity: 0.7;
+  }
+}
+
+/* ---- 30.5 按钮层级与页面组件补齐 ---- */
+.btn-edit,
+.btn-sm.act-log,
+.btn-sm.act-test {
+  background: color-mix(in oklab, var(--color-bg-elevated) 78%, transparent);
+  border-color: var(--color-border-hover);
+  color: var(--color-font-secondary);
+  box-shadow: none;
+}
+.btn-edit:hover,
+.btn-sm.act-log:hover,
+.btn-sm.act-test:hover {
+  background: var(--color-bg-muted);
+  border-color: var(--color-border-hover);
+  color: var(--color-font-primary);
+  box-shadow: none;
+  transform: none;
+}
+.ep-lang-native {
+  font-weight: 600;
+}
+.ep-lang-short {
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+.help {
+  margin: 0 0 calc(var(--spacing) * 4);
+  padding: calc(var(--spacing) * 4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-elevated);
+  color: var(--color-font-secondary);
+  line-height: 1.7;
+}
+.help p { margin: 0 0 calc(var(--spacing) * 2); }
+.help p:last-child { margin-bottom: 0; }
+.notify-pane {
+  display: grid;
+  gap: calc(var(--spacing) * 3);
+  margin-top: calc(var(--spacing) * 2);
+}
+.provider-fields {
+  display: grid;
+  gap: calc(var(--spacing) * 3);
+}
+.renew-tip {
+  min-height: 18px;
+  margin-top: 4px;
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+  color: var(--color-font-muted);
+}
+.renew-tip > span { display: inline-block; }
+.fm-path {
+  align-items: center;
+  flex-wrap: wrap;
+}
+.fm-root {
+  font-weight: 600;
+  color: var(--color-brand);
+}
+.fm-root:hover { color: var(--color-brand-hover); }
+.fm-check {
+  width: 15px;
+  height: 15px;
+  vertical-align: -2px;
+}
+.fm-loading {
+  padding: 24px;
+  text-align: center;
+}
+.ep-edit-modal {
+  width: min(760px, 94vw);
+  max-height: 86vh;
+}
+.ep-edit-area {
+  flex: 1;
+  min-height: 320px;
+  padding: 12px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--color-border);
+  border-radius: 0;
+  resize: none;
+  outline: none;
+  background: var(--color-bg-elevated);
+  color: var(--color-font-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.ep-edit-area:focus {
+  box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--color-brand) 30%, transparent);
+}
+.ep-row-highlight { background: var(--color-brand-subtle); }
+
+/* ---- 30.6 工具类补齐（替代页面内联样式） ---- */
+.ep-flex-1 { flex: 1 1 0%; min-width: 0; }
+.ep-flex-2 { flex: 2 1 0%; min-width: 0; }
+/* 表单 controls 对直接子元素设了 flex-shrink:0，这里显式恢复可收缩 */
+.form-group .controls > .ep-flex-1 { flex: 1 1 0%; min-width: 0; }
+.form-group .controls > .ep-flex-2 { flex: 2 1 0%; min-width: 0; }
+.ep-items-start { align-items: flex-start; }
+.ep-icon-top { flex: 0 0 auto; margin-top: 2px; }
+.ep-break-all { word-break: break-all; }
+.ep-max-w-340 { max-width: 340px; }
+.ep-inline-form { display: inline; }
+.ep-text-brand { color: var(--color-brand); }
+.connect { overflow-x: auto; }
+.wid_tpl { width: 120px; max-width: 100%; }
+.ep-w-80 { width: 80px; }
+.ep-w-110 { width: 110px; }
+.ep-w-120 { width: 120px; }
+.ep-w-150 { width: 150px; }
+.ep-w-170 { width: 170px; }
+.ep-w-190 { width: 190px; }
+.ep-w-200 { width: 200px; }
+.ep-min-w-320 { min-width: 320px; }
+.ep-min-w-360 { min-width: 360px; }
+.ep-stat-hint {
+  font-size: 12px;
+  color: var(--color-font-muted);
+}
+.ep-progress-val {
+  font-size: 12px;
+  color: var(--color-font-muted);
+  font-variant-numeric: tabular-nums;
+}
+.ep-skeleton-line {
+  display: inline-block;
+  width: 200px;
+  height: 14px;
+}
+.ep-info-table td:first-child {
+  width: 180px;
+  color: var(--color-font-muted);
+}
+.ep-quota-webdd,
+.ep-quota-db { min-width: 0; }
+
+/* ---- 30.7 全局键盘焦点 / 原生控件 / 禁用态 ---- */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+input,
+textarea {
+  caret-color: var(--color-brand);
+}
+:is(input[type="checkbox"], input[type="radio"], input[type="range"], progress) {
+  accent-color: var(--color-brand);
+}
+button,
+summary {
+  cursor: pointer;
+}
+:is(button, input, select, textarea):disabled {
+  cursor: not-allowed;
+  opacity: 0.62;
+}
+input[readonly],
+textarea[readonly] {
+  background: var(--color-bg-muted);
+}
+input[type="file"]::file-selector-button {
+  margin-right: 10px;
+  padding: 6px 12px;
+  border: 1px solid var(--color-border-hover);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-muted);
+  color: var(--color-font-primary);
+  font: inherit;
+  cursor: pointer;
+}
+[hidden] { display: none !important; }
+
+/* ---- 30.8 打印样式：隐藏外壳，保留完整内容与表格 ---- */
+@media print {
+  .ep-sidebar,
+  .ep-sidebar-overlay,
+  .ep-header,
+  .ep-page-head-wrap,
+  .ep-footer,
+  .ep-skip-link,
+  .ep-toast-host,
+  .ep-progress,
+  .modal-overlay,
+  .epdlg,
+  .no-print,
+  .btn {
+    display: none !important;
+  }
+  .ep-layout {
+    display: block;
+    min-height: 0;
+  }
+  .ep-main { margin-left: 0 !important; }
+  .ep-content {
+    max-width: none;
+    padding: 0;
+  }
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+  .ep-card,
+  .ep-stat-card {
+    content-visibility: visible;
+    border-color: #bbb;
+    box-shadow: none;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .ep-card::before,
+  .ep-stat-card::before { display: none; }
+  .ep-card-header,
+  .ep-card-body { padding: 12px 14px; }
+  .ep-table-responsive {
+    overflow: visible;
+    border: 0;
+  }
+  table.table th,
+  table.table td {
+    padding: 6px 8px;
+    color: #000;
+    border-color: #ccc;
+  }
+  tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  a {
+    color: #000;
+    text-decoration: underline;
+  }
+  .badge {
+    border: 1px solid #999;
+    background: transparent;
+    color: #000;
   }
 }
