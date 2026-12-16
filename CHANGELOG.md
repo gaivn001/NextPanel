@@ -185,6 +185,15 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：WebDAV 方法拦截、CDN X-Forwarded-Proto 校验、全角路径编码与 CRLF/NoSQL 载荷加固：
+  - Web 与 CDN 预设新增 WebDAV 方法 `PROPFIND`/`PROPPATCH`/`MKCOL`/`LOCK`/`UNLOCK` 拦截
+    （Web 写入 `!sec_preset_deny`；CDN 边缘聚合到已有 `trace` 特性，保持 16 项边缘特性计数稳定）。
+  - CDN 边缘新增 `X-Forwarded-Proto` 校验链（缺少该头时放行，存在时仅允许 http/https/ws/wss 及代理逗号列表），
+    并聚合到已有 `xorig` 特性，防止边缘协议伪造污染绝对 URL/Secure Cookie/缓存键。
+  - 路径污染补充 Unicode 全角点/斜杠（`%ef%bc%8e`、`%ef%bc%8f`）与除号 `%e2%88%95` 编码绕过。
+  - Web/CDN 漏洞利用规则新增 CRLF 响应拆分 `%0d%0a`、NoSQL 注入 `$where:`/`$function:` 特征拦截。
+  - Web/CDN 预设版本标记升级为 v8，旧版再应用自动 editChain 刷新既有链；安全页文案同步更新。
+  - 回归：`security_preset_test` 122 PASS、`security_preset_ext_test` 74 PASS。
 - 安全保护：命令/编码管道/SQL 数据库函数/凭据与 CI 暴露/协议头污染与 CDN HSTS/DNS server-id 加固：
   - Web 与 CDN `exploitPattern()` 同步扩展：直接命令分隔（`;id`/`;whoami` 等）、
     `/dev/tcp|udp` 反向连接、`base64 -d |` / `xxd -r |` 编码管道、ECS 元数据

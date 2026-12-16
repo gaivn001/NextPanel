@@ -342,6 +342,15 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exploitRe, '/proc/self/maps') === 1
 		&& preg_match($exploitRe, 'C:/boot.ini') === 1
 		&& preg_match($exploitRe, 'hello world') === 0);
+	preset_check('漏洞利用正则扩展覆盖 CRLF 响应拆分与 NoSQL where/function 注入',
+		is_string($exploit)
+		&& strpos($exploit, '%0d%0a') !== false
+		&& strpos($exploit, '$where') !== false
+		&& strpos($exploit, '$function') !== false
+		&& preg_match($exploitRe, 'foo%0d%0aSet-Cookie:x') === 1
+		&& preg_match($exploitRe, '{"$where":"1"}') === 1
+		&& preg_match($exploitRe, '{"$function":"x"}') === 1
+		&& preg_match($exploitRe, 'normal-value') === 0);
 	preset_check('防 CC 挑战页包含引擎占位符与 HTTP 头',
 		strpos($api->challengeHtml(), 'HTTP/1.1 200 OK') === 0
 		&& strpos($api->challengeHtml(), 'cbk_defender_') !== false);
@@ -554,7 +563,11 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($pathGuardRe, '/%c1%9c') === 1
 		&& strpos($pathGuardPath, '%c0%af') !== false
 		&& preg_match($pathGuardRe, '/%c0%af') === 1
-		&& preg_match($pathGuardRe, '/%e0%80%af') === 1);
+		&& preg_match($pathGuardRe, '/%e0%80%af') === 1
+		&& strpos($pathGuardPath, '%ef%bc%8f') !== false
+		&& strpos($pathGuardPath, '%e2%88%95') !== false
+		&& preg_match($pathGuardRe, '/%ef%bc%8f') === 1
+		&& preg_match($pathGuardRe, '/%e2%88%95') === 1);
 	preset_check('路径污染规则拦截编码换行/回车注入',
 		$pathGuardRe !== ''
 		&& strpos($pathGuardPath, '%0d') !== false
@@ -670,6 +683,16 @@ if (class_exists('SecpresetAPI')) {
 		&& $chains['secpreset_method_trace_v1']['models']['acl_meth']['meth'] === 'TRACE'
 		&& $chains['secpreset_method_track_v1']['models']['acl_meth']['meth'] === 'TRACK'
 		&& $chains['secpreset_method_connect_v1']['models']['acl_meth']['meth'] === 'CONNECT');
+	preset_check('WebDAV 方法 PROPFIND/PROPPATCH/MKCOL/LOCK/UNLOCK 同样写入 deny 链',
+		isset($chains['secpreset_method_propfind_v1'], $chains['secpreset_method_proppatch_v1'],
+			$chains['secpreset_method_mkcol_v1'], $chains['secpreset_method_lock_v1'],
+			$chains['secpreset_method_unlock_v1'])
+		&& $chains['secpreset_method_propfind_v1']['arr']['action'] === 'deny'
+		&& $chains['secpreset_method_propfind_v1']['models']['acl_meth']['meth'] === 'PROPFIND'
+		&& $chains['secpreset_method_proppatch_v1']['models']['acl_meth']['meth'] === 'PROPPATCH'
+		&& $chains['secpreset_method_mkcol_v1']['models']['acl_meth']['meth'] === 'MKCOL'
+		&& $chains['secpreset_method_lock_v1']['models']['acl_meth']['meth'] === 'LOCK'
+		&& $chains['secpreset_method_unlock_v1']['models']['acl_meth']['meth'] === 'UNLOCK');
 
 	/* 新增：扫描器 User-Agent 拒绝 */
 	$scanChain = isset($chains['secpreset_scanner_v1']) ? $chains['secpreset_scanner_v1'] : null;
@@ -864,7 +887,7 @@ if (class_exists('SecpresetAPI')) {
 	preset_check('未启用 SSL 端口时不写入 HTTP→HTTPS 强制跳转链',
 		!isset($GLOBALS['pf_state']['site1']['chains']['BEGIN']['secpreset_https_redirect_v1']));
 	preset_check('首次应用写入预设版本标记用于后续升级迁移',
-		isset($GLOBALS['pf_state']['site1']['chains']['!sec_preset_meta']['secpreset_version_v7']));
+		isset($GLOBALS['pf_state']['site1']['chains']['!sec_preset_meta']['secpreset_version_v8']));
 
 	$syncCalls = 0;
 	foreach ($GLOBALS['pf_apicalls'] as $a) {
@@ -1140,7 +1163,7 @@ if (class_exists('SecpresetAPI')) {
 	$GLOBALS['pf_apicalls'] = array();
 	$GLOBALS['pf_port'] = '';
 	$up1 = $api->applyToVhost('siteup', 'strict');
-	unset($GLOBALS['pf_state']['siteup']['chains']['!sec_preset_meta']['secpreset_version_v7']);
+	unset($GLOBALS['pf_state']['siteup']['chains']['!sec_preset_meta']['secpreset_version_v8']);
 	$GLOBALS['pf_state']['siteup|response']['chains']['BEGIN']['secpreset_resp_hardening_v1']['models'] = array(
 		'mark_remove_header#server' => array('attr' => 'Server', 'val' => '.*'),
 	);
@@ -1171,7 +1194,7 @@ if (class_exists('SecpresetAPI')) {
 		&& in_array('!sec_preset_deny:secpreset_path_guard_v1', $upEdits, true)
 		&& isset($upHard['mark_remove_header#aspnet'], $upHard['mark_remove_header#generator'])
 		&& strpos($upPath, '%2e%2e') !== false
-		&& isset($GLOBALS['pf_state']['siteup']['chains']['!sec_preset_meta']['secpreset_version_v7'])
+		&& isset($GLOBALS['pf_state']['siteup']['chains']['!sec_preset_meta']['secpreset_version_v8'])
 		&& $upSync === 1);
 	$GLOBALS['pf_calls'] = array();
 	$GLOBALS['pf_apicalls'] = array();
@@ -1225,6 +1248,10 @@ preset_check('安全页文案说明 Authorization 缓存绕过与 allow-new-zone
 preset_check('安全页文案说明 X-Forwarded-Proto 校验与 DNS server-id 隐藏',
 	strpos($tpl, 'X-Forwarded-Proto') !== false
 	&& strpos($tpl, 'server-id') !== false);
+preset_check('安全页文案说明 WebDAV 方法拦截与 NoSQL/CRLF 载荷覆盖',
+	strpos($tpl, 'PROPFIND') !== false
+	&& strpos($tpl, 'NoSQL') !== false
+	&& strpos($tpl, 'CRLF') !== false);
 preset_check('安全页文案说明本轮扩展利用载荷/污染头/新响应头与 DNS 抗污染',
 	strpos($tpl, 'Spring4Shell') !== false
 	&& strpos($tpl, 'Shellshock') !== false

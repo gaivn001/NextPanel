@@ -74,7 +74,7 @@ class SecpresetAPI extends API
 	const CHAIN_HTTPS_REDIRECT = 'secpreset_https_redirect_v1';
 	const META_STRICT = 'secpreset_mode_strict_v1';
 	const META_BALANCED = 'secpreset_mode_balanced_v1';
-	const META_VERSION = 'secpreset_version_v7';
+	const META_VERSION = 'secpreset_version_v8';
 
 	const STATIC_EXTS = 'css|js|jpg|jpeg|png|gif|ico|svg|webp|woff|woff2|ttf|eot|map';
 
@@ -98,7 +98,7 @@ class SecpresetAPI extends API
 				'sensitive' => array('vcs', 'env', 'backup'),
 				'ip_rate' => array('request' => 600, 'second' => 10),
 				'param_guard' => array('max_count' => 128),
-				'block_methods' => array('TRACE', 'TRACK', 'CONNECT'),
+				'block_methods' => array('TRACE', 'TRACK', 'CONNECT', 'PROPFIND', 'PROPPATCH', 'MKCOL', 'LOCK', 'UNLOCK'),
 				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun|xray|burp|zaproxy|netsparker|appscan|dirsearch|wfuzz|subfinder|amass|shodan|censys|zoomeye|httrack',
 			),
 			self::MODE_BALANCED => array(
@@ -109,7 +109,7 @@ class SecpresetAPI extends API
 				'sensitive' => array('vcs', 'env'),
 				'ip_rate' => array('request' => 1200, 'second' => 10),
 				'param_guard' => array('max_count' => 256),
-				'block_methods' => array('TRACE', 'TRACK', 'CONNECT'),
+				'block_methods' => array('TRACE', 'TRACK', 'CONNECT', 'PROPFIND', 'PROPPATCH', 'MKCOL', 'LOCK', 'UNLOCK'),
 				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun|xray|burp|zaproxy|netsparker|appscan|dirsearch|wfuzz|subfinder|amass|shodan|censys|zoomeye|httrack',
 			),
 		);
@@ -231,6 +231,9 @@ class SecpresetAPI extends API
 			'169\.254\.170\.2',
 			'boot\.ini',
 			'proc/self/(?:environ|cmdline|fd|maps|root|status)',
+			'%0d%0a',
+			'\$where[^a-z0-9]{0,4}:',
+			'\$function[^a-z0-9]{0,4}:',
 		);
 
 		return '.*(' . implode('|', $alts) . ').*';
@@ -1160,7 +1163,7 @@ class SecpresetAPI extends API
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $pathErrors)) {
 			$passModels = array('acl_reg_path' => array(
-				'path' => '(^|/)(?:\.|%2e){2}(/|$)|(?:\.|%2e){2}%2f|(?:\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%5c|%252f|%255c|%c0%ae|%c0%af|%e0%80%ae|%c1%9c|%e0%80%af|%u002e|%uff0e',
+				'path' => '(^|/)(?:\.|%2e){2}(/|$)|(?:\.|%2e){2}%2f|(?:\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%5c|%252f|%255c|%c0%ae|%c0%af|%e0%80%ae|%ef%bc%8e|%ef%bc%8f|%e2%88%95|%c1%9c|%e0%80%af|%u002e|%uff0e',
 				'nc' => 1,
 			));
 
@@ -1499,7 +1502,7 @@ class SecpresetAPI extends API
 				foreach ($methods as $meth) {
 					$meth = strtoupper(trim(strval($meth)));
 
-					if (!in_array($meth, array('TRACE', 'TRACK', 'CONNECT'), true)) {
+					if (!in_array($meth, array('TRACE', 'TRACK', 'CONNECT', 'PROPFIND', 'PROPPATCH', 'MKCOL', 'LOCK', 'UNLOCK'), true)) {
 						continue;
 					}
 

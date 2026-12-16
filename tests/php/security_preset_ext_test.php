@@ -387,6 +387,16 @@ if (class_exists('CdnpresetAPI')) {
 		&& $edgeChains['secpreset_cdn_method_trace_v1']['models']['acl_meth']['meth'] === 'TRACE'
 		&& $edgeChains['secpreset_cdn_method_track_v1']['models']['acl_meth']['meth'] === 'TRACK'
 		&& $edgeChains['secpreset_cdn_method_connect_v1']['models']['acl_meth']['meth'] === 'CONNECT');
+ext_check('CDN 边缘防护拒绝 WebDAV 方法 PROPFIND/PROPPATCH/MKCOL/LOCK/UNLOCK',
+	isset($edgeChains['secpreset_cdn_method_propfind_v1'], $edgeChains['secpreset_cdn_method_proppatch_v1'],
+		$edgeChains['secpreset_cdn_method_mkcol_v1'], $edgeChains['secpreset_cdn_method_lock_v1'],
+		$edgeChains['secpreset_cdn_method_unlock_v1'])
+	&& $edgeChains['secpreset_cdn_method_propfind_v1']['arr']['action'] === 'deny'
+	&& $edgeChains['secpreset_cdn_method_propfind_v1']['models']['acl_meth']['meth'] === 'PROPFIND'
+	&& $edgeChains['secpreset_cdn_method_proppatch_v1']['models']['acl_meth']['meth'] === 'PROPPATCH'
+	&& $edgeChains['secpreset_cdn_method_mkcol_v1']['models']['acl_meth']['meth'] === 'MKCOL'
+	&& $edgeChains['secpreset_cdn_method_lock_v1']['models']['acl_meth']['meth'] === 'LOCK'
+	&& $edgeChains['secpreset_cdn_method_unlock_v1']['models']['acl_meth']['meth'] === 'UNLOCK');
 	ext_check('CDN 边缘防护拒绝扫描器 UA、敏感路径与编码路径穿越污染',
 		isset($edgeChains['secpreset_cdn_scanner_v1'], $edgeChains['secpreset_cdn_paths_v1'])
 		&& strpos($edgeChains['secpreset_cdn_scanner_v1']['models']['acl_header']['val'], 'sqlmap') !== false
@@ -411,6 +421,17 @@ ext_check('CDN 边缘额外拒绝 X-Original-URI 重写污染头且聚合到已�
 	isset($edgeChains['secpreset_cdn_poison_xoriguri_v1'])
 	&& $edgeChains['secpreset_cdn_poison_xoriguri_v1']['table'] === '!sec_cdn_edge'
 	&& $edgeChains['secpreset_cdn_poison_xoriguri_v1']['models']['acl_header']['header'] === 'X-Original-URI');
+ext_check('CDN 边缘校验 X-Forwarded-Proto 非法协议值并聚合到已有特性',
+	isset($edgeChains['secpreset_cdn_poison_xproto_v1'])
+	&& $edgeChains['secpreset_cdn_poison_xproto_v1']['table'] === '!sec_cdn_edge'
+	&& $edgeChains['secpreset_cdn_poison_xproto_v1']['arr']['action'] === 'deny'
+	&& isset($edgeChains['secpreset_cdn_poison_xproto_v1']['models']['acl_header#present'],
+		$edgeChains['secpreset_cdn_poison_xproto_v1']['models']['acl_header#allow'])
+	&& $edgeChains['secpreset_cdn_poison_xproto_v1']['models']['acl_header#present']['header'] === 'X-Forwarded-Proto'
+	&& $edgeChains['secpreset_cdn_poison_xproto_v1']['models']['acl_header#allow']['header'] === 'X-Forwarded-Proto'
+	&& intval($edgeChains['secpreset_cdn_poison_xproto_v1']['models']['acl_header#allow']['revers']) === 1
+	&& preg_match('~' . $edgeChains['secpreset_cdn_poison_xproto_v1']['models']['acl_header#allow']['val'] . '~i', 'https,http') === 1
+	&& preg_match('~' . $edgeChains['secpreset_cdn_poison_xproto_v1']['models']['acl_header#allow']['val'] . '~i', 'javascript') === 0);
 	$cdnPaths = isset($edgeChains['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'])
 		? $edgeChains['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'] : '';
 	$cdnPathsRe = $cdnPaths !== '' ? '~' . $cdnPaths . '~i' : '';
@@ -449,6 +470,8 @@ ext_check('CDN 边缘路径扩展拦截 SSH 密钥/凭据/CI 配置/Overlong 斜
 	&& preg_match($cdnPathsRe, '/Dockerfile.dev') === 1
 	&& preg_match($cdnPathsRe, '/pnpm-lock.yaml') === 1
 	&& preg_match($cdnPathsRe, '/%c0%af') === 1
+	&& preg_match($cdnPathsRe, '/%ef%bc%8f') === 1
+	&& preg_match($cdnPathsRe, '/%e2%88%95') === 1
 	&& preg_match($cdnPathsRe, '/normal/file.txt') === 0);
 	$cdnUpload = isset($edgeChains['secpreset_cdn_upload_v1']) ? $edgeChains['secpreset_cdn_upload_v1'] : null;
 	$cdnUploadFile = is_array($cdnUpload) && isset($cdnUpload['models']['mark_post_file']['filename'])
@@ -557,6 +580,15 @@ ext_check('CDN 漏洞利用规则同步覆盖直接命令/反向连接/编码管
 	&& preg_match($cdnExploitRe, 'http://169.254.170.2/v2/credentials') === 1
 	&& preg_match($cdnExploitRe, '/proc/self/maps') === 1
 	&& preg_match($cdnExploitRe, 'C:/boot.ini') === 1);
+ext_check('CDN 漏洞利用规则同步覆盖 CRLF 响应拆分与 NoSQL where/function 注入',
+	$cdnExploitRe !== ''
+	&& strpos($cdnExploitVal, '%0d%0a') !== false
+	&& strpos($cdnExploitVal, '$where') !== false
+	&& strpos($cdnExploitVal, '$function') !== false
+	&& preg_match($cdnExploitRe, 'foo%0d%0aSet-Cookie:x') === 1
+	&& preg_match($cdnExploitRe, '{"$where":"1"}') === 1
+	&& preg_match($cdnExploitRe, '{"$function":"x"}') === 1
+	&& preg_match($cdnExploitRe, 'normal-value') === 0);
 	$respMount = null;
 	$respTable = false;
 	foreach ($GLOBALS['ext_edge_calls'] as $call) {
@@ -626,7 +658,7 @@ ext_check('CDN 全局响应链补充 HSTS 防明文降级劫持',
 	&& strpos($edgeHardChain['models']['mark_add_header#hsts']['val'], 'max-age=31536000') !== false
 	&& intval($edgeHardChain['models']['mark_add_header#hsts']['force']) === 0);
 	ext_check('CDN 边缘预设写入版本标记用于后续升级迁移',
-		isset($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge_meta']['secpreset_cdn_version_v7']));
+		isset($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge_meta']['secpreset_cdn_version_v8']));
 
 	/* 模拟旧版边缘链（缺版本标记、旧规则内容）：再次应用应 editChain 刷新并触发同步 */
 	unset($GLOBALS['ext_edge_state']['tables']['!sec_cdn_edge_meta']);
@@ -657,7 +689,7 @@ ext_check('CDN 全局响应链补充 HSTS 防明文降级劫持',
 		&& in_array('!sec_cdn_edge:secpreset_cdn_upload_v1', $editSeen, true)
 		&& in_array('!sec_cdn_edge_resp:secpreset_cdn_resp_hardening_v1', $editSeen, true)
 		&& strpos($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge']['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'], '%2e%2e') !== false
-		&& isset($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge_meta']['secpreset_cdn_version_v7'])
+		&& isset($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge_meta']['secpreset_cdn_version_v8'])
 		&& isset($rm['edge']['upload'], $rm['edge']['req_nocache'], $rm['edge']['exploit'], $rm['edge']['resp_hardening'])
 		&& count($rm['edge']) === 16
 		&& $syncMig === 1);
