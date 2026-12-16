@@ -229,6 +229,8 @@ class NotifyControl extends Control
 	public function testSend()
 	{
 		$this->require_post();
+		// 测试发送会请求远端通知服务（可能等待网络超时），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		if (!headers_sent()) {
 			header('Content-Type: application/json; charset=utf-8');
 			header('X-Content-Type-Options: nosniff');

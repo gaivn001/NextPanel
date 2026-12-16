@@ -30,6 +30,12 @@
  *   - admin docker::pageList、host::index（容器列表与宿主 SSH 状态）
  *   - admin record::domainDig、servers::dig（dig 子进程）
  *   - vhost webapp::browse / install step=0（WHM 域名信息）
+ *   - admin access::readFile（按关键词重建访问链）、certdeploy::retry（同步推送证书）、
+ *     notify::testSend（远端通知）、vhostproduct::ajaxListSubTemplete / ajaxListTemplete
+ *     （节点模板列表 WHM 5s）
+ *   - vhost connection::connectionGet（WHM 连接信息）、phpset::phpset / edit / reset
+ *     （fpm 容器探测最长 10s、重启最长 30s）、webftp::upsave / rm / parse / compress /
+ *     decompress（大文件/大目录/节点打包）、ssl::sslForm / ssl（check_ssl/重载引擎）
  *
  * 反例：webapp::ajaxCheckDownload 完成时会 unset $_SESSION['webapp_download']，
  * 释放过早会把这次写入丢掉，因此明确不应在该动作内释放；
@@ -130,6 +136,22 @@ $cases = array(
 	array('admin/control/docker.ctl.php', 'pageList', "apicall('docker', 'listContainers'"),
 	array('admin/control/host.ctl.php', 'index', "apicall('host', 'getSshPort'"),
 	array('admin/control/index.ctl.php', 'main', "apicall('nodes', 'getKangleInfo'"),
+	array('admin/control/access.ctl.php', 'readFile', '$this->filterr()'),
+	array('admin/control/certdeploy.ctl.php', 'retry', "apicall('certtask', 'manualRetry'"),
+	array('admin/control/notify.ctl.php', 'testSend', "apicall('notify', 'testSend'"),
+	array('admin/control/vhostproduct.ctl.php', 'ajaxListSubTemplete', "apicall('nodes', 'listSubTemplete'"),
+	array('admin/control/vhostproduct.ctl.php', 'ajaxListTemplete', "apicall('nodes', 'listTemplete'"),
+	array('vhost/control/connection.ctl.php', 'connectionGet', '$whm->call($whmCall)'),
+	array('vhost/control/phpset.ctl.php', 'phpset', '$this->parse_php_ini()'),
+	array('vhost/control/phpset.ctl.php', 'edit', '$this->parse_php_ini()'),
+	array('vhost/control/phpset.ctl.php', 'reset', '$this->restartFpmContainer('),
+	array('vhost/control/webftp.ctl.php', 'upsave', "my_copy_upfile(\$file['tmp_name'], \$dest)"),
+	array('vhost/control/webftp.ctl.php', 'rm', 'myrmdir($filename'),
+	array('vhost/control/webftp.ctl.php', 'parse', 'mycopydir($oldfile'),
+	array('vhost/control/webftp.ctl.php', 'compress', "\$this->whmopfile('compress'"),
+	array('vhost/control/webftp.ctl.php', 'decompress', "\$this->whmopfile('decompress'"),
+	array('vhost/control/ssl.ctl.php', 'sslForm', "apicall('vhost', 'check_ssl'"),
+	array('vhost/control/ssl.ctl.php', 'ssl', "apicall('vhost', 'noticeChange'"),
 );
 
 $pass = 0;

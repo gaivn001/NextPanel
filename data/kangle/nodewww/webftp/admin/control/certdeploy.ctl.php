@@ -150,6 +150,8 @@ class CertdeployControl extends control
 	public function retry()
 	{
 		$this->require_post();
+		// 立即重试会同步推送证书到辅节点（等待远端 WHM），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$id = intval(ep_request_str('id'));
 		$ret = apicall('certtask', 'manualRetry', array($id));
 		audit('certdeploy', 'retry', 'task#' . $id, $ret['success'] ? 'success' : 'error', array('msg' => $ret['msg']));

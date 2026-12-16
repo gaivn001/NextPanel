@@ -168,9 +168,9 @@ class IndexControl extends Control
 		$this->assign('diskPct', $diskPct);
 
 		/* 聚合页概览：站点数、CDN 节点数与同步失败数。
+		 * 站点数只取 COUNT(*) 一行，避免站点多时每次打开首页传输/分配全部站点名。
 		 * 全部容错为 0，避免单个 DAO 异常导致首页白屏。 */
-		$vhostRows = daocall('vhost', 'listVhost', array(null, 'rows', array('name')));
-		$vhostCount = is_array($vhostRows) ? count($vhostRows) : 0;
+		$vhostCount = intval(daocall('vhost', 'countVhost', array()));
 		$nodeCount = 0;
 		$nodeFailed = 0;
 		$nodes = daocall('manynode', 'get', array(null));

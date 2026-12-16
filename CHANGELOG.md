@@ -26,6 +26,20 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 高并发：慢动作会话锁释放再覆盖 16 个只读会话动作——`admin access::readFile`
+  （按关键词重建访问链）、`certdeploy::retry`（同步推送证书）、`notify::testSend`
+  （远端通知服务）、`vhostproduct::ajaxListSubTemplete` / `ajaxListTemplete`
+  （节点模板 WHM 5s）、`vhost connection::connectionGet`（WHM 连接信息）、
+  `phpset::phpset` / `edit` / `reset`（fpm 容器探测最长 10s、重启最长 30s）、
+  `webftp::upsave` / `rm` / `parse` / `compress` / `decompress`（大文件/大目录/节点
+  打包，释放前先初始化 cwd 避免丢失默认目录写入）、`ssl::sslForm` / `ssl`
+  （check_ssl / 重载引擎）。`polling_session_lock_test` 扩至 `PASS=164 FAIL=0`
+  （新增用例旧实现 RED `PASS=132 FAIL=32`）。
+- 低负载：后台首页站点计数改用新增 `VhostDAO::countVhost()` 的单条
+  `SELECT COUNT(*)`，替换 `listVhost(null,'rows',array('name'))` 取回全部站点名
+  再 `count()` 的做法；大站点量下每次打开首页不再传输并分配 N 行结果。
+  `vhost_count_test` 覆盖查询语句、整数返回、失败回落 0 与首页接线，
+  `PASS=7 FAIL=0`（旧实现单位 RED `PASS=0 FAIL=2`）。
 - 高并发：慢动作会话锁释放再覆盖 18 个只读会话的管理端动作——
   `admin nodes::testDnsdun` / `checkEnt` / `ajaxCheckNode` / `reboot`、
   `admin security::ssl`（保存后重启面板）、`admin vhost::resync`、
@@ -117,6 +131,14 @@
   （新增用例旧实现 RED `PASS=83 FAIL=49`）。
 
 ### Fixed
+- 管理端过滤关键字导入 `access::readFile` 三处缺陷：① 缺少 `require_post()`，
+  未显式拒绝 GET（后台 CSRF 仅校验 POST，方法自身也应防御纵深）；② 建表/
+  逐关键词重建访问链（WHM 调用）期间一直持有文件会话锁，导入文件大时阻塞
+  同管理员其它页面；③ 逐条 `insertResponse()` 返回 false（数据库或访问链
+  写入异常）被完全忽略，仍跳回列表页造成整批导入成功的假象。现强制 POST，
+  上传来源与文件读取校验后释放会话锁，逐条统计失败数并在有失败时用提示页
+  展示成功/失败条数。`access_import_test` 旧实现 RED `PASS=1 FAIL=6`，
+  修复后 `PASS=7 FAIL=0`。
 - FTP 端口为空串/非数字时在 PHP 8 触发 TypeError：setting 表的 `ftp_port` 以
   字符串保存，`backup.api` / `restore.api` 的 `getFtpCon()` 与
   `backup.ctl::testFtp()` 原样传给 `ftp_connect()` 的 int 形参，空端口或非法

@@ -30,6 +30,7 @@ class AccessControl extends Control
 
 	public function readFile()
 	{
+		$this->require_post();
 		/* upfile[] 会让 tmp_name 变成数组，is_uploaded_file()/file() 在 PHP 8
 		 * 直接抛 TypeError。先限定为字符串。 */
 		if (!isset($_FILES['upfile']['tmp_name']) || !is_string($_FILES['upfile']['tmp_name'])
@@ -43,8 +44,13 @@ class AccessControl extends Control
 			exit('导入失败');
 		}
 
+		// 导入会按关键词重建访问链（WHM 调用可能耗时），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
+
 		// 建表/建链只需一次；放在循环里会随导入行数线性放大 WHM 调用。
 		$this->filterr();
+		$total = 0;
+		$failed = 0;
 
 		foreach ($lines as $key) {
 			$key = trim($key);
@@ -55,7 +61,18 @@ class AccessControl extends Control
 				continue;
 			}
 
-			$this->insertResponse($key);
+			++$total;
+
+			// 入库或访问链写入失败不能静默跳过：逐条统计，结束时如实告知用户。
+			if (!$this->insertResponse($key)) {
+				++$failed;
+			}
+		}
+
+		if ($failed > 0) {
+			$this->assign('msg', '导入完成：成功 ' . ($total - $failed) . ' 条，失败 ' . $failed . ' 条（数据库或访问链写入异常）');
+			$this->assign('jump_url', '?c=access&a=filterFrom');
+			return $this->fetch('msg.html');
 		}
 
 		header('Location: ?c=access&a=filterFrom');

@@ -633,6 +633,8 @@ class PhpsetControl extends Control
 			}
 		}
 
+		// 解析 fpm 扩展可能探测容器（最长 10s），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$versions = modcall('php', 'php_get_version');
 		$version = 'PHP-'.substr($this->php_name,-2,1).'.'.substr($this->php_name,-1,1);
 
@@ -703,6 +705,8 @@ class PhpsetControl extends Control
 	{
 		$this->require_post();
 		$vhost = $this->assertTargetIsSelf();
+		// 解析扩展可能探测 fpm 容器、保存扩展后还会重启容器（最长 30s），只读会话：先释放会话锁。
+		ep_session_release_lock();
 
 		/* 当前站点的 PHP 版本必须来自本机已安装列表：
 		 * moduleversion 可能是历史遗留值（版本已被卸载），继续按它去写 phpXX
@@ -858,6 +862,8 @@ class PhpsetControl extends Control
 	{
 		$this->require_post();
 		$vhost = $this->assertTargetIsSelf();
+		// 重置可能删除容器扩展开关并重启 fpm 容器/站点进程（最长 30s），只读会话：先释放会话锁。
+		ep_session_release_lock();
 		$ini_file = $this->ini_dir.'/php-'.$vhost.'.ini';
 
 		// 删除失败会让站点继续沿用旧的自定义参数，不能仍提示「重置成功」。

@@ -341,6 +341,18 @@ class VhostDAO extends DAO
 		return $this->getData2($fields, $where, $result);
 	}
 
+	/**
+	 * 仅统计站点总数，不把全部站点名读进内存（管理首页概览用）。
+	 *
+	 * @return int 查询失败返回 0
+	 */
+	public function countVhost()
+	{
+		$row = $this->executex('SELECT COUNT(*) AS count FROM ' . $this->_TABLE, 'row');
+
+		return (is_array($row) && isset($row['count'])) ? intval($row['count']) : 0;
+	}
+
 	public function listMyVhost($username, $result = 'rows')
 	{
 		if ($username == '' || $username == null) {

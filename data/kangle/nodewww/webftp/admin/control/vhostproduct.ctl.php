@@ -86,6 +86,8 @@ class VhostproductControl extends Control
 
 	public function ajaxListSubTemplete()
 	{
+		// 读取节点模板列表需等待远端 WHM（超时 5s），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$node = ep_request_str('node');
 		$tpl_name = ep_request_str('templete');
 		$templete = apicall('nodes', 'listSubTemplete', array($node, $tpl_name));
@@ -103,6 +105,8 @@ class VhostproductControl extends Control
 
 	public function ajaxListTemplete()
 	{
+		// 读取节点模板列表需等待远端 WHM（超时 5s），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$node = ep_request_str('node');
 		$templete = apicall('nodes', 'listTemplete', array($node));
 		$templete = is_array($templete) ? $templete : array();

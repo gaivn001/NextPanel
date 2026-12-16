@@ -65,6 +65,8 @@ class SslControl extends Control
 			}
 		}
 
+		// 查询 SSL 链状态与后续访问链维护均需等待远端 WHM，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$ssl = apicall('vhost', 'check_ssl', array($vhost));
 		$this->_tpl->assign('ssl', $ssl);
 		// ssl.html 在条件里直接比较 $ssl_rewrite / $http2；未开启 SSL 时
@@ -94,6 +96,8 @@ class SslControl extends Control
 	public function ssl()
 	{
 		$this->require_post();
+		// 证书写入与引擎核心重载（noticeChange）可能等待远端/磁盘，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$certificate = ep_request_str('certificate', '', null, false);
 		$certificate_key = ep_request_str('certificate_key', '', null, false);
 		$vhost = getRole('vhost');

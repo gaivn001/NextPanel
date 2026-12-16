@@ -536,6 +536,9 @@ class WebftpControl extends Control
 	public function upsave()
 	{
 		$this->require_post();
+		// 大文件上传拷贝可能耗时较长；先初始化 cwd 再释放会话锁，避免阻塞其它请求。
+		$this->getcwd();
+		ep_session_release_lock();
 		$total_size = 0;
 		$total_count = 0;
 
@@ -665,6 +668,9 @@ class WebftpControl extends Control
 	public function rm()
 	{
 		$this->require_post();
+		// 删除大目录可能耗时较长；先初始化 cwd 再释放会话锁，避免阻塞其它请求。
+		$this->getcwd();
+		ep_session_release_lock();
 		$success_count = 0;
 		$failed = 0;
 
@@ -787,6 +793,9 @@ class WebftpControl extends Control
 		}
 
 		$op = $clip['op'];
+		// 大目录复制/剪切可能耗时较长；先初始化 cwd 再释放会话锁，避免阻塞其它请求。
+		$this->getcwd();
+		ep_session_release_lock();
 		$success_count = 0;
 		$failed = 0;
 
@@ -854,6 +863,9 @@ class WebftpControl extends Control
 	public function compress()
 	{
 		$this->require_post();
+		// 打包由节点 WHM 执行（可能耗时较长），先初始化 cwd 再释放会话锁。
+		$this->getcwd();
+		ep_session_release_lock();
 		$files = $this->requestFileList();
 		$dst = filterParam(isset($_REQUEST['dst']) ? $_REQUEST['dst'] : '', 'param');
 		$password = filterParam(isset($_REQUEST['password']) ? $_REQUEST['password'] : '', 'param');
@@ -863,6 +875,9 @@ class WebftpControl extends Control
 	public function decompress()
 	{
 		$this->require_post();
+		// 解压由节点 WHM 执行（可能耗时较长），先初始化 cwd 再释放会话锁。
+		$this->getcwd();
+		ep_session_release_lock();
 		$files = $this->requestFileList();
 		$dst = filterParam(isset($_REQUEST['dst']) ? $_REQUEST['dst'] : '', 'param');
 		$password = filterParam(isset($_REQUEST['password']) ? $_REQUEST['password'] : '', 'param');

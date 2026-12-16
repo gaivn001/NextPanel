@@ -32,6 +32,8 @@ class ConnectionControl extends Control
 
 	public function connectionGet()
 	{
+		// 连接信息需等待远端 WHM 返回，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$whm = apicall('nodes', 'makeWhm', array('localhost'));
 
 		if (!$whm) {
