@@ -58,6 +58,19 @@ net.ipv4.conf.all.accept_local = 0
 net.ipv4.tcp_rfc1337 = 1
 kernel.randomize_va_space = 2
 fs.suid_dumpable = 0
+
+# ── DDoS / CC 连接与 SYN 队列加固 ───────────────────────────────
+# 缩短 SYN 重试并扩大半连接/全连接积压，降低 SYN Flood 与慢连接耗尽风险；
+# 适度缩短 FIN/keepalive 清理窗口，加速回收僵死连接。均为低风险内核项。
+net.ipv4.tcp_syn_retries = 2
+net.ipv4.tcp_synack_retries = 2
+net.ipv4.tcp_max_syn_backlog = 4096
+net.core.somaxconn = 4096
+net.core.netdev_max_backlog = 5000
+net.ipv4.tcp_fin_timeout = 30
+net.ipv4.tcp_keepalive_time = 600
+net.ipv4.tcp_keepalive_intvl = 30
+net.ipv4.tcp_keepalive_probes = 3
 EOF
   fi
 }

@@ -10,6 +10,8 @@
 #   ./security.sh --apply --no-fail2ban
 #   ./security.sh --apply --strict    强制启用严格基线（生产部署默认自动启用）
 #   ./security.sh --apply --no-strict 即使检测为生产部署也不追加严格项
+#   ./security.sh --apply --preset strict    一键严格防御预设（DDoS/CC 内核基线 + BBR + fail2ban）
+#   ./security.sh --apply --preset balanced  均衡预设（不启用严格网络项）
 #   ./security.sh --bbr               仅做 BBR 自动检测 / 自适应 / 优化
 #   ./security.sh --bbr --revert      回滚 BBR（恢复首次优化前的参数）
 #
@@ -41,6 +43,7 @@ WITH_FAIL2BAN=1
 WANT_BBR=0
 WANT_REVERT=0
 STRICT_OVERRIDE=""   # 空=自动（生产部署启用）；1=强制；0=关闭
+PRESET=""            # strict|balanced：预设安全保护档位
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -52,6 +55,12 @@ while [[ $# -gt 0 ]]; do
     --no-fail2ban) WITH_FAIL2BAN=0 ;;
     --strict) STRICT_OVERRIDE=1 ;;
     --no-strict) STRICT_OVERRIDE=0 ;;
+    --preset=*) PRESET="${1#*=}" ;;
+    --preset)
+      shift
+      [[ $# -gt 0 ]] || die "--preset 需指定 strict 或 balanced"
+      PRESET="$1"
+      ;;
     --json) JSON=1 ;;
     --yes|-y) : ;;   # 兼容自动化调用；--apply 本身即为显式确认
     -h|--help) help_header "$0"; exit 0 ;;
@@ -69,6 +78,15 @@ fi
 
 if [[ "$WITH_FIREWALL" -eq 1 && "$ACTION" != "apply" ]]; then
   die "--firewall 需与 --apply 一起使用"
+fi
+
+# 预设档位映射：strict 强制严格基线；balanced 仅保留基础基线
+if [[ -n "$PRESET" ]]; then
+  case "$PRESET" in
+    strict) STRICT_OVERRIDE=1 ;;
+    balanced|standard) STRICT_OVERRIDE=0 ;;
+    *) die "--preset 仅支持 strict 或 balanced（收到: $PRESET）" ;;
+  esac
 fi
 
 # 显式 --strict / --no-strict 覆盖自动检测结果（lib/security.sh 读取 SECURITY_STRICT）

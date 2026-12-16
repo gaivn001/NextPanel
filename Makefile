@@ -8,7 +8,7 @@ SHELL := /bin/bash
 ARGS  ?=
 
 .DEFAULT_GOAL := help
-.PHONY: help install upgrade uninstall add-php backup lint shellcheck php-lint php-test php8-audit sql-audit exec-audit compose-config os-test dns-test kangle-test platform-test ui-test security-test security security-apply bbr bbr-revert cdn status reconcile smoke smoke-up doctor test auto-update auto-update-check auto-update-status auto-update-schedule site-sync site-sync-check site-sync-status
+.PHONY: help install upgrade uninstall add-php backup lint shellcheck php-lint php-test php8-audit sql-audit exec-audit compose-config os-test dns-test kangle-test platform-test ui-test security-test security security-apply security-preset bbr bbr-revert cdn status reconcile smoke smoke-up doctor test auto-update auto-update-check auto-update-status auto-update-schedule site-sync site-sync-check site-sync-status
 
 help: ## 显示可用目标
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -173,6 +173,7 @@ php-test: ## PHP 纯函数单元测试（pathguard / urlguard / process 等零�
 		php tests/php/cron_control_feedback_test.php && php tests/php/admin_dns_js_escape_test.php && \
 		php tests/php/atomic_write_test.php && php tests/php/httpauth_feedback_test.php && \
 		php tests/php/vhostproduct_ref_test.php && php tests/php/notify_protocol_test.php && \
+		php tests/php/security_preset_test.php && php tests/php/security_preset_ctl_test.php && \
 		if command -v timeout >/dev/null 2>&1; then timeout 60 php tests/php/process_test.php; \
 		else php tests/php/process_test.php; fi; \
 	else echo "php 未安装，已跳过 php-test"; fi
@@ -182,6 +183,9 @@ security: ## 服务器安全体检（只读：安全基线 / BBR / fail2ban / SS
 
 security-apply: ## 一键安全加固（sysctl + BBR 自动优化 + fail2ban）
 	@./security.sh --apply $(ARGS)
+
+security-preset: ## 一键严格防御预设（DDoS/CC 内核基线 + BBR + fail2ban，默认 strict）
+	@./security.sh --apply --preset strict $(ARGS)
 
 bbr: ## BBR 自动检测与优化
 	@./security.sh --bbr

@@ -97,8 +97,11 @@ done
 # ── 严格模式基线（生产部署自动启用，--strict 可强制）────────
 sec_strict="$(security_sysctl_body 1)"
 for needle in "net.ipv4.conf.all.secure_redirects = 0" "net.ipv4.conf.default.secure_redirects = 0" \
-              "net.ipv4.tcp_rfc1337 = 1" "kernel.randomize_va_space = 2" "fs.suid_dumpable = 0"; do
-  [[ "$sec_strict" == *"$needle"* ]] && ok "严格基线包含: $needle" || bad "严格基线缺少: $needle"
+              "net.ipv4.tcp_rfc1337 = 1" "kernel.randomize_va_space = 2" "fs.suid_dumpable = 0" \
+              "net.ipv4.tcp_syn_retries = 2" "net.ipv4.tcp_synack_retries = 2" \
+              "net.ipv4.tcp_max_syn_backlog = 4096" "net.core.somaxconn = 4096" \
+              "net.core.netdev_max_backlog = 5000" "net.ipv4.tcp_fin_timeout = 30"; do
+  [[ "$sec_strict" == *"$needle"* ]] && ok "严格 DDoS/CC 网络基线包含: $needle" || bad "严格 DDoS/CC 网络基线缺少: $needle"
 done
 if [[ "$sec" == *"kernel.randomize_va_space"* ]]; then
   bad "非严格基线不应包含严格项"
@@ -204,6 +207,17 @@ if [[ "$("$ROOT/security.sh" --check --json --strict 2>/dev/null || true)" == \{
 else
   bad "--strict 不被识别"
 fi
+if [[ "$("$ROOT/security.sh" --check --json --preset strict 2>/dev/null || true)" == *'"strict":true'* ]]; then
+  ok "--preset strict 一键严格防御预设生效"
+else
+  bad "--preset strict 未被识别或未强制严格模式"
+fi
+if "$ROOT/security.sh" --preset turbo >/dev/null 2>&1; then
+  bad "--preset 未知档位未报错"
+else
+  ok "--preset 未知档位正确报错"
+fi
+has Makefile 'security-preset:' && ok "Makefile 提供 security-preset 一键严格防御入口" || bad "Makefile 缺少 security-preset 入口"
 grep -Fq 'return "$risky"' "$ROOT/lib/security.sh" \
   && ok "--check --json 与文本体检退出码一致（SSH 风险返回 1）" \
   || bad "--check --json 恒返回 0，监控无法发现 SSH 风险"

@@ -175,6 +175,22 @@ class VhostAPI extends API
 				apicall('vhostinfo', 'add2', array($arr['name'], 'moduleversion', $value, 101));
 			}
 
+			// 预设安全保护：后台已启用 strict/balanced 时新站自动套用严格防护；
+			// 预设下发失败只记录告警，绝不阻断建站主流程。
+			if (empty($is_edit) && !empty($arr['name'])) {
+				try {
+					$preset = apicall('secpreset', 'applyForNewVhost', array($arr['name']));
+
+					if (is_array($preset) && !empty($preset['enabled']) && empty($preset['ok'])) {
+						$errs = isset($preset['errors']) && is_array($preset['errors']) ? $preset['errors'] : array();
+						trigger_error('安全预设应用到新站点失败: ' . $arr['name'] . ' ' . implode('; ', $errs));
+					}
+				}
+				catch (Throwable $e) {
+					trigger_error('安全预设应用到新站点异常: ' . $arr['name'] . ' ' . $e->getMessage());
+				}
+			}
+
 			return true;
 		}
 

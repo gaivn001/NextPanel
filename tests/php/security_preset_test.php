@@ -1,0 +1,370 @@
+<?php
+/**
+ * 预设安全保护 API 回归（安全 / 可靠性 / 低负载）。
+ *
+ * SecpresetAPI 提供 strict（默认严格）与 balanced 两档预设：一键为站点写入
+ * 防 CC（mark_anti_cc + 静态后缀白名单）、SQL 注入参数拦截（mark_param）、
+ * 危险脚本上传拦截（mark_post_file）、敏感路径拒绝（acl_reg_path）访问链，
+ * 全部通过 Access 访问控制层下发。测试覆盖：
+ *   1. 预设定义与阈值（严格比均衡更严格）；
+ *   2. 首次应用生成完整链并挂载 BEGIN，最终只发一次 updateVhostSyncseq；
+ *   3. 再次应用幂等：零新增写链、零同步触发；
+ *   4. 单条写链失败时如实返回失败项与错误，不虚报成功；
+ *   5. applyAll 汇总多站点、支持失败站点报告；applyForNewVhost 按设置决定；
+ *   6. 非法站点名/模式被拒绝；
+ *   7. 后台控制器、模板、新建站点钩子、宿主预设脚本接线。
+ */
+$root = dirname(__DIR__, 2);
+$web = $root . '/data/kangle/nodewww/webftp';
+
+require_once __DIR__ . '/../../data/kangle/nodewww/webftp/framework/api.php';
+if (!function_exists('load_lib')) {
+	function load_lib($module)
+	{
+	}
+}
+if (!function_exists('apicall')) {
+	function apicall($module, $method, $args = null)
+	{
+		$GLOBALS['pf_apicalls'][] = array($module, $method, $args);
+
+		if ($module === 'vhost' && $method === 'updateVhostSyncseq') {
+			return true;
+		}
+
+		return true;
+	}
+}
+if (!function_exists('daocall')) {
+	function daocall($module, $method, $args = null)
+	{
+		if ($module === 'setting' && $method === 'get') {
+			return isset($GLOBALS['pf_setting_mode']) ? $GLOBALS['pf_setting_mode'] : '';
+		}
+
+		if ($module === 'vhost' && $method === 'listVhostNotcdn') {
+			return isset($GLOBALS['pf_vhosts']) ? $GLOBALS['pf_vhosts'] : array();
+		}
+
+		return true;
+	}
+}
+
+class PresetFakeAccess
+{
+	public $vhost;
+
+	public function __construct($vh)
+	{
+		$this->vhost = strval($vh);
+
+		if (!isset($GLOBALS['pf_state'][$this->vhost])) {
+			$GLOBALS['pf_state'][$this->vhost] = array(
+				'tables' => array(),
+				'chains' => array(),
+				'fail_tables' => array(),
+				'fail_chains' => array(),
+			);
+		}
+	}
+
+	private function &st()
+	{
+		return $GLOBALS['pf_state'][$this->vhost];
+	}
+
+	private function record($method, $args)
+	{
+		$GLOBALS['pf_calls'][] = array('vhost' => $this->vhost, 'method' => $method, 'args' => $args);
+	}
+
+	public function listTable()
+	{
+		$this->record('listTable', array());
+		$s = &$this->st();
+		return array_keys($s['tables']);
+	}
+
+	public function addTable($table)
+	{
+		$this->record('addTable', array($table));
+		$s = &$this->st();
+
+		if (in_array($table, $s['fail_tables'], true)) {
+			return false;
+		}
+
+		$s['tables'][$table] = true;
+		return true;
+	}
+
+	public function findChain($table, $name)
+	{
+		$this->record('findChain', array($table, $name));
+		$s = &$this->st();
+		return !empty($s['chains'][$table][$name]);
+	}
+
+	public function addChain($table, $arr, $models = null)
+	{
+		$this->record('addChain', array($table, $arr, $models));
+		$s = &$this->st();
+		$name = isset($arr['name']) ? strval($arr['name']) : '';
+
+		if (in_array($table . '|' . $name, $s['fail_chains'], true)) {
+			return false;
+		}
+
+		$s['chains'][$table][$name] = array('arr' => $arr, 'models' => $models);
+		return true;
+	}
+}
+
+class Access extends PresetFakeAccess
+{
+}
+
+$apiFile = $web . '/framework/api/secpreset.api.php';
+$pass = 0;
+$fail = 0;
+function preset_check($label, $actual, $expected = true)
+{
+	global $pass, $fail;
+	if ($actual === $expected) {
+		++$pass;
+		echo "[PASS] $label\n";
+	}
+	else {
+		++$fail;
+		echo '[FAIL] ' . $label . ' expected=' . var_export($expected, true)
+			. ' actual=' . var_export($actual, true) . "\n";
+	}
+}
+
+preset_check('framework/api/secpreset.api.php 存在', is_file($apiFile));
+if (is_file($apiFile)) {
+	require_once $apiFile;
+}
+
+if (class_exists('SecpresetAPI')) {
+	$api = new SecpresetAPI();
+	$presets = $api->presets();
+	preset_check('预设包含 strict 与 balanced',
+		isset($presets['strict'], $presets['balanced']));
+	preset_check('严格防 CC 阈值 20 次/10 秒',
+		isset($presets['strict']['cc'])
+		&& intval($presets['strict']['cc']['request']) === 20
+		&& intval($presets['strict']['cc']['second']) === 10);
+	preset_check('均衡防 CC 阈值 50 次/10 秒',
+		isset($presets['balanced']['cc'])
+		&& intval($presets['balanced']['cc']['request']) === 50
+		&& intval($presets['balanced']['cc']['second']) === 10);
+	preset_check('严格预设包含危险脚本上传后缀',
+		in_array('php', $presets['strict']['upload'], true)
+		&& in_array('phtml', $presets['strict']['upload'], true)
+		&& in_array('jsp', $presets['strict']['upload'], true)
+		&& in_array('asp', $presets['strict']['upload'], true));
+	preset_check('严格预设对上传脚本后缀覆盖不少于均衡档',
+		count($presets['strict']['upload']) >= count($presets['balanced']['upload']));
+
+	$sql = $api->sqlPattern();
+	preset_check('SQL 注入正则覆盖 union/select/outfile/information_schema',
+		is_string($sql) && stripos($sql, 'union') !== false && stripos($sql, 'select') !== false
+		&& stripos($sql, 'outfile') !== false && stripos($sql, 'information_schema') !== false);
+	preset_check('SQL 注入正则不含 XML 属性危险字符',
+		is_string($sql) && !preg_match('/[\'"<>&]|]]>/', $sql));
+	preset_check('防 CC 挑战页包含引擎占位符与 HTTP 头',
+		strpos($api->challengeHtml(), 'HTTP/1.1 200 OK') === 0
+		&& strpos($api->challengeHtml(), 'cbk_defender_') !== false);
+
+	/* ── 首次应用 ── */
+	$GLOBALS['pf_state'] = array();
+	$GLOBALS['pf_calls'] = array();
+	$GLOBALS['pf_apicalls'] = array();
+	$res = $api->applyToVhost('site1', 'strict');
+	preset_check('首次严格应用成功', is_array($res) && !empty($res['ok']));
+	preset_check('首次严格应用标记 changed', !empty($res['changed']));
+	preset_check('首次严格应用 6 项功能全部 applied',
+		isset($res['features']) && count($res['features']) === 6
+		&& count(array_keys($res['features'], 'applied', true)) === 6);
+
+	$chains = array();
+	$mounts = array();
+	foreach ($GLOBALS['pf_calls'] as $call) {
+		if ($call['method'] !== 'addChain') {
+			continue;
+		}
+		$table = $call['args'][0];
+		$arr = $call['args'][1];
+		$models = $call['args'][2];
+		if ($table === 'BEGIN') {
+			$mounts[isset($arr['name']) ? $arr['name'] : ''] = $arr;
+		}
+		else {
+			$key = (isset($arr['name']) && $arr['name'] !== '') ? $arr['name'] : $table;
+			$chains[$key] = array('table' => $table, 'arr' => $arr, 'models' => $models);
+		}
+	}
+
+	preset_check('BEGIN 挂载了 anticc / anti_sql / anti_up_inject / sec_preset_deny',
+		isset($mounts['!anticc'], $mounts['!anti_sql'], $mounts['!anti_up_inject'], $mounts['!sec_preset_deny'])
+		&& $mounts['!anticc']['action'] === 'table:!anticc'
+		&& $mounts['!anti_sql']['action'] === 'table:!anti_sql'
+		&& $mounts['!anti_up_inject']['action'] === 'table:!anti_up_inject'
+		&& $mounts['!sec_preset_deny']['action'] === 'table:!sec_preset_deny');
+
+	$cc = isset($chains['!anticc']) ? $chains['!anticc'] : null;
+	preset_check('防 CC 链写入 mark_anti_cc 严格阈值与安全跳转挑战',
+		is_array($cc) && isset($cc['models']['mark_anti_cc'])
+		&& intval($cc['models']['mark_anti_cc']['request']) === 20
+		&& intval($cc['models']['mark_anti_cc']['second']) === 10
+		&& intval($cc['models']['mark_anti_cc']['wl']) === 1
+		&& strpos(strval($cc['models']['mark_anti_cc']['msg']), 'cbk_defender_') !== false);
+	preset_check('防 CC 链带静态资源白名单后缀',
+		is_array($cc) && isset($cc['models']['acl_file_ext'])
+		&& strpos(strval($cc['models']['acl_file_ext']['v']), 'css|js') !== false
+		&& intval($cc['models']['acl_file_ext']['revers']) === 1);
+
+	$sqlChain = isset($chains['secpreset_sql_v1']) ? $chains['secpreset_sql_v1'] : null;
+	preset_check('SQL 链写入 mark_param（utf-8 GET+POST 拦截）',
+		is_array($sqlChain) && $sqlChain['table'] === '!anti_sql'
+		&& $sqlChain['arr']['action'] === 'deny'
+		&& isset($sqlChain['models']['mark_param'])
+		&& $sqlChain['models']['mark_param']['value'] === $sql
+		&& $sqlChain['models']['mark_param']['charset'] === 'utf-8'
+		&& intval($sqlChain['models']['mark_param']['get']) === 1
+		&& intval($sqlChain['models']['mark_param']['post']) === 1);
+
+	$upChain = isset($chains['secpreset_upload_v1']) ? $chains['secpreset_upload_v1'] : null;
+	$upFile = is_array($upChain) && isset($upChain['models']['mark_post_file']['filename'])
+		? strval($upChain['models']['mark_post_file']['filename']) : '';
+	preset_check('上传链写入危险脚本后缀 mark_post_file',
+		is_array($upChain) && $upChain['table'] === '!anti_up_inject'
+		&& $upChain['arr']['action'] === 'deny'
+		&& strpos($upFile, '(php|phtml') !== false
+		&& substr($upFile, -1) === '$'
+		&& intval($upChain['models']['mark_post_file']['icase']) === 1);
+
+	preset_check('敏感路径链包含 VCS/.env/备份后缀并动作 deny',
+		isset($chains['secpreset_vcs_v1'], $chains['secpreset_env_v1'], $chains['secpreset_backup_v1'])
+		&& $chains['secpreset_vcs_v1']['arr']['action'] === 'deny'
+		&& strpos($chains['secpreset_vcs_v1']['models']['acl_reg_path']['path'], '(git|svn') !== false
+		&& strpos($chains['secpreset_env_v1']['models']['acl_reg_path']['path'], '.env') !== false
+		&& strpos($chains['secpreset_backup_v1']['models']['acl_reg_path']['path'], '(bak|') !== false);
+	$syncCalls = 0;
+	foreach ($GLOBALS['pf_apicalls'] as $a) {
+		if ($a[0] === 'vhost' && $a[1] === 'updateVhostSyncseq' && $a[2] === array('site1')) {
+			++$syncCalls;
+		}
+	}
+	preset_check('首次应用仅触发一次站点同步', $syncCalls === 1);
+
+	/* ── 幂等重复应用 ── */
+	$callsBefore = count($GLOBALS['pf_calls']);
+	$GLOBALS['pf_apicalls'] = array();
+	$res2 = $api->applyToVhost('site1', 'strict');
+	preset_check('重复应用成功且 changed=false', is_array($res2) && !empty($res2['ok']) && empty($res2['changed']));
+	preset_check('重复应用 6 项全部 skipped',
+		isset($res2['features']) && count(array_keys($res2['features'], 'skipped', true)) === 6);
+	$newAdds = 0;
+	for ($i = $callsBefore; $i < count($GLOBALS['pf_calls']); ++$i) {
+		if ($GLOBALS['pf_calls'][$i]['method'] === 'addChain') {
+			++$newAdds;
+		}
+	}
+	preset_check('重复应用零新增写链', $newAdds === 0);
+	preset_check('重复应用零同步触发', count($GLOBALS['pf_apicalls']) === 0);
+
+	/* ── 部分失败如实报告 ── */
+	$GLOBALS['pf_state'] = array();
+	$GLOBALS['pf_calls'] = array();
+	$GLOBALS['pf_state']['sitebad'] = array(
+		'tables' => array(),
+		'chains' => array(),
+		'fail_tables' => array(),
+		'fail_chains' => array('!anti_sql|secpreset_sql_v1'),
+	);
+	$resBad = $api->applyToVhost('sitebad', 'strict');
+	preset_check('单功能写链失败时整体 ok=false',
+		is_array($resBad) && empty($resBad['ok']));
+	preset_check('失败项标记为 failed 且其余功能 applied',
+		isset($resBad['features']['sql']) && $resBad['features']['sql'] === 'failed'
+		&& $resBad['features']['anticc'] === 'applied');
+	preset_check('失败结果携带错误详情',
+		!empty($resBad['errors']) && stripos(implode(' ', $resBad['errors']), 'sql') !== false);
+
+	/* ── 非法输入 ── */
+	$r = $api->applyToVhost('../escape', 'strict');
+	preset_check('非法站点名被拒绝', is_array($r) && empty($r['ok']) && !empty($r['errors']));
+	$r = $api->applyToVhost('site1', 'turbo');
+	preset_check('未知预设模式被拒绝', is_array($r) && empty($r['ok']));
+
+	/* ── applyAll 汇总 ── */
+	$GLOBALS['pf_state'] = array();
+	$GLOBALS['pf_calls'] = array();
+	$GLOBALS['pf_apicalls'] = array();
+	$GLOBALS['pf_vhosts'] = array(array('name' => 'site1'), array('name' => 'site2'), array('name' => '@cdn1'), array('name' => 'site1'));
+	$all = $api->applyAll('strict');
+	preset_check('applyAll 忽略 CDN/空名并去重，2 个站点全部成功',
+		is_array($all) && !empty($all['success']) && intval($all['total']) === 2
+		&& intval($all['sites_ok']) === 2 && intval($all['sites_failed']) === 0);
+	preset_check('applyAll 汇总 12 项新应用',
+		intval($all['features_applied']) === 12 && intval($all['features_skipped']) === 0);
+	$all2 = $api->applyAll('strict');
+	preset_check('applyAll 再次执行幂等 12 项 skipped',
+		is_array($all2) && !empty($all2['success'])
+		&& intval($all2['features_applied']) === 0 && intval($all2['features_skipped']) === 12);
+
+	$GLOBALS['pf_vhosts'] = false;
+	$allBad = $api->applyAll('strict');
+	preset_check('站点列表读取失败时 applyAll 返回失败', is_array($allBad) && empty($allBad['success']));
+
+	/* ── 新建站点自动套用 ── */
+	$GLOBALS['pf_state'] = array();
+	$GLOBALS['pf_calls'] = array();
+	$GLOBALS['pf_setting_mode'] = '';
+	$freshOff = $api->applyForNewVhost('site3');
+	preset_check('未启用预设时新站点不套用',
+		is_array($freshOff) && empty($freshOff['enabled']) && count($GLOBALS['pf_calls']) === 0);
+	$GLOBALS['pf_setting_mode'] = 'strict';
+	$freshOn = $api->applyForNewVhost('site3');
+	preset_check('预设 strict 时新站点自动套用',
+		is_array($freshOn) && !empty($freshOn['enabled']) && !empty($freshOn['ok'])
+		&& !empty($freshOn['changed']));
+}
+
+/* ── 后台/模板/建站/宿主脚本接线 ── */
+$ctl = (string) @file_get_contents($web . '/admin/control/security.ctl.php');
+preset_check('后台安全控制器提供 applyPreset 且强制 POST/释放会话锁',
+	strpos($ctl, 'public function applyPreset(') !== false
+	&& strpos($ctl, "'secpreset', 'applyAll'") !== false
+	&& preg_match('/applyPreset\(\).*?require_post\(\);/s', $ctl) === 1
+	&& preg_match('/applyPreset\(\).*?ep_session_release_lock\(\);/s', $ctl) === 1);
+preset_check('后台预设保存 mode/time 并用 addMany',
+	strpos($ctl, 'security_preset_mode') !== false
+	&& strpos($ctl, 'security_preset_time') !== false
+	&& strpos($ctl, "'addMany'") !== false);
+$tpl = (string) @file_get_contents($web . '/admin/view/default/security/add.html');
+preset_check('安全页提供一键严格防御默认按钮与 CSRF 隐藏域',
+	strpos($tpl, 'a=applyPreset') !== false
+	&& strpos($tpl, 'value="strict"') !== false
+	&& strpos($tpl, '一键开启严格防御') !== false
+	&& strpos($tpl, '{{$csrf_field}}') !== false);
+$vhostApi = (string) @file_get_contents($web . '/framework/api/vhost.api.php');
+preset_check('建站成功后按预设自动套用（失败不阻断建站）',
+	strpos($vhostApi, "'secpreset', 'applyForNewVhost'") !== false
+	&& strpos($vhostApi, 'catch (Throwable') !== false);
+$securitySh = (string) @file_get_contents($root . '/security.sh');
+$libSecurity = (string) @file_get_contents($root . '/lib/security.sh');
+preset_check('宿主 security.sh 支持 --preset 预设参数',
+	strpos($securitySh, '--preset') !== false);
+preset_check('宿主严格基线包含 DDoS/CC 连接与 SYN 队列加固',
+	strpos($libSecurity, 'net.ipv4.tcp_max_syn_backlog = 4096') !== false
+	&& strpos($libSecurity, 'net.core.somaxconn = 4096') !== false
+	&& strpos($libSecurity, 'net.ipv4.tcp_synack_retries = 2') !== false);
+$mk = (string) @file_get_contents($root . '/Makefile');
+preset_check('Makefile 提供 security-preset 一键入口',
+	strpos($mk, 'security-preset:') !== false);
+
+printf("\nPHP security_preset_test: PASS=%d FAIL=%d\n", $pass, $fail);
+exit($fail === 0 ? 0 : 1);

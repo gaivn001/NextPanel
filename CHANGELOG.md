@@ -7,6 +7,23 @@
 ## [Unreleased]
 
 ### Added
+- 新增「预设安全保护」一键严格防御（默认档）：
+  - 管理端「安全设置」页新增预设卡片，一键为全部非 CDN 站点下发 Kangle 访问控制链：
+    防 CC（严格 20 次/10 秒 + JS 跳转挑战 + 静态资源后缀白名单）、SQL 注入参数拦截
+    （`mark_param`：union select / outfile / information_schema / sleep 等）、危险脚本
+    上传拦截（`mark_post_file`：php/phtml/jsp/asp 等）、敏感路径拒绝（`.git`/`.svn`/
+    `.hg`/`.env`/备份后缀，经 `acl_reg_path`）。预设链使用固定唯一名称，幂等且不覆盖
+    既有自定义链；重复应用零新增写链、零引擎同步；单链失败如实返回并汇总失败站点，
+    不虚报成功。策略写入 `security_preset_mode/time`（单事务 `addMany`），后续
+    `VhostAPI::addVhost` 新建站点自动套用（失败只告警不阻断建站）；支持 strict /
+    balanced / off（关闭仅停止新站自动套用，保留既有规则）。
+  - 宿主侧 `security.sh` 新增 `--preset strict|balanced`（`--preset strict` 强制严格
+    模式），严格基线补充 DDoS/CC 连接与 SYN 队列加固：`tcp_syn_retries=2`、
+    `tcp_synack_retries=2`、`tcp_max_syn_backlog=4096`、`somaxconn=4096`、
+    `netdev_max_backlog=5000`、`tcp_fin_timeout=30`、keepalive 清理参数；新增
+    `make security-preset` 一键严格防御入口（内核基线 + BBR + fail2ban）。
+  - 回归：`security_preset_test` 41 PASS、`security_preset_ctl_test` 14 PASS、
+    `security-test.sh` 78 PASS。
 - 新增「NextPanel Signature 2026」视觉层：深空墨蓝侧栏、香槟金细节、玻璃顶栏、
   分层卡片与更清晰的标题层级，并覆盖深色模式、窄屏与减少动态效果偏好。
 - 语言包扩展至十种：简体中文、繁體中文、日本語、한국어、Español、Français、

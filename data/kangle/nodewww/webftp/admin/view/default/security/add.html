@@ -8,6 +8,38 @@
 	})
 </script>
 <div class="ep-content">
+  <div class="ep-card ep-mb-4">
+    <div class="ep-card-header"><h3><i data-lucide="shield-check"></i> 预设安全保护（一键默认严格防御）</h3></div>
+    <div class="ep-card-body">
+      <div class="ep-alert ep-alert-info ep-mb-4">
+        一键为全部非 CDN 站点启用严格防御：防 CC 频率限制（20 次/10 秒 + JS 跳转挑战 + 静态资源白名单）、SQL 注入参数拦截、危险脚本上传拦截、敏感路径（.git/.svn/.hg/.env/备份后缀）封禁。策略保存后，后续新建站点自动套用；不覆盖既有自定义防护链。站点数量较多时会逐个下发，请耐心等待，切勿重复点击。
+      </div>
+      {{if $preset_applied}}
+      <div class="ep-alert ep-alert-success ep-mb-4">
+        当前预设：<strong>{{$preset_label|escape}}</strong>{{if $preset_time>0}}，应用时间 {{$preset_time_text|escape}}{{/if}}；新建站点将自动套用。
+      </div>
+      {{else}}
+      <div class="ep-alert ep-alert-warning ep-mb-4">尚未应用安全预设，推荐立即开启“严格防御”。</div>
+      {{/if}}
+      <form action="?c=security&a=applyPreset" method="post" class="ep-form">
+        {{$csrf_field}}
+        <input type="hidden" name="mode" value="strict">
+        <button type="submit" class="btn btn-primary"><i data-lucide="shield-check"></i> 一键开启严格防御（默认）</button>
+      </form>
+      <div class="ep-flex ep-gap-2 ep-mt-4 ep-flex-wrap">
+        <form action="?c=security&a=applyPreset" method="post" class="ep-form">
+          {{$csrf_field}}
+          <input type="hidden" name="mode" value="balanced">
+          <button type="submit" class="btn btn-sm">应用均衡防护</button>
+        </form>
+        <form action="?c=security&a=applyPreset" method="post" class="ep-form">
+          {{$csrf_field}}
+          <input type="hidden" name="mode" value="off">
+          <button type="submit" class="btn btn-sm">关闭预设（保留现有规则）</button>
+        </form>
+      </div>
+    </div>
+  </div>
   <div class="ep-card">
     <div class="ep-card-header"><h3>安全设置</h3></div>
     <div class="ep-card-body">

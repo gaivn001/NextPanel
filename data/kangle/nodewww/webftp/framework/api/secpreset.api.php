@@ -1,0 +1,560 @@
+<?php
+/**
+ * secpreset.api.php —— 一键安全预设（默认严格防御 DDoS/CC/注入/上传/敏感路径）
+ *
+ * 通过现有 Kangle 访问控制链（Access）把验证过的防护规则原子地下发到站点：
+ *   - 防 CC：!anticc 表挂 mark_anti_cc（严格 20 次/10 秒，均衡 50 次/10 秒）
+ *            + 静态资源后缀白名单，JS 跳转挑战页，不直接误杀正常访客；
+ *   - 防注入：!anti_sql 表挂 mark_param（union select / outfile / sleep 等）；
+ *   - 防木马：!anti_up_inject 表挂 mark_post_file（php/phtml/jsp/asp 等后缀）；
+ *   - 敏感路径：!sec_preset_deny 表按 acl_reg_path 拒绝 .git/.svn/.hg/.env
+ *               与备份后缀（严格档）访问。
+ *
+ * 设计原则：
+ *   - 幂等且非破坏：已存在的用户自定义链不覆盖；预设链使用固定唯一名称，
+ *     重复应用只补缺失项，零新增写链、零引擎同步；
+ *   - 失败可观测：单个表/链写入失败不抛出致命错误，返回 failed 特性与错误说明；
+ *   - fail-closed：未知模式/非法站点名拒绝执行；后台按设置决定是否对新站自动套用。
+ */
+class SecpresetAPI extends API
+{
+	const MODE_STRICT = 'strict';
+	const MODE_BALANCED = 'balanced';
+	const MODE_OFF = 'off';
+
+	const TABLE_BEGIN = 'BEGIN';
+	const TABLE_CC = '!anticc';
+	const TABLE_SQL = '!anti_sql';
+	const TABLE_UPLOAD = '!anti_up_inject';
+	const TABLE_DENY = '!sec_preset_deny';
+
+	const CHAIN_SQL = 'secpreset_sql_v1';
+	const CHAIN_UPLOAD = 'secpreset_upload_v1';
+	const CHAIN_VCS = 'secpreset_vcs_v1';
+	const CHAIN_ENV = 'secpreset_env_v1';
+	const CHAIN_BACKUP = 'secpreset_backup_v1';
+
+	const STATIC_EXTS = 'css|js|jpg|jpeg|png|gif|ico|svg|webp|woff|woff2|ttf|eot|map';
+
+	/**
+	 * 预设档位定义（strict 为默认严格档）。
+	 *
+	 * @return array
+	 */
+	public function presets()
+	{
+		return array(
+			self::MODE_STRICT => array(
+				'label' => '严格防御',
+				'cc' => array('request' => 20, 'second' => 10, 'mode' => 'redirect'),
+				'sql' => true,
+				'upload' => array(
+					'php', 'phtml', 'php3', 'php4', 'php5', 'php7', 'php8', 'phar',
+					'jsp', 'jspx', 'asp', 'aspx', 'cgi', 'sh', 'bash', 'pl', 'py',
+					'exe', 'bat', 'cmd', 'ps1',
+				),
+				'sensitive' => array('vcs', 'env', 'backup'),
+			),
+			self::MODE_BALANCED => array(
+				'label' => '均衡防护',
+				'cc' => array('request' => 50, 'second' => 10, 'mode' => 'redirect'),
+				'sql' => true,
+				'upload' => array('php', 'phtml', 'phar', 'jsp', 'jspx', 'asp', 'aspx'),
+				'sensitive' => array('vcs', 'env'),
+			),
+		);
+	}
+
+	/**
+	 * 防 CC 挑战页（与 anticc.ctl.php redirect 模式同款）。
+	 * 刻意不含 ]]>，可安全经过 Access 的 CDATA 终止符检查。
+	 */
+	public function challengeHtml()
+	{
+		return "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: keep-alive\r\nCache-Control: no-cache,no-store\r\n\r\n<html id='anticc_redirect'><body><script language='javascript'>{{revert:cbk_var}};cbk_defender_{{session_key}}=cbk_var;cbk_var='';window.location=cbk_defender_{{session_key}};</script></body></html>";
+	}
+
+	/**
+	 * SQL 注入参数正则（由 mark_param 对 GET/POST 参数值匹配）。
+	 * 属性值不含引号/尖括号/&/]]>，可安全经 Access 写入 XML。
+	 */
+	public function sqlPattern()
+	{
+		$alts = array(
+			'union([[:space:]]+all)?[[:space:]]+select',
+			'select[[:space:]].{0,120}[[:space:]]+from[[:space:]]',
+			'insert[[:space:]]+into',
+			'update[[:space:]].{0,80}[[:space:]]+set[[:space:]]',
+			'delete[[:space:]]+from',
+			'drop[[:space:]]+table',
+			'alter[[:space:]]+table',
+			'truncate[[:space:]]+table',
+			'information_schema',
+			'load_file[[:space:]]*\(',
+			'into[[:space:]]+outfile',
+			'sleep[[:space:]]*\([0-9]',
+			'benchmark[[:space:]]*\(',
+			'xp_cmdshell',
+			'waitfor[[:space:]]+delay',
+			'pg_sleep[[:space:]]*\(',
+		);
+
+		return '.*(' . implode('|', $alts) . ').*';
+	}
+
+	private function validVhost($vhost)
+	{
+		if (!is_string($vhost)) {
+			return false;
+		}
+
+		$vhost = trim($vhost);
+
+		if ($vhost === '' || strlen($vhost) > 100 || strpos($vhost, '..') !== false
+			|| strpos($vhost, '/') !== false || strpos($vhost, '\\') !== false
+			|| strpos($vhost, "\0") !== false) {
+			return false;
+		}
+
+		return preg_match('/^[A-Za-z0-9_@.\-]+$/', $vhost) === 1;
+	}
+
+	private function failResult($vhost, $mode, $error)
+	{
+		return array(
+			'ok' => false,
+			'changed' => false,
+			'vhost' => is_scalar($vhost) ? strval($vhost) : '',
+			'mode' => is_scalar($mode) ? strval($mode) : '',
+			'features' => array(),
+			'errors' => array($error),
+		);
+	}
+
+	private function ensureTable($access, &$tableMap, $table, &$errors)
+	{
+		if (isset($tableMap[$table])) {
+			return true;
+		}
+
+		if (!$access->addTable($table)) {
+			$errors[] = '创建访问表失败: ' . $table;
+			return false;
+		}
+
+		$tableMap[$table] = true;
+		return true;
+	}
+
+	/**
+	 * 挂载某表到 BEGIN，返回状态：
+	 *   'exists' 已挂载；'added' 本次新增；false 失败（已写入 errors）。
+	 */
+	private function ensureMount($access, $table, &$errors)
+	{
+		if ($access->findChain(self::TABLE_BEGIN, $table)) {
+			return 'exists';
+		}
+
+		$ok = $access->addChain(self::TABLE_BEGIN, array(
+			'action' => 'table:' . $table,
+			'name' => $table,
+		));
+
+		if (!$ok) {
+			$errors[] = '挂载访问表失败: ' . $table;
+			return false;
+		}
+
+		return 'added';
+	}
+
+	private function applyFeatureState(&$res, $feature, $state)
+	{
+		$res['features'][$feature] = $state;
+
+		if ($state === 'applied') {
+			$res['changed'] = true;
+		}
+		else if ($state === 'failed') {
+			$res['ok'] = false;
+		}
+	}
+
+	/**
+	 * 为单个站点应用安全预设（幂等）。
+	 *
+	 * @param string $vhost 站点名
+	 * @param string $mode  strict|balanced
+	 * @return array ok/changed/vhost/mode/features/errors
+	 */
+	public function applyToVhost($vhost, $mode = self::MODE_STRICT)
+	{
+		$vhost = is_string($vhost) ? trim($vhost) : '';
+		$mode = strtolower(trim(is_scalar($mode) ? strval($mode) : ''));
+
+		if (!$this->validVhost($vhost)) {
+			return $this->failResult($vhost, $mode, '非法站点名');
+		}
+
+		$presets = $this->presets();
+
+		if (!isset($presets[$mode])) {
+			return $this->failResult($vhost, $mode, '未知预设模式: ' . $mode);
+		}
+
+		$cfg = $presets[$mode];
+		$res = array(
+			'ok' => true,
+			'changed' => false,
+			'vhost' => $vhost,
+			'mode' => $mode,
+			'features' => array(),
+			'errors' => array(),
+		);
+
+		load_lib('pub:access');
+		$access = new Access($vhost);
+		$tables = $access->listTable();
+		$tableMap = array();
+
+		if (is_array($tables)) {
+			foreach ($tables as $t) {
+				if (is_scalar($t)) {
+					$tableMap[strval($t)] = true;
+				}
+			}
+		}
+
+		/* ── 1. 防 CC ─────────────────────────────────────────── */
+		$ccErrors = array();
+		$ccAdded = false;
+
+		if (!$access->findChain(self::TABLE_CC, self::TABLE_CC)) {
+			if ($this->ensureTable($access, $tableMap, self::TABLE_CC, $ccErrors)) {
+				$ccModels = array(
+					'mark_anti_cc' => array(
+						'request' => intval($cfg['cc']['request']),
+						'second' => intval($cfg['cc']['second']),
+						'wl' => 1,
+						'fix_url' => 1,
+						'skip_cache' => 1,
+						'msg' => $this->challengeHtml(),
+					),
+					'acl_file_ext' => array(
+						'revers' => 1,
+						'icase' => 1,
+						'split' => '|',
+						'v' => self::STATIC_EXTS,
+					),
+				);
+
+				if ($access->addChain(self::TABLE_CC, array('action' => 'continue', 'name' => self::TABLE_CC), $ccModels)) {
+					$ccAdded = true;
+				}
+				else {
+					$ccErrors[] = '防CC规则写入失败';
+				}
+			}
+		}
+		else {
+			$ccAdded = false;
+		}
+
+		$ccOk = empty($ccErrors);
+
+		if ($ccOk) {
+			$mount = $this->ensureMount($access, self::TABLE_CC, $ccErrors);
+
+			if ($mount === false) {
+				$ccOk = false;
+			}
+			else if ($mount === 'added') {
+				$ccAdded = true;
+			}
+		}
+
+		if (!$ccOk) {
+			$res['errors'] = array_merge($res['errors'], $ccErrors);
+			$this->applyFeatureState($res, 'anticc', 'failed');
+		}
+		else {
+			$this->applyFeatureState($res, 'anticc', $ccAdded ? 'applied' : 'skipped');
+		}
+
+		/* ── 2. 防 SQL 注入（mark_param）───────────────────────── */
+		$sqlErrors = array();
+		$sqlAdded = false;
+
+		if (!empty($cfg['sql'])) {
+			if ($this->ensureTable($access, $tableMap, self::TABLE_SQL, $sqlErrors)) {
+				if (!$access->findChain(self::TABLE_SQL, self::CHAIN_SQL)) {
+					$sqlModels = array(
+						'mark_param' => array(
+							'value' => $this->sqlPattern(),
+							'charset' => 'utf-8',
+							'get' => 1,
+							'post' => 1,
+							'icase' => 1,
+						),
+					);
+
+					if ($access->addChain(self::TABLE_SQL, array(
+						'action' => 'deny',
+						'name' => self::CHAIN_SQL,
+					), $sqlModels)) {
+						$sqlAdded = true;
+					}
+					else {
+						$sqlErrors[] = 'SQL 注入拦截规则写入失败';
+					}
+				}
+
+				if (empty($sqlErrors)) {
+					$mount = $this->ensureMount($access, self::TABLE_SQL, $sqlErrors);
+
+					if ($mount === false) {
+						$sqlErrors[] = '挂载 SQL 注入拦截表失败';
+					}
+					else if ($mount === 'added') {
+						$sqlAdded = true;
+					}
+				}
+			}
+		}
+
+		if (!empty($sqlErrors)) {
+			$res['errors'] = array_merge($res['errors'], $sqlErrors);
+			$this->applyFeatureState($res, 'sql', 'failed');
+		}
+		else {
+			$this->applyFeatureState($res, 'sql', $sqlAdded ? 'applied' : 'skipped');
+		}
+
+		/* ── 3. 防木马上传（mark_post_file）────────────────────── */
+		$upErrors = array();
+		$upAdded = false;
+
+		if ($this->ensureTable($access, $tableMap, self::TABLE_UPLOAD, $upErrors)) {
+			if (!$access->findChain(self::TABLE_UPLOAD, self::CHAIN_UPLOAD)) {
+				$exts = isset($cfg['upload']) && is_array($cfg['upload']) ? $cfg['upload'] : array();
+				$pattern = '\\.(' . implode('|', array_map('strval', $exts)) . ')$';
+
+				if ($access->addChain(self::TABLE_UPLOAD, array(
+					'action' => 'deny',
+					'name' => self::CHAIN_UPLOAD,
+				), array('mark_post_file' => array('filename' => $pattern, 'icase' => 1)))) {
+					$upAdded = true;
+				}
+				else {
+					$upErrors[] = '危险上传拦截规则写入失败';
+				}
+			}
+
+			if (empty($upErrors)) {
+				$mount = $this->ensureMount($access, self::TABLE_UPLOAD, $upErrors);
+
+				if ($mount === false) {
+					$upErrors[] = '挂载上传拦截表失败';
+				}
+				else if ($mount === 'added') {
+					$upAdded = true;
+				}
+			}
+		}
+
+		if (!empty($upErrors)) {
+			$res['errors'] = array_merge($res['errors'], $upErrors);
+			$this->applyFeatureState($res, 'upload', 'failed');
+		}
+		else {
+			$this->applyFeatureState($res, 'upload', $upAdded ? 'applied' : 'skipped');
+		}
+
+		/* ── 4. 敏感路径拒绝（.git/.svn/.hg/.env/备份后缀）──────── */
+		$denyRules = array(
+			'vcs' => array('chain' => self::CHAIN_VCS, 'feature' => 'vcs', 'path' => '^/\\.(git|svn|hg)(/|$)'),
+			'env' => array('chain' => self::CHAIN_ENV, 'feature' => 'env', 'path' => '(^|/)\\.env(\\.|$)'),
+			'backup' => array('chain' => self::CHAIN_BACKUP, 'feature' => 'backup', 'path' => '\\.(bak|old|orig|swp|swo|sql)$'),
+		);
+		$enabledSensitive = isset($cfg['sensitive']) && is_array($cfg['sensitive']) ? $cfg['sensitive'] : array();
+
+		if (!empty($enabledSensitive)) {
+			$denyErrors = array();
+
+			if (!$this->ensureTable($access, $tableMap, self::TABLE_DENY, $denyErrors)) {
+				foreach ($enabledSensitive as $key) {
+					if (isset($denyRules[$key])) {
+						$res['features'][$denyRules[$key]['feature']] = 'failed';
+						$res['ok'] = false;
+					}
+				}
+				$res['errors'] = array_merge($res['errors'], $denyErrors);
+			}
+			else {
+				foreach ($enabledSensitive as $key) {
+					if (!isset($denyRules[$key])) {
+						continue;
+					}
+
+					$rule = $denyRules[$key];
+					$oneErrors = array();
+					$oneAdded = false;
+
+					if (!$access->findChain(self::TABLE_DENY, $rule['chain'])) {
+						if ($access->addChain(self::TABLE_DENY, array(
+							'action' => 'deny',
+							'name' => $rule['chain'],
+						), array('acl_reg_path' => array('path' => $rule['path'], 'nc' => 1)))) {
+							$oneAdded = true;
+						}
+						else {
+							$oneErrors[] = '敏感路径规则写入失败: ' . $rule['feature'];
+						}
+					}
+
+					if (empty($oneErrors)) {
+						$mount = $this->ensureMount($access, self::TABLE_DENY, $oneErrors);
+
+						if ($mount === false) {
+							$oneErrors[] = '挂载敏感路径拦截表失败';
+						}
+						else if ($mount === 'added') {
+							$oneAdded = true;
+						}
+					}
+
+					if (!empty($oneErrors)) {
+						$res['errors'] = array_merge($res['errors'], $oneErrors);
+						$this->applyFeatureState($res, $rule['feature'], 'failed');
+					}
+					else {
+						$this->applyFeatureState($res, $rule['feature'], $oneAdded ? 'applied' : 'skipped');
+					}
+				}
+			}
+		}
+
+		if ($res['changed']) {
+			apicall('vhost', 'updateVhostSyncseq', array($vhost));
+		}
+
+		return $res;
+	}
+
+	/**
+	 * 对全部非 CDN 站点应用预设并汇总结果。
+	 *
+	 * @param string $mode strict|balanced
+	 * @return array success/mode/total/sites_ok/sites_failed/features_applied/features_skipped/errors
+	 */
+	public function applyAll($mode = self::MODE_STRICT)
+	{
+		$mode = strtolower(trim(is_scalar($mode) ? strval($mode) : ''));
+		$presets = $this->presets();
+
+		if (!isset($presets[$mode])) {
+			return array(
+				'success' => false, 'mode' => $mode, 'total' => 0,
+				'sites_ok' => 0, 'sites_failed' => 0,
+				'features_applied' => 0, 'features_skipped' => 0,
+				'errors' => array('未知预设模式: ' . $mode),
+			);
+		}
+
+		$rows = daocall('vhost', 'listVhostNotcdn', array('@', array('name')));
+
+		if (!is_array($rows)) {
+			return array(
+				'success' => false, 'mode' => $mode, 'total' => 0,
+				'sites_ok' => 0, 'sites_failed' => 0,
+				'features_applied' => 0, 'features_skipped' => 0,
+				'errors' => array('读取站点列表失败'),
+			);
+		}
+
+		$names = array();
+
+		foreach ($rows as $row) {
+			if (!is_array($row) || !isset($row['name']) || !is_scalar($row['name'])) {
+				continue;
+			}
+
+			$name = trim(strval($row['name']));
+
+			if ($name === '' || substr($name, 0, 1) === '@' || isset($names[$name])) {
+				continue;
+			}
+
+			$names[$name] = true;
+		}
+
+		$total = count($names);
+		$sitesOk = 0;
+		$sitesFailed = 0;
+		$applied = 0;
+		$skipped = 0;
+		$errors = array();
+
+		foreach (array_keys($names) as $name) {
+			$one = $this->applyToVhost($name, $mode);
+
+			if (!empty($one['ok'])) {
+				++$sitesOk;
+			}
+			else {
+				++$sitesFailed;
+				$errors[] = $name . ': ' . implode('; ', $one['errors']);
+			}
+
+			if (isset($one['features']) && is_array($one['features'])) {
+				foreach ($one['features'] as $state) {
+					if ($state === 'applied') {
+						++$applied;
+					}
+					else if ($state === 'skipped') {
+						++$skipped;
+					}
+				}
+			}
+		}
+
+		return array(
+			'success' => $sitesFailed === 0,
+			'mode' => $mode,
+			'total' => $total,
+			'sites_ok' => $sitesOk,
+			'sites_failed' => $sitesFailed,
+			'features_applied' => $applied,
+			'features_skipped' => $skipped,
+			'errors' => $errors,
+		);
+	}
+
+	/**
+	 * 新建站点后调用：后台已启用 strict/balanced 预设则自动套用。
+	 * 失败返回 enabled=true、ok=false，由调用方记录告警但不阻断建站。
+	 */
+	public function applyForNewVhost($vhost)
+	{
+		$mode = daocall('setting', 'get', array('security_preset_mode'));
+		$mode = strtolower(trim(is_scalar($mode) ? strval($mode) : ''));
+		$presets = $this->presets();
+
+		if (!isset($presets[$mode])) {
+			return array(
+				'enabled' => false,
+				'ok' => true,
+				'changed' => false,
+				'vhost' => is_scalar($vhost) ? strval($vhost) : '',
+				'mode' => $mode,
+				'features' => array(),
+				'errors' => array(),
+			);
+		}
+
+		$res = $this->applyToVhost($vhost, $mode);
+		$res['enabled'] = true;
+		return $res;
+	}
+}

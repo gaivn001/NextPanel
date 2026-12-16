@@ -2,25 +2,144 @@
 needRole('admin');
 class SecurityControl extends Control
 {
+	/** @var string|null applyPreset() 传入的页面提示（避免释放会话锁后再写 $_SESSION） */
+	private $panelMsg = null;
+
 	/**
 	 *2013-5-21
 	 */
 	public function addFrom()
 	{
+		$msg = '';
+
 		if (ep_request_str('success') === '1') {
-			$this->_tpl->assign('msg', '更新设置成功');
+			$msg = '更新设置成功';
 		}
 		else if (!empty($_REQUEST['error'])) {
-			$this->_tpl->assign('msg', '保存安全设置失败：' . htmlspecialchars(ep_request_str('error')) . '（数据库写入异常）');
+			$msg = '保存安全设置失败：' . htmlspecialchars(ep_request_str('error')) . '（数据库写入异常）';
 		}
 
-		if (!function_exists('imageCreate')) {
-			$this->_tpl->assign('msg', 'php的gd扩展未打开,不能使用图片码验证功能');
+		if ($this->panelMsg !== null) {
+			$msg = $this->panelMsg;
 		}
+
+		if (!function_exists('imageCreate') && $msg === '') {
+			$msg = 'php的gd扩展未打开,不能使用图片码验证功能';
+		}
+
+		$this->_tpl->assign('msg', $msg);
 
 		$setting = daocall('setting', 'getAll', array());
+
+		if (!is_array($setting)) {
+			$setting = array();
+		}
+
 		$this->_tpl->assign('setting', $setting);
+
+		$mode = isset($setting['security_preset_mode']) ? strtolower(trim(strval($setting['security_preset_mode']))) : '';
+
+		if (!in_array($mode, array('strict', 'balanced', 'off'), true)) {
+			$mode = '';
+		}
+
+		$presetTime = isset($setting['security_preset_time']) ? intval($setting['security_preset_time']) : 0;
+		$this->_tpl->assign('preset_mode', $mode);
+		$this->_tpl->assign('preset_label', $mode === 'strict' ? '严格防御（默认）' : ($mode === 'balanced' ? '均衡防护' : ''));
+		$this->_tpl->assign('preset_recommended', 'strict');
+		$this->_tpl->assign('preset_applied', ($mode === 'strict' || $mode === 'balanced') ? 1 : 0);
+		$this->_tpl->assign('preset_time', $presetTime);
+		$this->_tpl->assign('preset_time_text', $presetTime > 0 ? date('Y-m-d H:i:s', $presetTime) : '');
+
 		return $this->_tpl->fetch('security/add.html');
+	}
+
+	/**
+	 * 一键预设安全保护（默认严格防御 DDoS/CC/注入/上传/敏感路径）。
+	 *
+	 * 应用严格/均衡档时逐个非 CDN 站点写入访问控制链，并将档位保存到
+	 * setting 表让后续新建站点自动套用；off 仅关闭“新站点自动套用”，
+	 * 不破坏已有站点规则（避免误删管理员手工调过的防护链）。
+	 */
+	public function applyPreset()
+	{
+		$this->require_post();
+		// 逐站点调用 WHM 写入访问链可能较慢，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
+
+		$mode = strtolower(ep_request_str('mode', 'strict'));
+
+		if (!in_array($mode, array('strict', 'balanced', 'off'), true)) {
+			$mode = 'strict';
+		}
+
+		$now = time();
+
+		if ($mode === 'off') {
+			$failed = daocall('setting', 'addMany', array(array(
+				'security_preset_mode' => 'off',
+				'security_preset_time' => $now,
+			)));
+
+			audit('security', 'preset', 'off', $failed === true ? 'success' : 'error', array());
+
+			if ($failed !== true) {
+				$this->panelMsg = '关闭预设安全保护失败：数据库写入异常';
+				return $this->addFrom();
+			}
+
+			$this->panelMsg = '已关闭预设安全保护：新站点不再自动应用预设，既有站点规则保持不变。';
+			return $this->addFrom();
+		}
+
+		@set_time_limit(0);
+		$res = apicall('secpreset', 'applyAll', array($mode));
+
+		if (!is_array($res) || !array_key_exists('success', $res)) {
+			audit('security', 'preset', $mode, 'error', array('reason' => 'api_unavailable'));
+			$this->panelMsg = '应用安全预设失败：预设服务不可用或站点列表读取失败';
+			return $this->addFrom();
+		}
+
+		$failed = daocall('setting', 'addMany', array(array(
+			'security_preset_mode' => $mode,
+			'security_preset_time' => $now,
+		)));
+
+		$sitesOk = isset($res['sites_ok']) ? intval($res['sites_ok']) : 0;
+		$sitesFailed = isset($res['sites_failed']) ? intval($res['sites_failed']) : 0;
+		$applied = isset($res['features_applied']) ? intval($res['features_applied']) : 0;
+		$skipped = isset($res['features_skipped']) ? intval($res['features_skipped']) : 0;
+		$errors = isset($res['errors']) && is_array($res['errors']) ? $res['errors'] : array();
+		$success = !empty($res['success']) && $failed === true;
+
+		audit('security', 'preset', $mode, $success ? 'success' : 'error', array(
+			'sites_ok' => $sitesOk,
+			'sites_failed' => $sitesFailed,
+			'features_applied' => $applied,
+			'features_skipped' => $skipped,
+		));
+
+		if ($failed !== true) {
+			$this->panelMsg = '预设规则已下发，但策略保存失败（数据库写入异常），新站点不会自动套用。';
+			return $this->addFrom();
+		}
+
+		$label = $mode === 'strict' ? '严格防御' : '均衡防护';
+		$msg = '已应用“' . $label . '”安全预设：' . $sitesOk . ' 个站点成功';
+
+		if ($sitesFailed > 0) {
+			$msg .= $sitesOk === 0 ? '，' . $sitesFailed . ' 个站点全部失败' : '，' . $sitesFailed . ' 个站点部分失败';
+		}
+
+		$msg .= '（新增防护链 ' . $applied . ' 项，已存在跳过 ' . $skipped . ' 项），后续新建站点自动套用。';
+
+		if (!empty($errors)) {
+			$msg .= ' 失败详情：' . implode('；', array_slice($errors, 0, 5));
+		}
+
+		$this->panelMsg = $msg;
+		return $this->addFrom();
 	}
 
 	/**
