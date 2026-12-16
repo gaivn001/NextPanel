@@ -125,6 +125,17 @@ class SettingControl extends Control
 		}
 
 		$save_failed = '';
+		/* 可靠性 + 低负载：整批设置在单个事务内写入。中途某项校验/写库失败时
+		 * 回滚已写入的前几项，避免「界面提示保存失败、配置已半生效」；全部成功
+		 * 只提交一次，减少多次 SQLite 自动提交开销。数据库不支持事务时退回旧行为。 */
+		$in_tx = false;
+
+		try {
+			$in_tx = (bool) daocall('setting', 'begin', array());
+		}
+		catch (Throwable $e) {
+			$in_tx = false;
+		}
 
 		foreach ($names as $name) {
 			if (!is_string($name) || !isset($GLOBALS['settingrule'][$sub][$name]) || !is_array($GLOBALS['settingrule'][$sub][$name])) {
@@ -146,6 +157,15 @@ class SettingControl extends Control
 			$ret = apicall('tplenv', 'checkEnv', array($name, $value, $GLOBALS['settingrule'][$sub]));
 
 			if ($ret != ENV_CHECK_SUCCESS) {
+				if ($in_tx) {
+					try {
+						daocall('setting', 'rollBack', array());
+					}
+					catch (Throwable $e) {
+					}
+					$in_tx = false;
+				}
+
 				// 语言包可选，缺失时回退为配置键名，避免提示里出现空标签。
 				$locale = ep_locale();
 				$label = isset($GLOBALS['lang'][$locale][$name]) ? $GLOBALS['lang'][$locale][$name] : $name;
@@ -158,7 +178,44 @@ class SettingControl extends Control
 			// 数据库写入失败时原实现继续循环并最终提示成功，设置实际仍是旧值。
 			if (!daocall('setting', 'add', array($name, $value))) {
 				$save_failed = $name;
+
+				if ($in_tx) {
+					try {
+						daocall('setting', 'rollBack', array());
+					}
+					catch (Throwable $e) {
+					}
+					$in_tx = false;
+				}
+
 				break;
+			}
+		}
+
+		if ($in_tx) {
+			try {
+				if (daocall('setting', 'commit', array()) === false) {
+					if ($save_failed === '') {
+						$save_failed = '事务提交失败';
+					}
+
+					try {
+						daocall('setting', 'rollBack', array());
+					}
+					catch (Throwable $e) {
+					}
+				}
+			}
+			catch (Throwable $e) {
+				if ($save_failed === '') {
+					$save_failed = '事务提交失败';
+				}
+
+				try {
+					daocall('setting', 'rollBack', array());
+				}
+				catch (Throwable $e2) {
+				}
 			}
 		}
 

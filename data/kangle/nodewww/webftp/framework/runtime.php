@@ -1748,18 +1748,46 @@ function ep_api_nonce_db_consume($nonce, $ttl)
 	}
 
 	try {
-		$db = db_connectx($dsn);
+		/* 低负载优化：复用 DAO 已建立的默认库连接。api/index.php 在验签前会先读
+		 * setting 表并建好 $GLOBALS['dbs']['vhs']；旧实现这里再 db_connectx() 新开
+		 * 一条 PDO，并重复执行 busy_timeout / WAL / secure_delete 与文件权限保护。
+		 * 仅当 DSN 与 DAO 的 vhs.db 完全一致且当前不在事务中时复用，否则仍走
+		 * db_connectx() 兜底。复用时不修改共享连接的 ERRMODE，下面同时兼容
+		 * SILENT（PHP 7.4 默认）与 EXCEPTION（PHP 8 默认）两种错误模式。 */
+		$db = null;
+		$safe_dir = isset($GLOBALS['safe_dir']) ? strval($GLOBALS['safe_dir']) : '';
+		$shared = isset($GLOBALS['dbs']['vhs']) ? $GLOBALS['dbs']['vhs'] : null;
+
+		if ($shared instanceof PDO
+			&& $safe_dir !== ''
+			&& $dsn === 'sqlite:' . $safe_dir . 'vhs.db'
+			&& !$shared->inTransaction()) {
+			$db = $shared;
+		}
+		else {
+			$db = db_connectx($dsn);
+		}
 
 		if (!$db) {
 			return null;
 		}
 
-		$db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-
-		// 建表失败（只读库 / 无 DDL 权限）时由外层 catch 回退到本地缓存，
+		// 建表失败（只读库 / 无 DDL 权限）时回退到本地缓存，
 		// 不因为「防重放基础设施不可用」而拒绝所有合法 API 请求。
 		if (!$table_ready) {
-			$db->exec('CREATE TABLE IF NOT EXISTS ep_api_nonce (nonce_hash CHAR(64) NOT NULL PRIMARY KEY, created_at BIGINT NOT NULL)');
+			$ok = true;
+
+			try {
+				$ok = $db->exec('CREATE TABLE IF NOT EXISTS ep_api_nonce (nonce_hash CHAR(64) NOT NULL PRIMARY KEY, created_at BIGINT NOT NULL)');
+			}
+			catch (PDOException $e) {
+				$ok = false;
+			}
+
+			if ($ok === false) {
+				return null;
+			}
+
 			$table_ready = true;
 		}
 
@@ -1768,11 +1796,32 @@ function ep_api_nonce_db_consume($nonce, $ttl)
 		// 低频清理，避免判重表无限增长。
 		if (($now % 17) === 0) {
 			$st = $db->prepare('DELETE FROM ep_api_nonce WHERE created_at < ?');
-			$st->execute(array($now - $ttl));
+
+			if ($st === false || $st->execute(array($now - $ttl)) === false) {
+				return null;
+			}
 		}
 
 		$st = $db->prepare('INSERT INTO ep_api_nonce (nonce_hash, created_at) VALUES (?, ?)');
-		$st->execute(array(hash('sha256', $nonce), $now));
+
+		if ($st === false) {
+			return null;
+		}
+
+		$ok = $st->execute(array(hash('sha256', $nonce), $now));
+
+		if ($ok === false) {
+			$info = $st->errorInfo();
+			$sqlstate = is_array($info) && isset($info[0]) ? strval($info[0]) : '';
+			$driver = is_array($info) && isset($info[1]) ? intval($info[1]) : 0;
+
+			// 唯一键冲突：SQLite driver code 19（SQLSTATE 23000）；MySQL 1062 同为 23000。
+			if ($sqlstate === '23000' || $driver === 19) {
+				return true;
+			}
+
+			return null;
+		}
 
 		return false;
 	}

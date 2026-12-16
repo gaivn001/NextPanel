@@ -26,6 +26,12 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 低负载 + 高并发：API 防重放 nonce 写入复用 DAO 已建立的 `$dbs['vhs']` 连接，
+  仅当默认库 DSN 与 `vhs.db` 一致且不在事务中时复用；旧实现每个 API 请求在已读
+  setting 表后再 `db_connectx()` 新开一条 PDO，重复执行 busy_timeout / WAL /
+  secure_delete 与文件权限保护。复用时不修改共享连接 ERRMODE，同时兼容
+  PHP 7.4 SILENT 与 PHP 8 EXCEPTION 错误模式下的唯一键冲突判定。
+  `api_nonce_reuse_test` 为 `PASS=8 FAIL=0`。
 - 低负载：证书 API 按域名定位站点（`api/control/cert.ctl.php::resolveVhost`）改用
   `vhostinfo.getDomainMap()` 一次批量取回候选站点绑定域名，替换外层遍历所有站点、
   内层逐站点 `getDomain()` 的 N+1 查询；多站点环境下单次证书请求从 N 次 SQLite
@@ -67,6 +73,11 @@
   避免每请求 `file()` 读盘，文件变更后自动刷新。
 
 ### Fixed
+- 批量保存系统设置改为单事务：旧实现逐项 `daocall('setting','add')` 独立提交，
+  第 N 项写库或环境校验失败时前 N-1 项已落库并写入 `setting.cfg.php`，界面提示
+  保存失败但配置已半生效。现在成功时只提交一次（减少多次 SQLite 提交开销），
+  中途失败或提交失败均回滚整批；数据库不支持事务时退回旧行为。
+  `setting_set_atomic_test` 旧实现 RED 为 `PASS=11 FAIL=6`，修复后 `PASS=17 FAIL=0`。
 - 退出登录后首次提交登录表单被 CSRF 守卫 403 拒绝。两端 `logout()` 原先在
   `session_unset()` 后调用 `session_destroy()`，随即渲染登录页——此时会话状态
   已是 `PHP_SESSION_NONE`，登录页 `csrf_token()` 现场生成的隐藏域 token 只写进
