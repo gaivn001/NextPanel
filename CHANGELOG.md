@@ -185,6 +185,13 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：预设版本号固定为 V1（规则指纹自动刷新）、CC Unicode 点号绕过与 dns:// JNDI/SSRF：
+  - Web/CDN 预设版本标记改为固定 `secpreset_version_v1` / `secpreset_cdn_version_v1`，后续不再递增版本号；
+    新增 `rulesFingerprint()`/`rulesMetaName()` 以预设实现文件摘要生成规则指纹，旧站点在版本号保持 V1
+    的情况下仍会因指纹缺失自动 `editChain` 刷新既有链并触发同步。
+  - Web 防 CC `secpreset_cc_pathinfo_v1` 补丁扩展匹配 Unicode 点号编码 `%u002e`/`%uff0e`。
+  - Web/CDN `exploitPattern()` 的 JNDI/SSRF 协议集合补充 `dns://`。
+  - 回归：`security_preset_test` 169 PASS、`security_preset_ext_test` 116 PASS。
 - 安全保护：MySQL 版本注释绕过、孤立 CR/LF 头注入、PowerShell -c、服务配置暴露与面板 COOP：
   - Web `sqlPattern()` 新增 MySQL 版本注释绕过规则（`/*!50000union*/`、`/*!50000or*/`、
     `/*!50000sleep*/` 等），可拦截利用可执行注释拆分关键字的注入载荷。

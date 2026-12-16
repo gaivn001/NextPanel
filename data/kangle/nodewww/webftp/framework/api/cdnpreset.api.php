@@ -22,7 +22,8 @@ class CdnpresetAPI extends API
 	const TABLE_EDGE = '!sec_cdn_edge';
 	const TABLE_EDGE_RESP = '!sec_cdn_edge_resp';
 	const TABLE_EDGE_META = '!sec_cdn_edge_meta';
-	const META_VERSION = 'secpreset_cdn_version_v18';
+	/* 版本号固定为 V1 不再随迭代递增；规则升级通过 rulesFingerprint() 识别。 */
+	const META_VERSION = 'secpreset_cdn_version_v1';
 	const CHAIN_METHOD_PREFIX = 'secpreset_cdn_method_';
 	const CHAIN_SCANNER = 'secpreset_cdn_scanner_v1';
 	const CHAIN_PATHS = 'secpreset_cdn_paths_v1';
@@ -43,6 +44,20 @@ class CdnpresetAPI extends API
 	const CHAIN_POISON_XPREFIX = 'secpreset_cdn_poison_xprefix_v1';
 	const CHAIN_POISON_XPROTOCOL = 'secpreset_cdn_poison_xprotocol_v1';
 	const CHAIN_POISON_FRONTENDHTTPS = 'secpreset_cdn_poison_frontendhttps_v1';
+
+	public function rulesFingerprint()
+	{
+		$raw = @file_get_contents(__FILE__);
+		if (!is_string($raw)) {
+			$raw = self::META_VERSION . ':' . serialize($this->presets());
+		}
+		return substr(sha1($raw), 0, 16);
+	}
+
+	public function rulesMetaName()
+	{
+		return 'secpreset_cdn_rules_' . $this->rulesFingerprint();
+	}
 
 	public function presets()
 	{
@@ -170,7 +185,7 @@ class CdnpresetAPI extends API
 			'@java\.lang\.[A-Za-z]+@',
 			'(?:gopher|dict)://',
 			'\$\{[^}]{0,120}(?:lower:[a-z]|upper:[a-z]|::-j)',
-			'(?:ldap|ldaps|rmi|iiop)://',
+			'(?:ldap|ldaps|rmi|iiop|dns)://',
 			'(?:powershell|pwsh)[[:space:]]+-(?:e|enc|encodedcommand)[[:space:]]+[[:alnum:]+/=]{16,}',
 			'(?:powershell|pwsh)(?:[[:space:]]+[a-z0-9-]{1,32}){0,8}[[:space:]]+-(?:e|enc|encodedcommand)[[:space:]]+[[:alnum:]+/=]{16,}',
 			'(?:certutil[[:space:]]+-urlcache|bitsadmin[[:space:]]+/transfer)',
@@ -253,7 +268,10 @@ class CdnpresetAPI extends API
 		/* 版本标记表不挂 BEGIN，仅用于升级时识别旧版边缘链并 editChain 刷新。 */
 		$metaErrors = array();
 		$metaOk = $this->ensureTable($access, $tableMap, self::TABLE_EDGE_META, $metaErrors);
-		$edgeNeedRefresh = $metaOk && !$access->findChain(self::TABLE_EDGE_META, self::META_VERSION);
+		$edgeNeedRefresh = $metaOk && (
+			!$access->findChain(self::TABLE_EDGE_META, self::META_VERSION)
+			|| !$access->findChain(self::TABLE_EDGE_META, $this->rulesMetaName())
+		);
 
 		$rules = array();
 
@@ -779,6 +797,20 @@ class CdnpresetAPI extends API
 			}
 			else {
 				$errors[] = '记录 CDN 预设版本标记失败';
+				$failed = true;
+			}
+		}
+
+		$rulesName = $this->rulesMetaName();
+		if (!$failed && $metaOk && !$access->findChain(self::TABLE_EDGE_META, $rulesName)) {
+			if ($access->addChain(self::TABLE_EDGE_META, array(
+				'action' => 'continue',
+				'name' => $rulesName,
+			))) {
+				$out['changed'] = true;
+			}
+			else {
+				$errors[] = '记录 CDN 预设规则指纹失败';
 				$failed = true;
 			}
 		}

@@ -83,9 +83,28 @@ class SecpresetAPI extends API
 	const CHAIN_HTTPS_REDIRECT = 'secpreset_https_redirect_v1';
 	const META_STRICT = 'secpreset_mode_strict_v1';
 	const META_BALANCED = 'secpreset_mode_balanced_v1';
-	const META_VERSION = 'secpreset_version_v18';
+	/* 版本号固定为 V1 不再随迭代递增；规则升级通过 rulesFingerprint() 识别。 */
+	const META_VERSION = 'secpreset_version_v1';
 
 	const STATIC_EXTS = 'css|js|jpg|jpeg|png|gif|ico|svg|webp|woff|woff2|ttf|eot|map';
+
+	/**
+	 * 规则内容指纹：版本号固定 V1，用当前预设实现文件摘要识别规则变化，
+	 * 以便旧站在无需变更版本号的情况下通过 editChain 自动刷新。
+	 */
+	public function rulesFingerprint()
+	{
+		$raw = @file_get_contents(__FILE__);
+		if (!is_string($raw)) {
+			$raw = self::META_VERSION . ':' . serialize($this->presets());
+		}
+		return substr(sha1($raw), 0, 16);
+	}
+
+	public function rulesMetaName()
+	{
+		return 'secpreset_rules_' . $this->rulesFingerprint();
+	}
 
 	/**
 	 * 预设档位定义（strict 为默认严格档）。
@@ -256,7 +275,7 @@ class SecpresetAPI extends API
 			'@java\.lang\.[A-Za-z]+@',
 			'(?:gopher|dict)://',
 			'\$\{[^}]{0,120}(?:lower:[a-z]|upper:[a-z]|::-j)',
-			'(?:ldap|ldaps|rmi|iiop)://',
+			'(?:ldap|ldaps|rmi|iiop|dns)://',
 			'(?:powershell|pwsh)[[:space:]]+-(?:e|enc|encodedcommand)[[:space:]]+[[:alnum:]+/=]{16,}',
 			'(?:powershell|pwsh)(?:[[:space:]]+[a-z0-9-]{1,32}){0,8}[[:space:]]+-(?:e|enc|encodedcommand)[[:space:]]+[[:alnum:]+/=]{16,}',
 			'(?:certutil[[:space:]]+-urlcache|bitsadmin[[:space:]]+/transfer)',
@@ -455,6 +474,19 @@ class SecpresetAPI extends API
 			}
 			else {
 				$errors[] = '记录预设版本标记失败';
+			}
+		}
+
+		$rulesName = $this->rulesMetaName();
+		if (empty($errors) && !$access->findChain(self::TABLE_META, $rulesName)) {
+			if ($access->addChain(self::TABLE_META, array(
+				'action' => 'continue',
+				'name' => $rulesName,
+			))) {
+				$res['changed'] = true;
+			}
+			else {
+				$errors[] = '记录预设规则指纹失败';
 			}
 		}
 
@@ -758,11 +790,13 @@ class SecpresetAPI extends API
 
 		$currentMarker = $this->currentPresetMarker($access, $tableMap);
 		$modeChanged = ($currentMarker !== $mode);
-		/* 版本标记缺失说明站点由旧版预设下发（或从未应用）：需要将既有预设链
-		 * 通过 editChain 刷新到当前规则内容，否则新增/调整的规则不会生效。 */
+		/* 版本标记或规则指纹缺失说明站点由旧版预设下发（或从未应用）：需要将
+		 * 既有预设链通过 editChain 刷新到当前规则内容，否则新增/调整规则不会生效。 */
 		$hasVersion = isset($tableMap[self::TABLE_META])
 			&& $access->findChain(self::TABLE_META, self::META_VERSION);
-		$needRefresh = !$hasVersion;
+		$hasRules = isset($tableMap[self::TABLE_META])
+			&& $access->findChain(self::TABLE_META, $this->rulesMetaName());
+		$needRefresh = !$hasVersion || !$hasRules;
 		// 模式切换或版本升级时预设管理的独立链（上传/频控等）必须原子更新；
 		// !anticc 与用户面板共用同名链，仅在确有预设标记时更新，
 		// 避免首次应用覆盖站点既有的自定义 CC 配置。
@@ -799,7 +833,7 @@ class SecpresetAPI extends API
 			'v' => self::STATIC_EXTS,
 		);
 		$ccPathModels['acl_reg_path'] = array(
-			'path' => '(?:\\.|%2e|%252e)(php[0-9]?|phtml|phtm|pht|phps|phar|jsp|jspx|jspf|asp|aspx|asa|cer|cdx|shtml|shtm|cgi|pl|py|sh|bash|exe|bat|cmd|ps1|war)(?:/|%2f|%5c|%252f|%255c|;|%3b|%3f|%23|%2e|%00|\\.|\\\\|$)',
+			'path' => '(?:\\.|%2e|%252e|%u002e|%uff0e)(php[0-9]?|phtml|phtm|pht|phps|phar|jsp|jspx|jspf|asp|aspx|asa|cer|cdx|shtml|shtm|cgi|pl|py|sh|bash|exe|bat|cmd|ps1|war)(?:/|%2f|%5c|%252f|%255c|;|%3b|%3f|%23|%2e|%00|\\.|\\\\|$)',
 			'nc' => 1,
 		);
 		$ccExists = $access->findChain(self::TABLE_CC, self::TABLE_CC);
