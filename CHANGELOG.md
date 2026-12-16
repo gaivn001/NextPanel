@@ -7,6 +7,22 @@
 ## [Unreleased]
 
 ### Added
+- 安全：预设深化抗污染/抗劫持（X-Forwarded-Host 校验、编码路径穿越、双扩展名上传与路径 SQL 注入）：
+  - `X-Forwarded-Host` 污染校验：Web 预设在 `!sec_preset_deny` 新增
+    `secpreset_poison_xfwdhost_v1`（双模型 AND：请求头存在且不匹配绑定域名白名单才拒绝，
+    请求头缺失直接放行），阻断伪造转发 Host 污染绝对 URL/缓存键/路由；域名变更时
+    `refreshHostGuard()` 同步刷新/移除该链，通配域名或无绑定域名站点跳过避免误封。
+  - 上传规则加固：`mark_post_file` 正则扩展为匹配脚本后缀后的尾点、空格、`%` 与任意
+    双扩展名（`shell.php.` / `shell.php ` / `shell.php.jpg` / `shell.php%00.jpg` 均拒绝），
+    同时保持普通静态文件放行。
+  - 路径穿越规则加固：Web `path_guard` 与 CDN 边缘 `paths` 新增混合/双重编码穿越特征
+    （`(%2e|.){2}` 段、`%252e`、`%2e%2f`、`%2e%5c`、`%2f%2e`、`%5c%2e`），
+    防止 URL 解码差异绕过敏感路径规则。
+  - URL 路径 SQL 注入：`!anti_sql` 新增 `secpreset_sql_path_v1`（`acl_reg_path`），
+    覆盖直接拼入路径的 SQL 注入探测。
+  - 预设版本标记升级为 `secpreset_version_v3` / `secpreset_cdn_version_v3`：旧版本下发
+    站点/边缘节点再次应用时通过 `editChain` 自动刷新上传/路径/边缘等既有链内容。
+  - 回归：`security_preset_test` 86 PASS、`security_preset_ext_test` 51 PASS。
 - 安全：预设深化请求头 SQL 注入扫描，宿主严格基线新增 ARP 抗污染加固：
   - Web 预设 `!anti_sql` 在 Cookie SQL 扫描之外新增 `Referer`、`User-Agent`、
     `X-Forwarded-For` 三个请求头的 SQL 注入扫描链（`secpreset_sql_referer_v1` /

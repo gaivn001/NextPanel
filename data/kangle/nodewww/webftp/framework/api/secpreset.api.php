@@ -46,12 +46,14 @@ class SecpresetAPI extends API
 	const CHAIN_POISON_XMETHOD2 = 'secpreset_poison_xmethod2_v1';
 	const CHAIN_POISON_XHTTPMETHOD = 'secpreset_poison_xhttpmethod_v1';
 	const CHAIN_POISON_XORIGHOST = 'secpreset_poison_xorighost_v1';
+	const CHAIN_POISON_XFWDHOST = 'secpreset_poison_xfwdhost_v1';
 	const CHAIN_PARAM_COUNT = 'secpreset_param_count_v1';
 	const CHAIN_PARAM_NAME = 'secpreset_sql_name_v1';
 	const CHAIN_SQL_COOKIE = 'secpreset_sql_cookie_v1';
 	const CHAIN_SQL_REFERER = 'secpreset_sql_referer_v1';
 	const CHAIN_SQL_UA = 'secpreset_sql_ua_v1';
 	const CHAIN_SQL_XFF = 'secpreset_sql_xff_v1';
+	const CHAIN_SQL_PATH = 'secpreset_sql_path_v1';
 	const CHAIN_REQ_COOKIE_NOCACHE = 'secpreset_req_cookie_nocache_v1';
 	const CHAIN_CACHE_GUARD = 'secpreset_resp_nocache_v1';
 	const CHAIN_PATH_GUARD = 'secpreset_path_guard_v1';
@@ -60,7 +62,7 @@ class SecpresetAPI extends API
 	const CHAIN_HTTPS_REDIRECT = 'secpreset_https_redirect_v1';
 	const META_STRICT = 'secpreset_mode_strict_v1';
 	const META_BALANCED = 'secpreset_mode_balanced_v1';
-	const META_VERSION = 'secpreset_version_v2';
+	const META_VERSION = 'secpreset_version_v3';
 
 	const STATIC_EXTS = 'css|js|jpg|jpeg|png|gif|ico|svg|webp|woff|woff2|ttf|eot|map';
 
@@ -450,16 +452,22 @@ class SecpresetAPI extends API
 
 		$errors = array();
 		$changed = false;
-		$exists = isset($tableMap[self::TABLE_DENY]) && $access->findChain(self::TABLE_DENY, self::CHAIN_HOST_GUARD);
+		$denyTableExists = isset($tableMap[self::TABLE_DENY]);
+		$exists = $denyTableExists && $access->findChain(self::TABLE_DENY, self::CHAIN_HOST_GUARD);
+		$xfwdExists = $denyTableExists && $access->findChain(self::TABLE_DENY, self::CHAIN_POISON_XFWDHOST);
 
 		if ($pattern === '') {
-			/* 通配域名/无绑定域名：移除旧 Host 白名单，避免后续绑定泛域名被误封。 */
-			if ($exists) {
-				if ($access->delChainByName(self::TABLE_DENY, self::CHAIN_HOST_GUARD)) {
-					$changed = true;
-				}
-				else {
-					$errors[] = '移除 Host 白名单失败';
+			/* 通配域名/无绑定域名：移除旧 Host 白名单与 X-Forwarded-Host 校验，避免误封。 */
+			if ($denyTableExists) {
+				foreach (array(self::CHAIN_HOST_GUARD => 'Host 白名单', self::CHAIN_POISON_XFWDHOST => 'X-Forwarded-Host 校验') as $chainName => $label) {
+					if ($access->findChain(self::TABLE_DENY, $chainName)) {
+						if ($access->delChainByName(self::TABLE_DENY, $chainName)) {
+							$changed = true;
+						}
+						else {
+							$errors[] = '移除' . $label . '失败';
+						}
+					}
 				}
 			}
 		}
@@ -487,6 +495,42 @@ class SecpresetAPI extends API
 				}
 				else {
 					$errors[] = '写入 Host 白名单失败';
+				}
+			}
+
+			if (empty($errors)) {
+				$xfwdArr = array('action' => 'deny', 'name' => self::CHAIN_POISON_XFWDHOST);
+				$xfwdModels = array(
+					'acl_header#present' => array(
+						'header' => 'X-Forwarded-Host',
+						'regex' => 1,
+						'nc' => 1,
+						'val' => '.*',
+					),
+					'acl_header#allow' => array(
+						'header' => 'X-Forwarded-Host',
+						'revers' => 1,
+						'regex' => 1,
+						'nc' => 1,
+						'val' => $pattern,
+					),
+				);
+
+				if ($xfwdExists) {
+					if ($access->editChain(self::TABLE_DENY, $xfwdArr, $xfwdModels)) {
+						$changed = true;
+					}
+					else {
+						$errors[] = '更新 X-Forwarded-Host 校验失败';
+					}
+				}
+				else {
+					if ($access->addChain(self::TABLE_DENY, $xfwdArr, $xfwdModels)) {
+						$changed = true;
+					}
+					else {
+						$errors[] = '写入 X-Forwarded-Host 校验失败';
+					}
 				}
 			}
 
@@ -820,6 +864,37 @@ class SecpresetAPI extends API
 					}
 				}
 
+				/* URL 路径同样扫描 SQL 注入特征，覆盖直接拼入路径的注入探测。 */
+				if (empty($sqlErrors)) {
+					$pathSqlModels = array('acl_reg_path' => array(
+						'path' => $sqlPid,
+						'nc' => 1,
+					));
+
+					if (!$access->findChain(self::TABLE_SQL, self::CHAIN_SQL_PATH)) {
+						if ($access->addChain(self::TABLE_SQL, array(
+							'action' => 'deny',
+							'name' => self::CHAIN_SQL_PATH,
+						), $pathSqlModels)) {
+							$sqlAdded = true;
+						}
+						else {
+							$sqlErrors[] = '路径 SQL 注入拦截规则写入失败';
+						}
+					}
+					else if ($needRefresh) {
+						if ($access->editChain(self::TABLE_SQL, array(
+							'action' => 'deny',
+							'name' => self::CHAIN_SQL_PATH,
+						), $pathSqlModels)) {
+							$sqlAdded = true;
+						}
+						else {
+							$sqlErrors[] = '路径 SQL 注入拦截规则更新失败';
+						}
+					}
+				}
+
 				if (empty($sqlErrors)) {
 					$mount = $this->ensureMount($access, self::TABLE_SQL, $sqlErrors);
 
@@ -847,7 +922,7 @@ class SecpresetAPI extends API
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_UPLOAD, $upErrors)) {
 			$exts = isset($cfg['upload']) && is_array($cfg['upload']) ? $cfg['upload'] : array();
-			$pattern = '\\.(' . implode('|', array_map('strval', $exts)) . ')$';
+			$pattern = '\\.(' . implode('|', array_map('strval', $exts)) . ')(?:[. %].*)?$';
 			$upModels = array('mark_post_file' => array('filename' => $pattern, 'icase' => 1));
 			$upExists = $access->findChain(self::TABLE_UPLOAD, self::CHAIN_UPLOAD);
 
@@ -992,7 +1067,7 @@ class SecpresetAPI extends API
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $pathErrors)) {
 			$passModels = array('acl_reg_path' => array(
-				'path' => '(^|/)\.\.(/|$)|%2e%2e|%00|%5c',
+				'path' => '(^|/)(?:\.|%2e){2}(/|$)|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%5c',
 				'nc' => 1,
 			));
 
@@ -1396,6 +1471,56 @@ class SecpresetAPI extends API
 					else {
 						$poisonErrors[] = '污染头拦截规则更新失败: ' . $headerName;
 					}
+				}
+			}
+
+			/* X-Forwarded-Host 污染校验：请求头缺席时放行；存在时必须匹配绑定域名
+			 * 白名单（与 Host 白名单同口径），否则拒绝，防止伪造转发 Host 污染
+			 * 绝对 URL/缓存键/路由。无域名或泛域名站点跳过以避免误封。 */
+			if (empty($poisonErrors) && $hostPattern !== '') {
+				$xfwdArr = array('action' => 'deny', 'name' => self::CHAIN_POISON_XFWDHOST);
+				$xfwdModels = array(
+					'acl_header#present' => array(
+						'header' => 'X-Forwarded-Host',
+						'regex' => 1,
+						'nc' => 1,
+						'val' => '.*',
+					),
+					'acl_header#allow' => array(
+						'header' => 'X-Forwarded-Host',
+						'revers' => 1,
+						'regex' => 1,
+						'nc' => 1,
+						'val' => $hostPattern,
+					),
+				);
+				$xfwdExists = $access->findChain(self::TABLE_DENY, self::CHAIN_POISON_XFWDHOST);
+
+				if (!$xfwdExists) {
+					if ($access->addChain(self::TABLE_DENY, $xfwdArr, $xfwdModels)) {
+						$poisonAdded = true;
+					}
+					else {
+						$poisonErrors[] = 'X-Forwarded-Host 污染校验规则写入失败';
+					}
+				}
+				else if ($needRefresh) {
+					if ($access->editChain(self::TABLE_DENY, $xfwdArr, $xfwdModels)) {
+						$poisonAdded = true;
+					}
+					else {
+						$poisonErrors[] = 'X-Forwarded-Host 污染校验规则更新失败';
+					}
+				}
+			}
+			else if (empty($poisonErrors) && $hostPattern === ''
+				&& isset($tableMap[self::TABLE_DENY])
+				&& $access->findChain(self::TABLE_DENY, self::CHAIN_POISON_XFWDHOST)) {
+				if ($access->delChainByName(self::TABLE_DENY, self::CHAIN_POISON_XFWDHOST)) {
+					$poisonAdded = true;
+				}
+				else {
+					$poisonErrors[] = '移除旧 X-Forwarded-Host 污染校验失败';
 				}
 			}
 

@@ -365,12 +365,14 @@ if (class_exists('CdnpresetAPI')) {
 		&& $edgeChains['secpreset_cdn_method_trace_v1']['models']['acl_meth']['meth'] === 'TRACE'
 		&& $edgeChains['secpreset_cdn_method_track_v1']['models']['acl_meth']['meth'] === 'TRACK'
 		&& $edgeChains['secpreset_cdn_method_connect_v1']['models']['acl_meth']['meth'] === 'CONNECT');
-	ext_check('CDN 边缘防护拒绝扫描器 UA、敏感路径与路径穿越污染',
+	ext_check('CDN 边缘防护拒绝扫描器 UA、敏感路径与编码路径穿越污染',
 		isset($edgeChains['secpreset_cdn_scanner_v1'], $edgeChains['secpreset_cdn_paths_v1'])
 		&& strpos($edgeChains['secpreset_cdn_scanner_v1']['models']['acl_header']['val'], 'sqlmap') !== false
 		&& strpos($edgeChains['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'], '.git') !== false
 		&& strpos($edgeChains['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'], '.env') !== false
 		&& strpos($edgeChains['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'], '%2e%2e') !== false
+		&& strpos($edgeChains['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'], '%252e') !== false
+		&& strpos($edgeChains['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'], '%2e%2f') !== false
 		&& strpos($edgeChains['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'], '%00') !== false);
 	ext_check('CDN 边缘防护拒绝污染型重写头 X-Original-URL / X-Rewrite-URL',
 		isset($edgeChains['secpreset_cdn_poison_xorig_v1'], $edgeChains['secpreset_cdn_poison_xrewrite_v1'])
@@ -431,7 +433,7 @@ if (class_exists('CdnpresetAPI')) {
 		&& $edgeHardChain['models']['mark_add_header#referrer']['attr'] === 'Referrer-Policy'
 		&& strpos($edgeHardChain['models']['mark_add_header#referrer']['val'], 'strict-origin-when-cross-origin') !== false);
 	ext_check('CDN 边缘预设写入版本标记用于后续升级迁移',
-		isset($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge_meta']['secpreset_cdn_version_v2']));
+		isset($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge_meta']['secpreset_cdn_version_v3']));
 
 	/* 模拟旧版边缘链（缺版本标记、旧规则内容）：再次应用应 editChain 刷新并触发同步 */
 	unset($GLOBALS['ext_edge_state']['tables']['!sec_cdn_edge_meta']);
@@ -461,7 +463,7 @@ if (class_exists('CdnpresetAPI')) {
 		&& in_array('!sec_cdn_edge:secpreset_cdn_paths_v1', $editSeen, true)
 		&& in_array('!sec_cdn_edge_resp:secpreset_cdn_resp_hardening_v1', $editSeen, true)
 		&& strpos($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge']['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'], '%2e%2e') !== false
-		&& isset($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge_meta']['secpreset_cdn_version_v2'])
+		&& isset($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge_meta']['secpreset_cdn_version_v3'])
 		&& $syncMig === 1);
 
 	/* 幂等重复：站点全 skipped、边缘链已存在、无新同步 */

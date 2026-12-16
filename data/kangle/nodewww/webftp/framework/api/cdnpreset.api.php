@@ -22,7 +22,7 @@ class CdnpresetAPI extends API
 	const TABLE_EDGE = '!sec_cdn_edge';
 	const TABLE_EDGE_RESP = '!sec_cdn_edge_resp';
 	const TABLE_EDGE_META = '!sec_cdn_edge_meta';
-	const META_VERSION = 'secpreset_cdn_version_v2';
+	const META_VERSION = 'secpreset_cdn_version_v3';
 	const CHAIN_METHOD_PREFIX = 'secpreset_cdn_method_';
 	const CHAIN_SCANNER = 'secpreset_cdn_scanner_v1';
 	const CHAIN_PATHS = 'secpreset_cdn_paths_v1';
@@ -37,14 +37,14 @@ class CdnpresetAPI extends API
 				'web_mode' => 'strict',
 				'block_methods' => array('TRACE', 'TRACK', 'CONNECT'),
 				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles',
-				'paths' => '^/(\\.git|\\.svn|\\.hg)(/|$)|(^|/)\\.env(\\.|$)|(^|/)\\.\\.(/|$)|%2e%2e|%00|%5c',
+				'paths' => '^/(\\.git|\\.svn|\\.hg)(/|$)|(^|/)\\.env(\\.|$)|(^|/)(?:\\.|%2e){2}(/|$)|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%5c',
 			),
 			self::MODE_BALANCED => array(
 				'label' => '均衡防护',
 				'web_mode' => 'balanced',
 				'block_methods' => array('TRACE', 'TRACK', 'CONNECT'),
 				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles',
-				'paths' => '^/(\\.git|\\.svn|\\.hg)(/|$)|(^|/)\\.env(\\.|$)|(^|/)\\.\\.(/|$)|%2e%2e|%00|%5c',
+				'paths' => '^/(\\.git|\\.svn|\\.hg)(/|$)|(^|/)\\.env(\\.|$)|(^|/)(?:\\.|%2e){2}(/|$)|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%5c',
 			),
 		);
 	}

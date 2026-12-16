@@ -333,6 +333,13 @@ if (class_exists('SecpresetAPI')) {
 		}
 	}
 	preset_check('Referer/User-Agent/X-Forwarded-For 头 SQL 注入扫描链已写入', $sqlHeaderOk);
+	$sqlPathChain = isset($chains['secpreset_sql_path_v1']) ? $chains['secpreset_sql_path_v1'] : null;
+	preset_check('URL 路径 SQL 注入经 acl_reg_path 拒绝',
+		is_array($sqlPathChain) && $sqlPathChain['table'] === '!anti_sql'
+		&& $sqlPathChain['arr']['action'] === 'deny'
+		&& isset($sqlPathChain['models']['acl_reg_path'])
+		&& $sqlPathChain['models']['acl_reg_path']['path'] === $sql
+		&& intval($sqlPathChain['models']['acl_reg_path']['nc']) === 1);
 
 	$upChain = isset($chains['secpreset_upload_v1']) ? $chains['secpreset_upload_v1'] : null;
 	$upFile = is_array($upChain) && isset($upChain['models']['mark_post_file']['filename'])
@@ -343,6 +350,16 @@ if (class_exists('SecpresetAPI')) {
 		&& strpos($upFile, '(php|phtml') !== false
 		&& substr($upFile, -1) === '$'
 		&& intval($upChain['models']['mark_post_file']['icase']) === 1);
+	$upPat = $upFile !== '' ? '~' . $upFile . '~i' : '';
+	preset_check('上传规则拦截尾点/空格与双扩展名脚本绕过',
+		$upPat !== ''
+		&& preg_match($upPat, 'shell.php') === 1
+		&& preg_match($upPat, 'shell.PHP.') === 1
+		&& preg_match($upPat, 'shell.php ') === 1
+		&& preg_match($upPat, 'shell.php.jpg') === 1
+		&& preg_match($upPat, 'shell.phtml%00.jpg') === 1
+		&& preg_match($upPat, 'normal.jpg') === 0
+		&& preg_match($upPat, 'archive.zip') === 0);
 
 	preset_check('敏感路径链包含 VCS/.env/备份后缀并动作 deny',
 		isset($chains['secpreset_vcs_v1'], $chains['secpreset_env_v1'], $chains['secpreset_backup_v1'])
@@ -352,12 +369,14 @@ if (class_exists('SecpresetAPI')) {
 		&& strpos($chains['secpreset_env_v1']['models']['acl_reg_path']['path'], '.env') !== false
 		&& strpos($chains['secpreset_backup_v1']['models']['acl_reg_path']['path'], '(bak|') !== false);
 	$pathGuard = isset($chains['secpreset_path_guard_v1']) ? $chains['secpreset_path_guard_v1'] : null;
-	preset_check('路径穿越/空字节污染经 acl_reg_path 拒绝',
+	preset_check('路径穿越/编码绕过/空字节污染经 acl_reg_path 拒绝',
 		is_array($pathGuard) && $pathGuard['table'] === '!sec_preset_deny'
 		&& $pathGuard['arr']['action'] === 'deny'
 		&& isset($pathGuard['models']['acl_reg_path'])
-		&& strpos($pathGuard['models']['acl_reg_path']['path'], '\\.\\.') !== false
+		&& strpos($pathGuard['models']['acl_reg_path']['path'], '(?:\\.|%2e){2}') !== false
 		&& strpos($pathGuard['models']['acl_reg_path']['path'], '%2e%2e') !== false
+		&& strpos($pathGuard['models']['acl_reg_path']['path'], '%252e') !== false
+		&& strpos($pathGuard['models']['acl_reg_path']['path'], '%2e%2f') !== false
 		&& strpos($pathGuard['models']['acl_reg_path']['path'], '%00') !== false
 		&& intval($pathGuard['models']['acl_reg_path']['nc']) === 1);
 	/* 新增：连接层 DDoS 频率上限（非静态请求） */
@@ -447,6 +466,20 @@ if (class_exists('SecpresetAPI')) {
 		}
 	}
 	preset_check('方法覆盖头与 Host 覆盖头污染请求被拒绝', $poisonExtraOk);
+	$xfwdHost = isset($chains['secpreset_poison_xfwdhost_v1']) ? $chains['secpreset_poison_xfwdhost_v1'] : null;
+	preset_check('X-Forwarded-Host 伪造污染按绑定域名白名单拒绝（缺头放行）',
+		is_array($xfwdHost) && $xfwdHost['table'] === '!sec_preset_deny'
+		&& $xfwdHost['arr']['action'] === 'deny'
+		&& isset($xfwdHost['models']['acl_header#present'], $xfwdHost['models']['acl_header#allow'])
+		&& $xfwdHost['models']['acl_header#present']['header'] === 'X-Forwarded-Host'
+		&& intval($xfwdHost['models']['acl_header#present']['regex']) === 1
+		&& $xfwdHost['models']['acl_header#present']['val'] === '.*'
+		&& $xfwdHost['models']['acl_header#allow']['header'] === 'X-Forwarded-Host'
+		&& intval($xfwdHost['models']['acl_header#allow']['revers']) === 1
+		&& intval($xfwdHost['models']['acl_header#allow']['regex']) === 1
+		&& intval($xfwdHost['models']['acl_header#allow']['nc']) === 1
+		&& strpos($xfwdHost['models']['acl_header#allow']['val'], 'example\.com') !== false
+		&& $xfwdHost['models']['acl_header#allow']['val'] === $hostGuard['models']['acl_header']['val']);
 	$cacheGuard = null;
 	foreach ($GLOBALS['pf_calls'] as $call) {
 		if ($call['method'] === 'addChain' && $call['args'][0] === 'BEGIN'
@@ -506,7 +539,7 @@ if (class_exists('SecpresetAPI')) {
 	preset_check('未启用 SSL 端口时不写入 HTTP→HTTPS 强制跳转链',
 		!isset($GLOBALS['pf_state']['site1']['chains']['BEGIN']['secpreset_https_redirect_v1']));
 	preset_check('首次应用写入预设版本标记用于后续升级迁移',
-		isset($GLOBALS['pf_state']['site1']['chains']['!sec_preset_meta']['secpreset_version_v2']));
+		isset($GLOBALS['pf_state']['site1']['chains']['!sec_preset_meta']['secpreset_version_v3']));
 
 	$syncCalls = 0;
 	foreach ($GLOBALS['pf_apicalls'] as $a) {
@@ -640,6 +673,8 @@ if (class_exists('SecpresetAPI')) {
 		&& isset($rstate['!sec_preset_deny']['secpreset_host_guard_v1'])
 		&& strpos($rstate['!sec_preset_deny']['secpreset_host_guard_v1']['models']['acl_header']['val'], 'new\.example\.com') !== false
 		&& strpos($rstate['!sec_preset_deny']['secpreset_host_guard_v1']['models']['acl_header']['val'], 'sub\.example\.com') !== false
+		&& isset($rstate['!sec_preset_deny']['secpreset_poison_xfwdhost_v1'])
+		&& strpos($rstate['!sec_preset_deny']['secpreset_poison_xfwdhost_v1']['models']['acl_header#allow']['val'], 'new\.example\.com') !== false
 		&& isset($GLOBALS['pf_state']['sitehost']['chains']['BEGIN']['!sec_preset_deny'])
 		&& count($GLOBALS['pf_apicalls']) === 1);
 
@@ -667,6 +702,7 @@ if (class_exists('SecpresetAPI')) {
 	preset_check('绑定通配域名后移除 Host 白名单避免误封',
 		is_array($rh3) && !empty($rh3['ok']) && !empty($rh3['changed'])
 		&& !isset($rstate['!sec_preset_deny']['secpreset_host_guard_v1'])
+		&& !isset($rstate['!sec_preset_deny']['secpreset_poison_xfwdhost_v1'])
 		&& count($GLOBALS['pf_apicalls']) === 1);
 
 	$GLOBALS['pf_setting_mode'] = 'off';
@@ -684,7 +720,9 @@ if (class_exists('SecpresetAPI')) {
 	$rstate = $GLOBALS['pf_state']['sitehost']['chains'];
 	preset_check('仅启用 CDN 预设时域名变更仍刷新 Host 白名单',
 		is_array($rh5) && !empty($rh5['ok']) && !empty($rh5['changed'])
-		&& strpos($rstate['!sec_preset_deny']['secpreset_host_guard_v1']['models']['acl_header']['val'], 'cdn\.example\.com') !== false);
+		&& strpos($rstate['!sec_preset_deny']['secpreset_host_guard_v1']['models']['acl_header']['val'], 'cdn\.example\.com') !== false
+		&& isset($rstate['!sec_preset_deny']['secpreset_poison_xfwdhost_v1'])
+		&& strpos($rstate['!sec_preset_deny']['secpreset_poison_xfwdhost_v1']['models']['acl_header#allow']['val'], 'cdn\.example\.com') !== false);
 	$GLOBALS['pf_setting_mode'] = '';
 	$GLOBALS['pf_cdn_mode'] = '';
 	$GLOBALS['pf_domains'] = array(array('name' => 'example.com'), array('name' => 'www.example.com'));
@@ -776,7 +814,7 @@ if (class_exists('SecpresetAPI')) {
 	$GLOBALS['pf_apicalls'] = array();
 	$GLOBALS['pf_port'] = '';
 	$up1 = $api->applyToVhost('siteup', 'strict');
-	unset($GLOBALS['pf_state']['siteup']['chains']['!sec_preset_meta']['secpreset_version_v2']);
+	unset($GLOBALS['pf_state']['siteup']['chains']['!sec_preset_meta']['secpreset_version_v3']);
 	$GLOBALS['pf_state']['siteup|response']['chains']['BEGIN']['secpreset_resp_hardening_v1']['models'] = array(
 		'mark_remove_header#server' => array('attr' => 'Server', 'val' => '.*'),
 	);
@@ -807,7 +845,7 @@ if (class_exists('SecpresetAPI')) {
 		&& in_array('!sec_preset_deny:secpreset_path_guard_v1', $upEdits, true)
 		&& isset($upHard['mark_remove_header#aspnet'], $upHard['mark_remove_header#generator'])
 		&& strpos($upPath, '%2e%2e') !== false
-		&& isset($GLOBALS['pf_state']['siteup']['chains']['!sec_preset_meta']['secpreset_version_v2'])
+		&& isset($GLOBALS['pf_state']['siteup']['chains']['!sec_preset_meta']['secpreset_version_v3'])
 		&& $upSync === 1);
 	$GLOBALS['pf_calls'] = array();
 	$GLOBALS['pf_apicalls'] = array();
