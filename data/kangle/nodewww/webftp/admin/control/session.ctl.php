@@ -27,6 +27,16 @@ class SessionControl extends Control
 			$this->_tpl->assign('img', 1);
 		}
 
+		/* 验证码图片的固有尺寸（与 initImg 的 number*25 x 40 保持一致），
+		 * 模板输出 width/height 预留布局，避免图片到达时输入框横向跳动（CLS）。 */
+		$img_sum = daocall('setting', 'get', array('admin_login_img_sum'));
+		$img_number = !empty($img_sum) ? intval($img_sum) : 6;
+		if ($img_number < 1 || $img_number > 20) {
+			$img_number = 6;
+		}
+		$this->_tpl->assign('captcha_width', $img_number * 25);
+		$this->_tpl->assign('captcha_height', 40);
+
 		return $this->fetch('login.html');
 	}
 
@@ -203,6 +213,14 @@ class SessionControl extends Control
 		$this->require_post();
 		global $default_db;
 		$setting = daocall('setting', 'getAll', array());
+
+		/* 失败重答页同样展示验证码，先按配置输出固有宽高用于预留布局。 */
+		$img_number = !empty($setting['admin_login_img_sum']) ? intval($setting['admin_login_img_sum']) : 6;
+		if ($img_number < 1 || $img_number > 20) {
+			$img_number = 6;
+		}
+		$this->_tpl->assign('captcha_width', $img_number * 25);
+		$this->_tpl->assign('captcha_height', 40);
 
 		/* T05-H3：登录防暴破。连续失败 10 次且在 60s 窗口内则临时锁定。 */
 		if (!empty($_SESSION['login_fail']) && $_SESSION['login_fail'] >= 10 && (time() - (isset($_SESSION['login_fail_time']) ? $_SESSION['login_fail_time'] : 0)) < 60) {

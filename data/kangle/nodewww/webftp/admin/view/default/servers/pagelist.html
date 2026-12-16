@@ -97,12 +97,19 @@ function check_slave(server,slave) {
             </tr>
             {{/foreach}}
             <tr>
-              <td colspan="4" class="ep-text-right">
-                {{if $page>1}}<a href='?c=servers&a=serverPageList&page=0'>首页</a>
-                <a href='?c=servers&a=serverPageList&page={{$page-1}}'>上一页</a>{{else}}首页 上一页{{/if}}
-                {{if $page!=$total_page}}<a href='?c=servers&a=serverPageList&page={{$page+1}}'>下一页</a>
-                <a href='?c=servers&a=serverPageList&page={{$total_page}}'>尾页</a>{{else}}下一页 尾页{{/if}}
-                {{$page}}/{{$total_page}}&nbsp;共计{{$count}}记录&nbsp;
+              <td colspan="4">
+                <nav class="ep-pagination" aria-label="分页">
+                  {{if $page>1}}
+                  <a href='?c=servers&a=serverPageList&page=0'>首页</a>
+                  <a href='?c=servers&a=serverPageList&page={{$page-1}}'>上一页</a>
+                  {{else}}<span>首页</span><span>上一页</span>{{/if}}
+                  <span aria-current="page">{{$page}}/{{$total_page}}</span>
+                  <span>共计{{$count}}记录</span>
+                  {{if $page!=$total_page}}
+                  <a href='?c=servers&a=serverPageList&page={{$page+1}}'>下一页</a>
+                  <a href='?c=servers&a=serverPageList&page={{$total_page}}'>尾页</a>
+                  {{else}}<span>下一页</span><span>尾页</span>{{/if}}
+                </nav>
               </td>
             </tr>
           </tbody>

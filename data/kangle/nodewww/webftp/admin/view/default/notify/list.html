@@ -88,16 +88,19 @@
             </tr>
             {{/if}}
             <tr>
-              <td colspan="7" class="ep-text-right">
-                {{if $page>1}}
-                <a href='?c=notify&amp;a=pageList&page=1'>首页</a>
-                <a href='?c=notify&amp;a=pageList&page={{$page-1}}'>上一页</a>
-                {{else}}首页 上一页{{/if}}
-                {{if $page!=$total_page}}
-                <a href='?c=notify&amp;a=pageList&page={{$page+1}}'>下一页</a>
-                <a href='?c=notify&amp;a=pageList&page={{$total_page}}'>尾页</a>
-                {{else}}下一页 尾页{{/if}}
-                {{$page}}/{{$total_page}}&nbsp;共计{{$count}}条&nbsp;
+              <td colspan="7">
+                <nav class="ep-pagination" aria-label="分页">
+                  {{if $page>1}}
+                  <a href='?c=notify&amp;a=pageList&page=1'>首页</a>
+                  <a href='?c=notify&amp;a=pageList&page={{$page-1}}'>上一页</a>
+                  {{else}}<span>首页</span><span>上一页</span>{{/if}}
+                  <span aria-current="page">{{$page}}/{{$total_page}}</span>
+                  <span>共计{{$count}}条</span>
+                  {{if $page!=$total_page}}
+                  <a href='?c=notify&amp;a=pageList&page={{$page+1}}'>下一页</a>
+                  <a href='?c=notify&amp;a=pageList&page={{$total_page}}'>尾页</a>
+                  {{else}}<span>下一页</span><span>尾页</span>{{/if}}
+                </nav>
               </td>
             </tr>
           </tbody>

@@ -42,7 +42,7 @@ html[data-theme="dark"]{background:#0d1019}
 <meta name="csrf-token" content="{{$csrf_token|default:''}}">
 <script src="/style/jquery.js?v={{$ep_asset_ver}}"></script>
 <script src="/style/csrf.js?v={{$ep_asset_ver}}"></script>
-<script src="/style/dialog.js?v={{$ep_asset_ver}}"></script>
+<script src="/style/dialog.js?v={{$ep_asset_ver}}" defer></script>
 <script src="/style/lucide-subset.js?v={{$ep_asset_ver}}" defer></script>
 {{/if}}
 <script>

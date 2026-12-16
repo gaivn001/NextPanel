@@ -87,7 +87,7 @@
           <div class="controls">
             <div class="ep-flex ep-gap-2">
               <input id="imgnumber" type="text" name="imgnumber" placeholder="{{$lang.login_captcha_ph|escape|default:'Captcha'}}" autocomplete="off" class="ep-flex-1" />
-              <img class="ep-captcha-img" src="?c=session&amp;a=initImg&amp;action=init" data-ep-call="ep_captcha_refresh" alt="{{$lang.login_captcha|escape|default:'Captcha'}}" />
+              <img class="ep-captcha-img" width="{{$captcha_width|default:150}}" height="{{$captcha_height|default:40}}" decoding="async" src="?c=session&amp;a=initImg&amp;action=init" data-ep-call="ep_captcha_refresh" alt="{{$lang.login_captcha|escape|default:'Captcha'}}" />
             </div>
           </div>
         </div>

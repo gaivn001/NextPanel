@@ -45,8 +45,8 @@ html[data-theme="dark"]{background:#0d1019}
 {{* 二次密码确认弹层（reauth.js）：宿主级操作（SSH 端口 / root 密码 / 容器停启）在
     服务端被登记为强制二次确认，缺了它这些功能会一律 403。必须在业务脚本之前加载。
     不依赖 jQuery，放在 csrf.js 之后即可。 *}}
-<script src="{{$STATIC}}common/reauth.js?v={{$ep_asset_ver}}"></script>
-<script src="/style/dialog.js?v={{$ep_asset_ver}}"></script>
+<script src="{{$STATIC}}common/reauth.js?v={{$ep_asset_ver}}" defer></script>
+<script src="/style/dialog.js?v={{$ep_asset_ver}}" defer></script>
 <script src="/style/lucide-subset.js?v={{$ep_asset_ver}}" defer></script>
 {{/if}}
 <script>

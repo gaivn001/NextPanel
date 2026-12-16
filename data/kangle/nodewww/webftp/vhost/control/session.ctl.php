@@ -22,6 +22,15 @@ class SessionControl extends Control
 			$this->_tpl->assign('img', 1);
 		}
 
+		/* 与 initImg 的 number*25 x 40 一致，模板用宽高属性预留位置减少 CLS。 */
+		$img_sum = daocall('setting', 'get', array('vhost_login_img_sum'));
+		$img_number = !empty($img_sum) ? intval($img_sum) : 6;
+		if ($img_number < 1 || $img_number > 20) {
+			$img_number = 6;
+		}
+		$this->_tpl->assign('captcha_width', $img_number * 25);
+		$this->_tpl->assign('captcha_height', 40);
+
 		return $this->_tpl->fetch('login.html');
 	}
 

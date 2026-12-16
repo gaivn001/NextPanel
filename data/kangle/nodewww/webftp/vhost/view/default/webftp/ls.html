@@ -8,7 +8,7 @@ var cwd = '{{$cwd|escape:'javascript'}}';
 /* 行内操作由 /style/public.js 的 [data-ep-call] 委托统一分发：
    动作名写在 data-ep-call，参数按顺序写 data-ep-arg0、data-ep-arg1…，
    文件名因此不会拼进任何可执行字符串。 */
-(function () {
+document.addEventListener('DOMContentLoaded', function () {
   var msg = '{{$msg|escape:'javascript'}}';
 
   if (msg !== '') {
@@ -16,7 +16,7 @@ var cwd = '{{$cwd|escape:'javascript'}}';
     dlog.title('两秒后自动消失');
     dlog.time(2);
   }
-})();
+});
 </script>
 
 <div class="ep-content">

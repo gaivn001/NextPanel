@@ -72,11 +72,11 @@
         </table>
       </div>
       {{if $total_page > 1}}
-      <div class="ep-flex ep-gap-2 ep-mt-4 ep-items-center">
-        {{if $page > 1}}<a class="btn btn-sm" href="?c=admincron&page={{$page-1}}{{if $keyword}}&amp;keyword={{$keyword|escape:url}}{{/if}}">上一页</a>{{/if}}
-        <span class="ep-text-xs ep-text-secondary">{{$page}}/{{$total_page}} 页 · 共 {{$count}} 条</span>
-        {{if $page < $total_page}}<a class="btn btn-sm" href="?c=admincron&page={{$page+1}}{{if $keyword}}&amp;keyword={{$keyword|escape:url}}{{/if}}">下一页</a>{{/if}}
-      </div>
+      <nav class="ep-pagination" aria-label="分页">
+        {{if $page > 1}}<a href="?c=admincron&page={{$page-1}}{{if $keyword}}&amp;keyword={{$keyword|escape:url}}{{/if}}">上一页</a>{{else}}<span>上一页</span>{{/if}}
+        <span aria-current="page">{{$page}}/{{$total_page}} 页 · 共 {{$count}} 条</span>
+        {{if $page < $total_page}}<a href="?c=admincron&page={{$page+1}}{{if $keyword}}&amp;keyword={{$keyword|escape:url}}{{/if}}">下一页</a>{{else}}<span>下一页</span>{{/if}}
+      </nav>
       {{/if}}
     </div>
   </div>

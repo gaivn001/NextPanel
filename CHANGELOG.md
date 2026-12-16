@@ -185,6 +185,16 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- UI/渲染：弹层脚本延迟加载、验证码防布局抖动与后台分页组件统一：
+  - `dialog.js` 与 `reauth.js` 改为 `defer`，不再阻塞首屏解析与渲染；`vhost/webftp/ls.html`
+    的提示弹层改到 `DOMContentLoaded` 后触发，保证延迟脚本加载顺序安全。
+  - 管理端/用户端登录与失败重答页由控制器按 `*_login_img_sum` 计算验证码固有宽高
+    （`number*25 × 40`，1–20 字符夹取），模板输出 `width`/`height` 并加 `decoding="async"`，
+    避免验证码图片到达时输入框横向跳动（CLS）。
+  - 后台 9 个列表页（线路、解析记录、域名、通知、辅服务器、多节点、证书分发、辅助 DNS、
+    计划任务）分页统一为 `<nav class="ep-pagination" aria-label="分页">`，不可用方向输出
+    `<span>` 禁用态并标记 `aria-current="page"`；连同网站/产品列表共 11 页使用同一组件。
+  - 回归：`tests/ui-test.sh` 493 PASS、`tests/php/*` 1321 PASS、`smoke.sh --static` 34 PASS。
 - UI/渲染：二次确认弹层主题化、后台轮询省电与空态/分页语义收口：
   - `reauth.js` 不再逐次拼接大段 `style.cssText`，改用主题类 `.ep-reauth-overlay` /
     `.ep-reauth-card` / `.ep-reauth-title` / `.ep-reauth-body` / `.ep-reauth-error` /

@@ -2224,6 +2224,49 @@ done
 grep -q '@media (prefers-reduced-data: reduce)' "$WEB/style/ep-theme.css" \
   && ok "遵循减少数据偏好关闭装饰背景" || bad "未适配 prefers-reduced-data"
 
+# ═══════════════════════════════════════════════════════════════════
+# 7) 分页组件统一、登录验证码 CLS 与弹层脚本延迟加载
+# ═══════════════════════════════════════════════════════════════════
+for f in admin/view/default/views/pagelist.html \
+         admin/view/default/record/pagelist.html \
+         admin/view/default/dnsdomain/pagelist.html \
+         admin/view/default/notify/list.html \
+         admin/view/default/servers/pagelist.html \
+         admin/view/default/manynode/pagelist.html \
+         admin/view/default/certdeploy/list.html \
+         admin/view/default/slave/pagelist.html \
+         admin/view/default/admincron/list.html; do
+  grep -Fq '<nav class="ep-pagination"' "$WEB/$f" \
+    && grep -Fq 'aria-current="page"' "$WEB/$f" \
+    && ok "$f 分页统一为 ep-pagination 组件" \
+    || bad "$f 分页仍未统一为 ep-pagination 组件"
+done
+for f in admin/control/session.ctl.php vhost/control/session.ctl.php; do
+  has "$f" 'captcha_width' \
+    && has "$f" 'captcha_height' \
+    && ok "$f 为验证码图片输出宽高防布局抖动" \
+    || bad "$f 缺验证码宽高变量"
+done
+for f in admin/view/default/login.html \
+         admin/view/default/login_error.html \
+         vhost/view/default/login.html; do
+  has "$f" 'width="{{$captcha_width|default:150}}"' \
+    && has "$f" 'height="{{$captcha_height|default:40}}"' \
+    && ok "$f 验证码图片声明宽高避免 CLS" \
+    || bad "$f 验证码图片缺宽高属性"
+done
+for f in admin/view/default/common/head.html vhost/view/default/common/head.html; do
+  has "$f" 'dialog.js?v={{$ep_asset_ver}}" defer' \
+    && ok "$f 弹层脚本改为 defer 不阻塞首屏" \
+    || bad "$f 弹层脚本仍同步阻塞渲染"
+done
+has admin/view/default/common/head.html 'reauth.js?v={{$ep_asset_ver}}" defer' \
+  && ok "admin head 二次确认脚本改为 defer" \
+  || bad "admin head 二次确认脚本仍同步阻塞渲染"
+has vhost/view/default/webftp/ls.html 'DOMContentLoaded' \
+  && ok "文件管理提示改为 DOM 就绪后弹出（兼容 defer）" \
+  || bad "文件管理提示仍在解析期同步调用弹层"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1
