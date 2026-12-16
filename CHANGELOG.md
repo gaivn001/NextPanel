@@ -185,6 +185,18 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：Log4j 混淆/LDAP-RMI SSRF/编码命令拦截、Unicode 点变体路径、协议头污染校验与面板响应头补齐：
+  - Web 与 CDN `exploitPattern()` 同步扩展：Log4j 混淆 Lookup（`${lower:x}`/`${upper:x}`/`${::-j}`）、
+    `ldap://`/`ldaps://`/`rmi://`/`iiop://` SSRF 协议、PowerShell `-enc/-encodedcommand` 编码命令与
+    `certutil -urlcache`/`bitsadmin /transfer` 下载器特征。
+  - Web/CDN 路径污染规则补充 Unicode 点变体（`%e3%80%82`/`%ef%bd%a1`/`%e2%80%a4`/`%ef%b9%92`）、
+    全角反斜杠 `%ef%bc%bc` 与字面反斜杠 `\x5c` 拦截。
+  - Web 与 CDN 新增 `X-Forwarded-Scheme` 协议白名单校验、`X-Forwarded-Ssl` 布尔值校验与
+    `X-Original-Proto` 覆盖头拒绝；CDN 均聚合到已有 `xorig` 特性，保持 16 项边缘特性计数不变。
+  - 面板 `runtime.php` 补充 `X-XSS-Protection: 0` 与 `X-Permitted-Cross-Domain-Policies: none`
+    全局响应头，与站点预设安全头保持一致。
+  - Web/CDN 预设版本标记升级为 v10，旧版再应用自动 editChain 刷新既有链；安全页文案同步更新。
+  - 回归：`security_preset_test` 132 PASS、`security_preset_ext_test` 83 PASS。
 - 安全保护：防 CC PATH_INFO 编码绕过、SpEL/SSRF 利用载荷、IIS Unicode 路径、X-Forwarded-Port 污染与宿主防误封加固：
   - Web 防 CC `secpreset_cc_pathinfo_v1` 的 `acl_reg_path` 扩展覆盖编码点（`%2e`/`%252e`）、
     编码分隔符（`%2f`/`%5c`/`%252f`/`%255c`/反斜杠）与分号/问号/井号截断（`;`/`%3b`/`%3f`/`%23`），

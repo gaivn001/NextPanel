@@ -7821,6 +7821,11 @@ grep -Fq "object-src 'none'" "$RT" \
   && grep -Fq "form-action 'self'" "$RT" \
   && ok "CSP 已加 object-src/base-uri/form-action 纵深指令" || bad "CSP 缺少 object-src/base-uri/form-action 纵深指令"
 
+# ── 面板响应头：关闭旧 XSS 审计器 + 禁止跨域策略文件 ──
+grep -Fq 'X-XSS-Protection: 0' "$RT" \
+  && grep -Fq 'X-Permitted-Cross-Domain-Policies: none' "$RT" \
+  && ok "面板下发 X-XSS-Protection: 0 与 Permitted-Cross-Domain 策略" || bad "面板缺少 X-XSS-Protection/Permitted-Cross-Domain 响应头"
+
 # ── 3313 端口注释与实际组件一致（phpMyAdmin 仍在 full 模式运行）────
 # 取证：config.xml 监听 3313、dbadmin/mysql 内置 PMA、admin 链接 :3313、
 # install.sh 在 full 模式提示、security.sh 对非 cdn 放行——故端口/提示/防火墙均正确，

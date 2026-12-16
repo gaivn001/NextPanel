@@ -51,6 +51,9 @@ class SecpresetAPI extends API
 	const CHAIN_POISON_XFWDPROTO = 'secpreset_poison_xfwdproto_v1';
 	const CHAIN_POISON_XFWDHOST = 'secpreset_poison_xfwdhost_v1';
 	const CHAIN_POISON_XFWDPORT = 'secpreset_poison_xfwdport_v1';
+	const CHAIN_POISON_XFWDSSCHEME = 'secpreset_poison_xfwdscheme_v1';
+	const CHAIN_POISON_XFWDSSL = 'secpreset_poison_xfwdssl_v1';
+	const CHAIN_POISON_XORIGPROTO = 'secpreset_poison_xorigproto_v1';
 	const CHAIN_PARAM_COUNT = 'secpreset_param_count_v1';
 	const CHAIN_PARAM_NAME = 'secpreset_sql_name_v1';
 	const CHAIN_SQL_COOKIE = 'secpreset_sql_cookie_v1';
@@ -75,7 +78,7 @@ class SecpresetAPI extends API
 	const CHAIN_HTTPS_REDIRECT = 'secpreset_https_redirect_v1';
 	const META_STRICT = 'secpreset_mode_strict_v1';
 	const META_BALANCED = 'secpreset_mode_balanced_v1';
-	const META_VERSION = 'secpreset_version_v9';
+	const META_VERSION = 'secpreset_version_v10';
 
 	const STATIC_EXTS = 'css|js|jpg|jpeg|png|gif|ico|svg|webp|woff|woff2|ttf|eot|map';
 
@@ -227,6 +230,10 @@ class SecpresetAPI extends API
 			'(?:#|\*)\{[^}]{0,160}(?:T[[:space:]]*\(|java\.lang\.|@java\.lang\.)',
 			'@java\.lang\.[A-Za-z]+@',
 			'(?:gopher|dict)://',
+			'\$\{[^}]{0,120}(?:lower:[a-z]|upper:[a-z]|::-j)',
+			'(?:ldap|ldaps|rmi|iiop)://',
+			'(?:powershell|pwsh)[[:space:]]+-(?:e|enc|encodedcommand)[[:space:]]+[[:alnum:]+/=]{16,}',
+			'(?:certutil[[:space:]]+-urlcache|bitsadmin[[:space:]]+/transfer)',
 			'\{\{[^}]{0,80}__class__',
 			'file:///(?:etc|proc|var|home|root|www)',
 			'(?:;|\|\|?)[[:space:]]*(?:id|whoami|uname|hostname|cat|ls|pwd)(?:[[:space:];|]|$)',
@@ -1167,7 +1174,7 @@ class SecpresetAPI extends API
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $pathErrors)) {
 			$passModels = array('acl_reg_path' => array(
-				'path' => '(^|/)(?:\.|%2e){2}(/|$)|(?:\.|%2e){2}%2f|(?:\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%5c|%252f|%255c|%c0%ae|%c0%af|%e0%80%ae|%ef%bc%8e|%ef%bc%8f|%e2%88%95|%c1%9c|%e0%80%af|%u002e|%u002f|%u005c|%uff0e|%u2215|%u2044',
+				'path' => '(^|/)(?:\.|%2e){2}(/|$)|(?:\.|%2e){2}%2f|(?:\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%5c|%252f|%255c|%c0%ae|%c0%af|%e0%80%ae|%ef%bc%8e|%ef%bc%8f|%e2%88%95|%c1%9c|%e0%80%af|%u002e|%u002f|%u005c|%uff0e|%u2215|%u2044|%e3%80%82|%ef%bd%a1|%e2%80%a4|%ef%b9%92|%ef%bc%bc|\x5c',
 				'nc' => 1,
 			));
 
@@ -1698,6 +1705,7 @@ class SecpresetAPI extends API
 			self::CHAIN_POISON_XHTTPMETHOD => 'X-HTTP-Method',
 			self::CHAIN_POISON_XORIGHOST => 'X-Original-Host',
 			self::CHAIN_POISON_XORIGURI => 'X-Original-URI',
+			self::CHAIN_POISON_XORIGPROTO => 'X-Original-Proto',
 		);
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $poisonErrors)) {
@@ -1860,6 +1868,84 @@ class SecpresetAPI extends API
 					}
 					else {
 						$poisonErrors[] = 'X-Forwarded-Port 污染校验规则更新失败';
+					}
+				}
+			}
+
+			/* X-Forwarded-Scheme 协议污染校验：与 X-Forwarded-Proto 同口径，
+			 * 头部缺席放行，存在时仅允许 http/https/ws/wss 及代理逗号列表。 */
+			if (empty($poisonErrors)) {
+				$schemeArr = array('action' => 'deny', 'name' => self::CHAIN_POISON_XFWDSSCHEME);
+				$schemeModels = array(
+					'acl_header#present' => array(
+						'header' => 'X-Forwarded-Scheme',
+						'regex' => 1,
+						'nc' => 1,
+						'val' => '.*',
+					),
+					'acl_header#allow' => array(
+						'header' => 'X-Forwarded-Scheme',
+						'revers' => 1,
+						'regex' => 1,
+						'nc' => 1,
+						'val' => '^(?:https?|wss?)(?:[[:space:]]*,[[:space:]]*(?:https?|wss?))*$',
+					),
+				);
+				$schemeExists = $access->findChain(self::TABLE_DENY, self::CHAIN_POISON_XFWDSSCHEME);
+
+				if (!$schemeExists) {
+					if ($access->addChain(self::TABLE_DENY, $schemeArr, $schemeModels)) {
+						$poisonAdded = true;
+					}
+					else {
+						$poisonErrors[] = 'X-Forwarded-Scheme 污染校验规则写入失败';
+					}
+				}
+				else if ($needRefresh) {
+					if ($access->editChain(self::TABLE_DENY, $schemeArr, $schemeModels)) {
+						$poisonAdded = true;
+					}
+					else {
+						$poisonErrors[] = 'X-Forwarded-Scheme 污染校验规则更新失败';
+					}
+				}
+			}
+
+			/* X-Forwarded-Ssl 布尔值污染校验：部分框架按该头判定 HTTPS，
+			 * 仅允许 on/off/true/false/1/0，拒绝拼接值污染 TLS 判定。 */
+			if (empty($poisonErrors)) {
+				$sslArr = array('action' => 'deny', 'name' => self::CHAIN_POISON_XFWDSSL);
+				$sslModels = array(
+					'acl_header#present' => array(
+						'header' => 'X-Forwarded-Ssl',
+						'regex' => 1,
+						'nc' => 1,
+						'val' => '.*',
+					),
+					'acl_header#allow' => array(
+						'header' => 'X-Forwarded-Ssl',
+						'revers' => 1,
+						'regex' => 1,
+						'nc' => 1,
+						'val' => '^(?:on|off|true|false|1|0)$',
+					),
+				);
+				$sslExists = $access->findChain(self::TABLE_DENY, self::CHAIN_POISON_XFWDSSL);
+
+				if (!$sslExists) {
+					if ($access->addChain(self::TABLE_DENY, $sslArr, $sslModels)) {
+						$poisonAdded = true;
+					}
+					else {
+						$poisonErrors[] = 'X-Forwarded-Ssl 污染校验规则写入失败';
+					}
+				}
+				else if ($needRefresh) {
+					if ($access->editChain(self::TABLE_DENY, $sslArr, $sslModels)) {
+						$poisonAdded = true;
+					}
+					else {
+						$poisonErrors[] = 'X-Forwarded-Ssl 污染校验规则更新失败';
 					}
 				}
 			}

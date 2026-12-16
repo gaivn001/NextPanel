@@ -3826,6 +3826,8 @@ register_shutdown_function('session_write_close');
 if (PHP_SAPI !== 'cli' && !headers_sent()) {
 	header('X-Content-Type-Options: nosniff');
 	header('X-Frame-Options: SAMEORIGIN');
+	header('X-XSS-Protection: 0');
+	header('X-Permitted-Cross-Domain-Policies: none');
 	/* CSP 仍不限制内联脚本/样式——面板大量使用内联 <script>，限死会整站失效。
 	   在 frame-ancestors（防点击劫持）之外补三条「即便 HTML 被注入也兜底」的指令：
 	   - object-src 'none'：禁 <object>/<embed> 插件，注入的恶意插件不加载；
