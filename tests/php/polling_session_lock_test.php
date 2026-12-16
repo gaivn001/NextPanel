@@ -173,6 +173,22 @@ $cases = array(
 	array('vhost/control/webftp.ctl.php', 'syncaccess', '$fa->sync()'),
 	array('admin/control/product.ctl.php', 'syncProductAllVhost', "daocall('vhost', 'updateVhost'"),
 	array('vhost/control/certledger.ctl.php', 'list', '$this->syncLiveCerts($vhost)'),
+	array('vhost/control/http3.ctl.php', 'save', "apicall('http3', 'supportsHttp3'"),
+	array('vhost/control/http3.ctl.php', 'recheck', "apicall('http3', 'supportsHttp3'"),
+	array('vhost/control/webwaf.ctl.php', 'recheck', "apicall('webwaf', 'probe', array(true))"),
+	array('vhost/control/webwaf.ctl.php', 'webwafSwitch', "apicall('access', 'checkAccess'"),
+	array('vhost/control/geoip.ctl.php', 'checkSource', '$this->status($refresh)'),
+	array('vhost/control/hsts.ctl.php', 'setHsts', "apicall('hsts', 'checkSslPort'"),
+	array('vhost/control/hsts.ctl.php', 'setDomainHsts', "apicall('hsts', 'checkDomainOwned'"),
+	array('admin/control/manynode.ctl.php', 'add', "apicall('cdnPrimary', 'sync_node'"),
+	array('admin/control/dns.ctl.php', 'domainAdd', "apicall('bind', 'domainAdd'"),
+	array('admin/control/dnsdomain.ctl.php', 'domainAdd', "apicall('domain', 'domainAdd'"),
+	array('admin/control/dnsdomain.ctl.php', 'domainInit', "apicall('bind', 'writeZoneFile'"),
+	array('admin/control/dnsdomain.ctl.php', 'domainDel', "apicall('domain', 'domainDel'"),
+	array('admin/control/vhostproduct.ctl.php', 'refreshTemplete', "apicall('whm', 'refreshTemplete'"),
+	array('admin/control/record.ctl.php', 'recordDel', "apicall('record', 'recordDel'"),
+	array('admin/control/servers.ctl.php', 'serverUpdate', "apicall('server', 'serverUpdate'"),
+	array('admin/control/servers.ctl.php', 'serverDel', "apicall('server', 'serverDel'"),
 );
 
 $pass = 0;

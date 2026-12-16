@@ -180,11 +180,13 @@ class VhostinfoDAO extends DAO
 	{
 		$where = $this->getFieldValue2('vhost', $vhost);
 
-		if ($name) {
+		// type=0 是「域名绑定」这一合法类型，必须用严格空值判断；
+		// 旧实现 `if ($type)` 把 0 当假跳过过滤，传 0 会返回该 vhost 全部类型的同名行。
+		if ($name !== null && $name !== '') {
 			$where .= ' AND ' . $this->getFieldValue2('name', $name);
 		}
 
-		if ($type) {
+		if ($type !== null && $type !== '') {
 			$where .= ' AND ' . $this->getFieldValue2('type', $type);
 		}
 

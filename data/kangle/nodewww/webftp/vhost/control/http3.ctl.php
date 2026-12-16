@@ -52,6 +52,8 @@ class Http3Control extends Control
 	public function save()
 	{
 		$this->require_post();
+		// 探测/写设置/触发 CDN 同步可能较慢，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$vhost = getRole('vhost');
 		$status = isset($_REQUEST['status']) && intval($_REQUEST['status']) === 1 ? 1 : 0;
 
@@ -76,6 +78,9 @@ class Http3Control extends Control
 	 */
 	public function recheck()
 	{
+		$this->require_post();
+		// 强制重探需 grep 46MB 内核二进制并写缓存，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$vhost = getRole('vhost');
 		$supported = apicall('http3', 'supportsHttp3', array(true)) ? 1 : 0;
 		audit('http3', 'recheck', $vhost, 'success', array('supported' => $supported));

@@ -83,6 +83,9 @@ class WebwafControl extends Control
 	 */
 	public function recheck()
 	{
+		$this->require_post();
+		// 强制重探需访问内核/套接字并写缓存，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$vhost = getRole('vhost');
 		$probe = apicall('webwaf', 'probe', array(true));
 		audit('webwaf', 'recheck', $vhost, 'success', array('installed' => !empty($probe['installed'])));
@@ -95,6 +98,8 @@ class WebwafControl extends Control
 	public function webwafSwitch()
 	{
 		$this->require_post();
+		// 读写访问链需等待 WHM 返回（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$vhost = getRole('vhost');
 
 		if (apicall('access', 'checkAccess', array()) !== true) {

@@ -58,7 +58,7 @@ function http3_checkon(val) {
   functoin_checkon('?c=http3&a=save', data);
 }
 function http3_recheck() {
-  $.get('?c=http3&a=recheck', function() {
+  $.post('?c=http3&a=recheck', function() {
     window.location.reload();
   });
 }

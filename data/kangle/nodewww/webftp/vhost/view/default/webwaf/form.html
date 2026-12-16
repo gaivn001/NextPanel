@@ -62,7 +62,7 @@ function webwaf_switch(val) {
   functoin_checkon('?c=webwaf&a=webwafSwitch', 'status=' + val);
 }
 function webwaf_recheck() {
-  $.get('?c=webwaf&a=recheck', function(res) {
+  $.post('?c=webwaf&a=recheck', function(res) {
     window.location.reload();
   }, 'json');
 }

@@ -803,6 +803,29 @@ class DnsapiApi extends API
 			$this->apilog('dnsapi hook: bad arguments');
 			return false;
 		}
+
+		/* 一次性 hook token 绑定签发域名（issueHookToken 第 2 参，支持逗号分隔的
+		 * 多域名 SAN）；只允许操作这些域名的 _acme-challenge 记录，避免拿到一条
+		 * 签发 token 后借同一凭据改写同账号下其它域名的 TXT。长效续签 token 的
+		 * domain 为空串，仍保持跨域名续签能力。 */
+		$scope_raw = isset($meta['domain']) && is_string($meta['domain']) ? strtolower(trim($meta['domain'])) : '';
+		if ($scope_raw !== '') {
+			$fd = trim($fulldomain, '.');
+			$base = preg_replace('/^_acme-challenge\./', '', $fd);
+			$allowed = false;
+			foreach (explode(',', $scope_raw) as $scope) {
+				$scope = trim($scope, '.');
+				if ($scope !== '' && ($base === $scope || $fd === $scope)) {
+					$allowed = true;
+					break;
+				}
+			}
+			if (!$allowed) {
+				$this->apilog('dnsapi hook: domain out of token scope');
+				return false;
+			}
+		}
+
 		if ($action === 'add') {
 			$res = $this->addTxt($meta['cred'], $fulldomain, $txtvalue);
 		} elseif ($action === 'rm') {

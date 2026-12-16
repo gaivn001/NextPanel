@@ -90,6 +90,12 @@ class GeoipControl extends Control
 	public function checkSource()
 	{
 		$refresh = isset($_REQUEST['refresh']) && $_REQUEST['refresh'] == '1';
+		if ($refresh) {
+			// 强制重探会 grep 内核并写设置缓存：必须 POST（CSRF token 保护）。
+			$this->require_post();
+		}
+		// 探测可能访问内核/WHM（缓存未命中或强制刷新），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$status = $this->status($refresh);
 
 		$ret = array(

@@ -66,6 +66,8 @@ class HstsControl extends Control
 	public function setHsts()
 	{
 		$this->require_post();
+		// 读写访问链并触发 CDN 同步（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$status = $this->requestStatus();
 		if ($status === false) {
 			exit('参数错误');
@@ -108,6 +110,8 @@ class HstsControl extends Control
 	public function setDomainHsts()
 	{
 		$this->require_post();
+		// 读写访问链并触发 CDN 同步（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$status = $this->requestStatus();
 		if ($status === false) {
 			exit('参数错误');

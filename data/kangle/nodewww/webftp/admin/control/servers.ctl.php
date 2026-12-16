@@ -83,6 +83,8 @@ class ServersControl extends Control
 	public function serverUpdate()
 	{
 		$this->require_post();
+		// 更新 NS 后需重写 zone/reload BIND（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$arr['ns'] = ep_request_str('ns');
 		$oldserver = ep_request_str('oldserver');
 
@@ -170,6 +172,8 @@ class ServersControl extends Control
 	public function serverDel()
 	{
 		$this->require_post();
+		// 删除服务器需清理配置/reload BIND（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$server = ep_request_str('server');
 
 		if ($server == '') {

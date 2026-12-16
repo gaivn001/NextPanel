@@ -166,6 +166,9 @@ php-test: ## PHP 纯函数单元测试（pathguard / urlguard / process 等零�
 		php tests/php/sso_redirect_test.php && php tests/php/dns_db_permissions_test.php && \
 		php tests/php/dao_update_test.php && php tests/php/api_body_limit_test.php && \
 		php tests/php/certledger_sync_test.php && \
+		php tests/php/dnsapi_hook_scope_test.php && php tests/php/vhostinfo_getinfo_test.php && \
+		php tests/php/acmethrottle_race_test.php && php tests/php/refresh_probe_post_test.php && \
+		php tests/php/certdeploy_vhost_test.php && \
 		if command -v timeout >/dev/null 2>&1; then timeout 60 php tests/php/process_test.php; \
 		else php tests/php/process_test.php; fi; \
 	else echo "php 未安装，已跳过 php-test"; fi

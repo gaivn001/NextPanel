@@ -26,6 +26,26 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 高并发：慢动作会话锁释放再覆盖 16 个动作——`vhost http3::save` / `recheck`
+  （内核特征探测 + 写设置/同步）、`webwaf::recheck` / `webwafSwitch`（内核/套接字
+  探测与访问链写入）、`geoip::checkSource`（强制重探内核/WHM）、`hsts::setHsts` /
+  `setDomainHsts`（访问链写入与同步）、`admin manynode::add`（建节点后立即同步/
+  装 cron/建健康探测）、`dns::domainAdd`（逐域重建 BIND zone）、
+  `dnsdomain::domainAdd` / `domainInit` / `domainDel`（写库并重写 named.conf/zone）、
+  `vhostproduct::refreshTemplete`（WHM 刷新模板）、`record::recordDel`（远端 DNS
+  API）、`servers::serverUpdate` / `serverDel`（NS 变更/删除并 reload BIND）。
+  `polling_session_lock_test` 扩至 `PASS=238 FAIL=0`（新增用例旧实现 RED
+  `PASS=206 FAIL=32`）。
+- 低负载：证书分发页候选站点列表改用新增 `VhostDAO::listCertVhostNames()`，
+  SQL 只取 `name` 列并在数据库侧过滤非 CDN、`certificate`/`certificate_key`
+  非空，替换 `listVhostNotcdn()` 把整张 vhost 表（含 doc_root、passwd 哈希、
+  配额等全部列）读进 PHP 再逐个过滤的写法。`certdeploy_vhost_test` 旧实现 RED
+  `PASS=0 FAIL=2`，修复后 `PASS=8 FAIL=0`。
+- 高并发安全：`AcmethrottleAPI::recordFail()` 改为 `BEGIN IMMEDIATE` 事务内
+  读改写失败计数（提交后再写审计），避免旧实现 SELECT→UPDATE 自动提交序列在
+  并发失败请求下丢更新、绕过「连续失败 3 次节流」；`acmethrottle_race_test`
+  用确定性交错（父进程持写锁、子进程先读后阻塞）复现丢更新，旧实现 RED
+  `PASS=2 FAIL=1`，修复后 `PASS=3 FAIL=0`。
 - 高并发：慢动作会话锁释放再覆盖 21 个动作——`admin filemanager::upload` /
   `copy` / `delete` / `batchDelete` / `compress` / `extract`（大文件分片合并、
   大目录递归与 7z 最长 1800s）、`func::syncVhost`（远端整库导入）、
@@ -149,6 +169,29 @@
   （新增用例旧实现 RED `PASS=83 FAIL=49`）。
 
 ### Fixed
+- ACME DNS bridge 一次性 hook token 未按签发域名限定范围：`issueHookToken($credId, $domain)`
+  把目标域名存进 `acme_hook_token.domain`，但 `hookHandle()` 完全忽略该字段，
+  拿到某次签发 token 后可用任意 `fulldomain` 借同一条 DNS 凭据增删该账号下其它
+  域名的 TXT 记录。现在一次性 token 只允许 `_acme-challenge.<scope>`（或 scope
+  本身），多域名 SAN 由证书 API 把本次 `--issue` 全部域名写入 scope；长效续签
+  token（`domain=''`）保持跨域名续签能力。`dnsapi_hook_scope_test` 旧实现 RED
+  `PASS=5 FAIL=6`，修复后 `PASS=11 FAIL=0`。
+- 多处 GET 请求可触发高开销强制探测/状态变更且无 CSRF token：`vhost http3::recheck`、
+  `webwaf::recheck` 强制重探（grep 46MB 内核二进制 / 访问 WHM）并写缓存；
+  `geoip::checkSource?refresh=1` 同样强制重探内核/WHM 并写 setting；管理端
+  `dnsdomain::imLoginDomain` 通过 GET 直接 `registerRole('dns', ...)` 写会话角色。
+  现强制刷新/重检改为 `require_post()`（受中央 CSRF 守卫保护）并在慢探测前释放
+  会话锁，`geoip::checkSource` 仅在 `refresh=1` 时要求 POST（普通只读查询保持
+  GET 兼容）；对应前端 `$.get` 改为 `$.post`，域名列表「登录」链接改为
+  `data-ep-post` 按钮。`refresh_probe_post_test` 旧实现 RED `PASS=0 FAIL=11`，
+  修复后 `PASS=11 FAIL=0`。
+- `VhostinfoDAO::getInfo($vhost, $type, $name)` 用 `if ($type)` 判断类型过滤，
+  `type=0`（域名绑定）被当作假跳过过滤：传 0 会返回该 vhost 全部类型的同名行。
+  站点用户可先创建同名 MIME(type=5) 记录，使 `hsts::checkDomainOwned()` 把未绑定
+  域名误判为本站域名通过归属校验，ssl/domain/hsts 查询也会取错行。现改为严格空值
+  判断（`$type !== null && $type !== ''`、name 同理），保留不传 type 返回全部行
+  的既有语义。`vhostinfo_getinfo_test` 用真实 SQLite + HstsAPI 归属校验覆盖，旧
+  实现 RED `PASS=3 FAIL=3`，修复后 `PASS=6 FAIL=0`。
 - DNS 数据库及边车文件权限过宽：`vhs.db` 因含口令哈希与远程凭据已有 0600 保护，
   但同目录 `dns.db` 含域名账号口令（`domains.passwd/salt`）、TSIG 密钥
   （`slaves.skey`）与解析记录，`db_connectx()` 只对 `basename === 'vhs.db'`

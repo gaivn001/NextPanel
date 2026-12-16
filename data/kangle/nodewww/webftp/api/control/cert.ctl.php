@@ -184,7 +184,7 @@ class CertControl extends Control
 		$env = array();
 		$bridgeToken = '';
 		if ($mode === 'dns') {
-			$dns = $this->buildDnsEnv($guard, $credId, $providerKey, $dnsApi, $dnsEnvRaw);
+			$dns = $this->buildDnsEnv($guard, $credId, $providerKey, $dnsApi, $dnsEnvRaw, $domains);
 			if (isset($dns['error'])) {
 				$this->throttleFail($guard, $dns['msg'], $dns['provider'], $server);
 				$this->logAudit('apply', $guard, 'error', array('reason' => $dns['error'], 'provider' => $dns['provider']));
@@ -632,7 +632,7 @@ class CertControl extends Control
 	 * @return array 'env'=>array 'plugin'=>string 'hook_token'=>string
 	 *               或 'error'/'status'/'msg'/'provider'
 	 */
-	private function buildDnsEnv($guard, $credId, $providerKey, $dnsApi, $dnsEnvRaw)
+	private function buildDnsEnv($guard, $credId, $providerKey, $dnsApi, $dnsEnvRaw, $scopeDomains = array())
 	{
 		if ($dnsApi !== '' || $dnsEnvRaw !== '') {
 			if ($dnsApi === '' || $dnsEnvRaw === '') {
@@ -699,7 +699,26 @@ class CertControl extends Control
 			if (!$this->dnsapiCall('installBridgePlugins', array($this->acmeHome))) {
 				return array('status' => 500, 'error' => 'bridge_install_failed', 'msg' => '无法写入 acme.sh bridge 插件目录 ' . $this->acmeHome . '/dnsapi', 'provider' => $provider);
 			}
-			$token = $this->dnsapiCall('issueHookToken', array(intval($cred['id']), $guard));
+			/* 多域名 SAN 一次性签发同一 hook token：范围必须覆盖本次 --issue 的
+			 * 全部域名（去 *. 前缀），否则后续域的 challenge add/rm 会被 token
+			 * 域范围校验拒绝。 */
+			$scope = array();
+
+			if (is_array($scopeDomains)) {
+				foreach ($scopeDomains as $sd) {
+					$sd = preg_replace('/^\*\./', '', strtolower(trim(strval($sd), " \t\n\r\0\x0B.")));
+
+					if ($sd !== '') {
+						$scope[$sd] = true;
+					}
+				}
+			}
+
+			if (empty($scope) && $guard !== '') {
+				$scope[$guard] = true;
+			}
+
+			$token = $this->dnsapiCall('issueHookToken', array(intval($cred['id']), implode(',', array_keys($scope))));
 			if (!$token) {
 				return array('status' => 500, 'error' => 'hook_token_failed', 'msg' => '无法生成 DNS hook token', 'provider' => $provider);
 			}

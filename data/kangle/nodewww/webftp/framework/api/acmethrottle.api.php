@@ -173,28 +173,55 @@ class AcmethrottleApi extends API
 			return false;
 		}
 		$pdo = $this->pdo();
+		if (!$pdo) {
+			return false;
+		}
 		$now = time();
 		$err = mb_substr(preg_replace('/\s+/u', ' ', strval($err)), 0, 500);
-		$st = $pdo->prepare('SELECT fail_count, last_fail, first_fail, blocked_until FROM acme_order_guard WHERE domain=?');
-		$st->execute(array($domain));
-		$row = $st->fetch(PDO::FETCH_ASSOC);
-		$st->closeCursor();
-		unset($st); // 立刻释放只读游标，避免与本连接后续写事务互踩
-		if ($row && ($now - intval($row['last_fail'])) <= self::WINDOW) {
-			$fail = intval($row['fail_count']) + 1;
-			$first = intval($row['first_fail']) > 0 ? intval($row['first_fail']) : $now;
-			$blocked = $fail >= self::FAIL_LIMIT ? $now + self::COOLDOWN : intval($row['blocked_until']);
-			$up = $pdo->prepare('UPDATE acme_order_guard SET fail_count=?, last_error=?, provider=?, ca=?, first_fail=?, last_fail=?, blocked_until=? WHERE domain=?');
-			$ok = $up->execute(array($fail, $err, $provider, $ca, $first, $now, $blocked, $domain));
+		$ok = false;
+
+		/* 高并发：读改写必须在同一个写事务内完成。旧实现 SELECT 与 UPDATE 分属
+		 * 两条自动提交语句，两个并发失败请求会读到同一 fail_count 各自写回 +1，
+		 * 连续失败计数被并发吞掉，节流阈值可被绕过。BEGIN IMMEDIATE 先取写锁，
+		 * 再读最新计数并写回；等待锁不超过构造连接时的 busy_timeout（5s）。 */
+		try {
+			$pdo->exec('BEGIN IMMEDIATE');
+			$st = $pdo->prepare('SELECT fail_count, last_fail, first_fail, blocked_until FROM acme_order_guard WHERE domain=?');
+			$st->execute(array($domain));
+			$row = $st->fetch(PDO::FETCH_ASSOC);
+			$st->closeCursor();
+			unset($st); // 立刻释放只读游标，避免与本连接后续写事务互踩
+			if ($row && ($now - intval($row['last_fail'])) <= self::WINDOW) {
+				$fail = intval($row['fail_count']) + 1;
+				$first = intval($row['first_fail']) > 0 ? intval($row['first_fail']) : $now;
+				$blocked = $fail >= self::FAIL_LIMIT ? $now + self::COOLDOWN : intval($row['blocked_until']);
+				$up = $pdo->prepare('UPDATE acme_order_guard SET fail_count=?, last_error=?, provider=?, ca=?, first_fail=?, last_fail=?, blocked_until=? WHERE domain=?');
+				$ok = $up->execute(array($fail, $err, $provider, $ca, $first, $now, $blocked, $domain));
+			}
+			else {
+				// 无行或窗口已过：重开一轮
+				$blocked = self::FAIL_LIMIT <= 1 ? $now + self::COOLDOWN : 0;
+				$ins = $pdo->prepare('INSERT OR REPLACE INTO acme_order_guard
+					(domain, fail_count, last_error, provider, ca, first_fail, last_fail, blocked_until)
+					VALUES (?,?,?,?,?,?,?,?)');
+				$ok = $ins->execute(array($domain, 1, $err, $provider, $ca, $now, $now, $blocked));
+			}
+			if ($ok) {
+				$pdo->exec('COMMIT');
+			}
+			else {
+				$pdo->exec('ROLLBACK');
+			}
 		}
-		else {
-			// 无行或窗口已过：重开一轮
-			$blocked = self::FAIL_LIMIT <= 1 ? $now + self::COOLDOWN : 0;
-			$ins = $pdo->prepare('INSERT OR REPLACE INTO acme_order_guard
-				(domain, fail_count, last_error, provider, ca, first_fail, last_fail, blocked_until)
-				VALUES (?,?,?,?,?,?,?,?)');
-			$ok = $ins->execute(array($domain, 1, $err, $provider, $ca, $now, $now, $blocked));
+		catch (Throwable $e) {
+			$ok = false;
+			try {
+				$pdo->exec('ROLLBACK');
+			}
+			catch (Throwable $e2) {
+			}
 		}
+
 		if ($ok) {
 			$s = $this->status($domain);
 			audit('acmessl', 'applyThrottleFail', $domain, 'error', array(

@@ -5,6 +5,8 @@ class RecordControl extends Control
 	public function recordDel()
 	{
 		$this->require_post();
+		// 删除解析记录会调用远端 DNS 平台 API（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$arr['id'] = intval(filterParam(isset($_REQUEST['id']) ? $_REQUEST['id'] : '', 'int'));
 		$arr['domain'] = filterParam(isset($_REQUEST['domain']) ? $_REQUEST['domain'] : '', 'param');
 		$arr['name'] = filterParam(isset($_REQUEST['name']) ? $_REQUEST['name'] : '', 'param');

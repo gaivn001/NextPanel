@@ -10,6 +10,8 @@ class DnsdomainControl extends Control
 	public function domainAdd()
 	{
 		$this->require_post();
+		// 写库后立即生成 named.conf/zone（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$json['code'] = 400;
 		/* 表单字段为 domain；直接读取未提交的键在 PHP 8 会抛 Undefined array key 警告 */
 		/* 域名大小写不敏感，统一小写后再落库/写 zone 文件。 */
@@ -51,6 +53,8 @@ class DnsdomainControl extends Control
 
 	public function imLoginDomain()
 	{
+		// 写入/切换会话角色属于状态变更：必须 POST + 中央 CSRF 校验，不能由跨站 GET 触发。
+		$this->require_post();
 		// trim() 参数加 is_scalar 守卫：PHP 8 下 $_* 可能为数组，trim(array) 抛 TypeError，未定义或数组时降级为空串。
 		$domain = ep_request_str('domain');
 
@@ -68,6 +72,8 @@ class DnsdomainControl extends Control
 	public function domainInit()
 	{
 		$this->require_post();
+		// 重写 zone 文件/重载 BIND 可能耗时，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$domain = ep_request_str('domain');
 		$json['code'] = 400;
 
@@ -81,6 +87,8 @@ class DnsdomainControl extends Control
 	public function domainDel()
 	{
 		$this->require_post();
+		// 删除数据库记录并重写 named.conf/zone（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$domain = ep_request_str('domain');
 		$json['code'] = 400;
 

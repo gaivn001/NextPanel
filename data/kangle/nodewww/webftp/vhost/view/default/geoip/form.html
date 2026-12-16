@@ -222,7 +222,7 @@
   function geo_recheck() {
     show_sync();
     $.ajax({
-      type: 'get',
+      type: 'post',
       url: '?c=geoip&a=checkSource&refresh=1',
       dataType: 'json',
       success: function (r) {

@@ -71,6 +71,8 @@ class VhostproductControl extends Control
 	public function refreshTemplete()
 	{
 		$this->require_post();
+		// 刷新节点模板需等待 WHM 返回（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		// name 来自请求：必须标量，否则会以数组进入 DAO 的字符串拼接。
 		$name = ep_request_str('name');
 

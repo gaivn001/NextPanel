@@ -130,6 +130,8 @@ class ManynodeControl extends control
 	public function add()
 	{
 		$this->require_post();
+		// 新增后立即同步节点/装 cron/建探测（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		if (!daocall('setting', 'get', array('local_cdn_name'))) {
 			// 5.1.2 #1：原为硬 exit，无引导，用户会卡在「请先增加主节点名称」。
 			// 改为渲染主节点名称设置页并提示，使其能继续完成配置。

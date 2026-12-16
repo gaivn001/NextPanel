@@ -51,16 +51,11 @@ class CertdeployControl extends control
 			$ret = apicall('certtask', 'listTasks', array($status, $page, $page_count));
 		}
 
-		// 新建表单的候选项：持证站点 × 辅节点
-		$vhosts = array();
-		$all = daocall('vhost', 'listVhostNotcdn', array());
+		// 新建表单的候选项：持证站点 × 辅节点（只查 name 列，避免加载整张 vhost 表）
+		$vhosts = daocall('vhost', 'listCertVhostNames', array());
 
-		if (is_array($all)) {
-			foreach ($all as $vh) {
-				if (!empty($vh['certificate']) && !empty($vh['certificate_key'])) {
-					$vhosts[] = $vh['name'];
-				}
-			}
+		if (!is_array($vhosts)) {
+			$vhosts = array();
 		}
 
 		$nodes = daocall('manynode', 'get', array());

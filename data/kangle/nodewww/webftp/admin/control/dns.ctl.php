@@ -5,6 +5,8 @@ class DnsControl extends Control
 	public function domainAdd()
 	{
 		$this->require_post();
+		// 重建全部域名 zone 文件（逐域调用 BIND）可能耗时较长，只读会话：先释放会话锁。
+		ep_session_release_lock();
 		$records = daocall('records', 'recordList', array());
 
 		// DAO 失败返回 false；且原实现把整行记录数组传给 domainAdd(string)，

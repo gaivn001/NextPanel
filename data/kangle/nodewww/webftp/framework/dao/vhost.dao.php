@@ -27,6 +27,38 @@ class VhostDAO extends DAO
 	}
 
 	/**
+	 * 仅返回配置了证书与私钥的非 CDN 站点名（证书分发页候选项）。
+	 *
+	 * 低负载：旧调用 listVhostNotcdn() 会把整个 vhost 表（含 doc_root、passwd
+	 * 哈希、配额等全部列）读进 PHP 再过滤；这里在 SQL 侧只取 name 列并过滤
+	 * 空证书，大站点量下列表页不再传输/分配无关行与列。
+	 *
+	 * @return array 站点名列表；查询失败返回空数组
+	 */
+	public function listCertVhostNames()
+	{
+		$sql = 'SELECT `name` AS `name` FROM ' . $this->_TABLE
+			. " WHERE substr(`name`,0,1)!='@'"
+			. " AND `certificate` IS NOT NULL AND `certificate` <> ''"
+			. " AND `certificate_key` IS NOT NULL AND `certificate_key` <> ''";
+		$rows = $this->executex($sql, 'rows');
+
+		if (!is_array($rows)) {
+			return array();
+		}
+
+		$names = array();
+
+		foreach ($rows as $row) {
+			if (is_array($row) && isset($row['name']) && $row['name'] !== '') {
+				$names[] = strval($row['name']);
+			}
+		}
+
+		return $names;
+	}
+
+	/**
 	 * 删除CDN辅节点的所有CDN。
 	 * @param string $prefix=nodename.'_'
 	 */
