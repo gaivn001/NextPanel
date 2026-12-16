@@ -59,6 +59,14 @@ net.ipv4.tcp_rfc1337 = 1
 kernel.randomize_va_space = 2
 fs.suid_dumpable = 0
 
+# ── 进程调试 / 性能事件 / 空指针映射防提权与内存窃取 ──────────
+# 限制非特权进程 ptrace 仅可追踪子进程、禁止非特权 perf 事件采集、
+# 保留空指针最小映射地址，降低提权与凭据内存窃取面（旧内核忽略
+# 不支持的键，不影响其余基线生效）。
+kernel.yama.ptrace_scope = 1
+kernel.perf_event_paranoid = 3
+vm.mmap_min_addr = 65536
+
 # ── DDoS / CC 连接与 SYN 队列加固 ───────────────────────────────
 # 缩短 SYN 重试并扩大半连接/全连接积压，降低 SYN Flood 与慢连接耗尽风险；
 # 适度缩短 FIN/keepalive 清理窗口，加速回收僵死连接。均为低风险内核项。

@@ -856,8 +856,9 @@ class BindAPI extends API
 	/**
 	 * 按 DNS 安全预设渲染 named.conf 内容。
 	 *
-	 * strict/balanced 加固：关闭递归与任意 AXFR、隐藏版本、最小响应；
-	 * strict 额外启用 BIND RRL 响应限速缓解 DNS 放大/反射攻击。
+	 * strict/balanced 加固：关闭递归与任意 AXFR、隐藏版本、最小响应、
+	 * 压缩 ANY 响应并限制 UDP 报文大小（缓解 DNS 反射/放大）；
+	 * strict 额外限制缓存 TTL 并启用 BIND RRL 响应限速。
 	 * off/'' 保持历史基线（allow-transfer 127.0.0.1）。
 	 */
 	public function renderNamedConf($key, $mode = '')
@@ -885,10 +886,10 @@ class BindAPI extends API
 			$string .= "\t\tminimal-responses yes;\n";
 			$string .= "\t\tadditional-from-auth no;\n";
 			$string .= "\t\tadditional-from-cache no;\n";
+			$string .= "\t\tminimal-any yes;\n";
+			$string .= "\t\tmax-udp-size 1232;\n";
 
 			if ($mode === 'strict') {
-				$string .= "\t\tminimal-any yes;\n";
-				$string .= "\t\tmax-udp-size 1232;\n";
 				$string .= "\t\tmax-cache-ttl 3600;\n";
 				$string .= "\t\tmax-ncache-ttl 3600;\n";
 				$string .= "\t\trate-limit {\n";

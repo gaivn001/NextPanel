@@ -22,10 +22,17 @@ class CdnpresetAPI extends API
 	const TABLE_EDGE = '!sec_cdn_edge';
 	const TABLE_EDGE_RESP = '!sec_cdn_edge_resp';
 	const TABLE_EDGE_META = '!sec_cdn_edge_meta';
-	const META_VERSION = 'secpreset_cdn_version_v3';
+	const META_VERSION = 'secpreset_cdn_version_v4';
 	const CHAIN_METHOD_PREFIX = 'secpreset_cdn_method_';
 	const CHAIN_SCANNER = 'secpreset_cdn_scanner_v1';
 	const CHAIN_PATHS = 'secpreset_cdn_paths_v1';
+	const CHAIN_UPLOAD = 'secpreset_cdn_upload_v1';
+	const CHAIN_REQ_COOKIE_NOCACHE = 'secpreset_cdn_req_cookie_nocache_v1';
+	const CHAIN_EXPLOIT_PARAM = 'secpreset_cdn_exploit_param_v1';
+	const CHAIN_EXPLOIT_PATH = 'secpreset_cdn_exploit_path_v1';
+	const CHAIN_EXPLOIT_COOKIE = 'secpreset_cdn_exploit_cookie_v1';
+	const CHAIN_EXPLOIT_REFERER = 'secpreset_cdn_exploit_referer_v1';
+	const CHAIN_EXPLOIT_UA = 'secpreset_cdn_exploit_ua_v1';
 	const CHAIN_RESP_NOCACHE = 'secpreset_cdn_resp_nocache_v1';
 	const CHAIN_RESP_HARDENING = 'secpreset_cdn_resp_hardening_v1';
 
@@ -36,15 +43,15 @@ class CdnpresetAPI extends API
 				'label' => '严格防御',
 				'web_mode' => 'strict',
 				'block_methods' => array('TRACE', 'TRACK', 'CONNECT'),
-				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles',
-				'paths' => '^/(\\.git|\\.svn|\\.hg)(/|$)|(^|/)\\.env(\\.|$)|(^|/)(?:\\.|%2e){2}(/|$)|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%5c',
+				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun',
+				'paths' => '^/(\\.git|\\.svn|\\.hg)(/|$)|(^|/)\\.env(\\.|$)|(^|/)(?:\\.|%2e){2}(/|$)|(?:\\.|%2e){2}%2f|(?:\\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%5c|%252f|%255c|%c0%ae|%e0%80%ae|%u002e|%uff0e|(^|/)(\\.DS_Store|Thumbs\\.db|\\.htaccess|\\.htpasswd|\\.user\\.ini|\\.dockerignore|\\.editorconfig|\\.npmrc|\\.pypirc|\\.bash_history|composer\\.(?:json|lock)|package(?:-lock)?\\.json|yarn\\.lock|web\\.config|Dockerfile|docker-compose\\.ya?ml|id_rsa)$|(^|/)(\\.idea|\\.vscode|__pycache__|\\.ssh)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)',
 			),
 			self::MODE_BALANCED => array(
 				'label' => '均衡防护',
 				'web_mode' => 'balanced',
 				'block_methods' => array('TRACE', 'TRACK', 'CONNECT'),
-				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles',
-				'paths' => '^/(\\.git|\\.svn|\\.hg)(/|$)|(^|/)\\.env(\\.|$)|(^|/)(?:\\.|%2e){2}(/|$)|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%5c',
+				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun',
+				'paths' => '^/(\\.git|\\.svn|\\.hg)(/|$)|(^|/)\\.env(\\.|$)|(^|/)(?:\\.|%2e){2}(/|$)|(?:\\.|%2e){2}%2f|(?:\\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%5c|%252f|%255c|%c0%ae|%e0%80%ae|%u002e|%uff0e|(^|/)(\\.DS_Store|Thumbs\\.db|\\.htaccess|\\.htpasswd|\\.user\\.ini|\\.dockerignore|\\.editorconfig|\\.npmrc|\\.pypirc|\\.bash_history|composer\\.(?:json|lock)|package(?:-lock)?\\.json|yarn\\.lock|web\\.config|Dockerfile|docker-compose\\.ya?ml|id_rsa)$|(^|/)(\\.idea|\\.vscode|__pycache__|\\.ssh)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)',
 			),
 		);
 	}
@@ -107,11 +114,42 @@ class CdnpresetAPI extends API
 	 *     并隐藏 Server/X-Powered-By 指纹、补充安全响应头，降低缓存污染与
 	 *     按版本指纹阻断/劫持风险。
 	 */
+	private function uploadPattern()
+	{
+		$exts = array(
+			'php', 'phtml', 'php3', 'php4', 'php5', 'php7', 'php8', 'phar',
+			'jsp', 'jspx', 'asp', 'aspx', 'cgi', 'sh', 'bash', 'pl', 'py',
+			'exe', 'bat', 'cmd', 'ps1',
+		);
+
+		return '\\.(' . implode('|', $exts) . ')(?:[. %;:].*)?$|\\.(?:htaccess|htpasswd|user\\.ini)(?:[. %;:].*)?$|web\\.config$';
+	}
+
+	public function exploitPattern()
+	{
+		$alts = array(
+			'\$\{[^}]{0,120}(?:jndi|lower:j|upper:j|env:|sys:|date:)',
+			'\$\{jndi',
+			'php://(?:filter|input|expect)',
+			'(?:expect|phar|zip|data)://[^/]',
+			'(?:^|/)etc/(?:passwd|shadow|hosts)',
+			'proc/self/environ',
+			'win\.ini',
+			'(?:;|\|\|?)[[:space:]]*(?:wget|curl|nc|netcat|bash|sh|powershell|cmd|python|perl)[[:space:]]',
+			'\$\((?:id|whoami|uname|hostname|cat|ls|pwd|wget|curl|nc|bash|sh)\b',
+			'`[[:space:]]*(?:id|whoami|uname|cat|ls|pwd|wget|curl|nc|bash|sh)\b',
+			'\$\{IFS\}',
+		);
+
+		return '.*(' . implode('|', $alts) . ').*';
+	}
+
 	private function applyEdgeGuard($cfg)
 	{
 		$featureKeys = array(
 			'trace', 'track', 'connect', 'scanner', 'paths',
 			'xorig', 'xrewrite', 'xmethod', 'xmethod2', 'xhttpmethod', 'xorighost',
+			'upload', 'req_nocache', 'exploit',
 			'resp_nocache', 'resp_hardening',
 		);
 		$out = array(
@@ -199,6 +237,71 @@ class CdnpresetAPI extends API
 			);
 		}
 
+		$rules['upload'] = array(
+			'chain' => self::CHAIN_UPLOAD,
+			'models' => array('mark_post_file' => array(
+				'filename' => $this->uploadPattern(),
+				'icase' => 1,
+			)),
+		);
+		$rules['req_nocache'] = array(
+			'chain' => self::CHAIN_REQ_COOKIE_NOCACHE,
+			'action' => 'continue',
+			'models' => array(
+				'acl_header' => array(
+					'header' => 'Cookie',
+					'regex' => 1,
+					'nc' => 1,
+					'val' => '.*',
+				),
+				'acl_file_ext' => array(
+					'revers' => 1,
+					'icase' => 1,
+					'split' => '|',
+					'v' => 'css|js|jpg|jpeg|png|gif|ico|svg|webp|woff|woff2|ttf|eot|map',
+				),
+				'mark_flag' => array('no_cache' => 1, 'no_disk_cache' => 1),
+			),
+		);
+		$cdnExploitPid = $this->exploitPattern();
+		$rules['exploit_param'] = array(
+			'chain' => self::CHAIN_EXPLOIT_PARAM,
+			'feature' => 'exploit',
+			'models' => array('mark_param' => array(
+				'value' => $cdnExploitPid,
+				'charset' => 'utf-8',
+				'get' => 1,
+				'post' => 1,
+				'icase' => 1,
+			)),
+		);
+		$rules['exploit_path'] = array(
+			'chain' => self::CHAIN_EXPLOIT_PATH,
+			'feature' => 'exploit',
+			'models' => array('acl_reg_path' => array(
+				'path' => $cdnExploitPid,
+				'nc' => 1,
+			)),
+		);
+		$cdnExploitHeaders = array(
+			'exploit_cookie' => array(self::CHAIN_EXPLOIT_COOKIE, 'Cookie'),
+			'exploit_referer' => array(self::CHAIN_EXPLOIT_REFERER, 'Referer'),
+			'exploit_ua' => array(self::CHAIN_EXPLOIT_UA, 'User-Agent'),
+		);
+
+		foreach ($cdnExploitHeaders as $ruleKey => $def) {
+			$rules[$ruleKey] = array(
+				'chain' => $def[0],
+				'feature' => 'exploit',
+				'models' => array('acl_header' => array(
+					'header' => $def[1],
+					'regex' => 1,
+					'nc' => 1,
+					'val' => $cdnExploitPid,
+				)),
+			);
+		}
+
 		$states = array();
 		$failed = false;
 
@@ -207,10 +310,14 @@ class CdnpresetAPI extends API
 			$failed = true;
 		}
 
-		foreach ($rules as $feature => $rule) {
+		foreach ($rules as $ruleKey => $rule) {
+			$feature = isset($rule['feature']) ? $rule['feature'] : $ruleKey;
 			$oneErrors = array();
 			$added = false;
-			$ruleArr = array('action' => 'deny', 'name' => $rule['chain']);
+			$ruleArr = array(
+				'action' => isset($rule['action']) ? $rule['action'] : 'deny',
+				'name' => $rule['chain'],
+			);
 
 			if (!$access->findChain(self::TABLE_EDGE, $rule['chain'])) {
 				if ($access->addChain(self::TABLE_EDGE, $ruleArr, $rule['models'])) {
@@ -218,7 +325,7 @@ class CdnpresetAPI extends API
 					$out['changed'] = true;
 				}
 				else {
-					$oneErrors[] = 'CDN 边缘规则写入失败: ' . $feature;
+					$oneErrors[] = 'CDN 边缘规则写入失败: ' . $ruleKey;
 				}
 			}
 			else if ($edgeNeedRefresh) {
@@ -227,7 +334,7 @@ class CdnpresetAPI extends API
 					$out['changed'] = true;
 				}
 				else {
-					$oneErrors[] = 'CDN 边缘规则更新失败: ' . $feature;
+					$oneErrors[] = 'CDN 边缘规则更新失败: ' . $ruleKey;
 				}
 			}
 
@@ -237,7 +344,14 @@ class CdnpresetAPI extends API
 				$failed = true;
 			}
 			else {
-				$states[$feature] = $added ? 'applied' : 'skipped';
+				$ruleState = $added ? 'applied' : 'skipped';
+
+				if (!isset($states[$feature])) {
+					$states[$feature] = $ruleState;
+				}
+				else if ($states[$feature] !== 'failed' && $ruleState === 'applied') {
+					$states[$feature] = 'applied';
+				}
 			}
 		}
 
@@ -315,6 +429,11 @@ class CdnpresetAPI extends API
 						'mark_add_header#referrer' => array(
 							'attr' => 'Referrer-Policy',
 							'val' => 'strict-origin-when-cross-origin',
+							'force' => 0,
+						),
+						'mark_add_header#frame' => array(
+							'attr' => 'X-Frame-Options',
+							'val' => 'SAMEORIGIN',
 							'force' => 0,
 						),
 					),

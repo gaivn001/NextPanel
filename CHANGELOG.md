@@ -7,6 +7,37 @@
 ## [Unreleased]
 
 ### Added
+- 安全：预设深化漏洞利用/污染载荷拦截与抗劫持/CDN/DNS 加固：
+  - Web 预设新增 `exploit_guard`（严格 17 项 / 均衡 16 项）：新表 `!sec_preset_exploit`
+    挂载 BEGIN，写入 7 条 deny 链，对 GET/POST 参数值、参数名、URL 路径及 Cookie/
+    Referer/User-Agent/X-Forwarded-For 头扫描 JNDI/Log4Shell（含 `${lower:j}` 等混淆）、
+    `php://`/`data://`/`phar://` 等封装器、命令注入、`/etc/passwd` 等敏感文件读取；
+    正则不含引号/尖括号/`&`/`]]>`，可安全写入 Access XML。
+  - Web 预设路径污染/配置暴露/上传/响应头加固：`path_guard` 新增双编码分隔符混合穿越
+    （`..%2f`/`..%5c`/`%252f`/`%255c`）、Overlong/Unicode 编码（`%c0%ae`/`%e0%80%ae`/
+    `%u002e`/`%uff0e`）；`expose_guard` 扩展 `.idea`/`.vscode`/`__pycache__`/`.ssh`/
+    `id_rsa`/`.aws/credentials`/`.npmrc`/`.bash_history` 与 Spring `actuator/*`、
+    `server-status`/`server-info`/`_profiler/phpinfo`；上传规则补充分号/`::$DATA` 绕过与
+    `.htaccess`/`.htpasswd`/`.user.ini`/`web.config` 执行配置上传拒绝；SQL 正则补充
+    `order by N`/`@@version`/`dumpfile`/`LOAD DATA LOCAL`/`procedure analyse` 等；
+    扫描器 UA 增加 feroxbuster/ffuf/w3af/skipfish/joomscan/droopescan/dalfox/arjun；
+    响应链补充 `X-Frame-Options: SAMEORIGIN` 防点击劫持。
+  - CDN 边缘防护扩展为 16 项：`!sec_cdn_edge` 新增危险上传 `secpreset_cdn_upload_v1`、
+    携带 Cookie 动态请求绕过共享缓存 `secpreset_cdn_req_cookie_nocache_v1`、漏洞利用载荷
+    拦截（参数/路径/Cookie/Referer/User-Agent 5 链聚合为 `exploit` 特性）；`paths`
+    补充双编码/Overlong 穿越与 `.htaccess`/`composer.json`/`actuator`/`server-status`
+    暴露拦截；全局响应链补充 `X-Frame-Options: SAMEORIGIN`。
+  - 预设版本标记升级为 `secpreset_version_v4` / `secpreset_cdn_version_v4`，旧版站点/
+    边缘节点再次应用时通过 `editChain` 自动刷新既有链并补齐新链。
+  - DNS 预设严格/均衡档均启用 `minimal-any yes;` 与 `max-udp-size 1232;` 压缩 ANY 并
+    限制 UDP 报文放大（新增 `amplification_guard` 特性，严格 10 项 / 均衡 8 项）。
+  - 宿主 `lib/security.sh` 严格预设新增 `kernel.yama.ptrace_scope = 1`、
+    `kernel.perf_event_paranoid = 3`、`vm.mmap_min_addr = 65536` 降低 ptrace/perf/空指针
+    映射提权与内存窃取面。
+  - 后台安全页文案同步说明漏洞利用载荷、部署元数据扩展、X-Frame-Options、CDN 边缘
+    上传/Cookie 绕缓存与 DNS 防放大能力。
+  - 回归：`security_preset_test` 100 PASS、`security_preset_ext_test` 58 PASS、
+    `security-test.sh` 89 PASS。
 - 安全：预设新增部署配置文件暴露防护，宿主严格基线新增 FIFO/普通文件篡改防护：
   - Web 预设新增 `expose_guard`（严格 16 项 / 均衡 15 项）：在 `!sec_preset_deny` 写入
     `secpreset_expose_guard_v1`（`acl_reg_path` 拒绝 `.DS_Store`、`Thumbs.db`、`.htaccess`、

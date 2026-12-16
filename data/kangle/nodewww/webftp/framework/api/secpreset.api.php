@@ -28,6 +28,7 @@ class SecpresetAPI extends API
 	const TABLE_UPLOAD = '!anti_up_inject';
 	const TABLE_DENY = '!sec_preset_deny';
 	const TABLE_LIMIT = '!sec_preset_limit';
+	const TABLE_EXPLOIT = '!sec_preset_exploit';
 	const TABLE_META = '!sec_preset_meta';
 
 	const CHAIN_SQL = 'secpreset_sql_v1';
@@ -58,12 +59,19 @@ class SecpresetAPI extends API
 	const CHAIN_CACHE_GUARD = 'secpreset_resp_nocache_v1';
 	const CHAIN_PATH_GUARD = 'secpreset_path_guard_v1';
 	const CHAIN_EXPOSE_GUARD = 'secpreset_expose_guard_v1';
+	const CHAIN_EXPLOIT_PARAM = 'secpreset_exploit_param_v1';
+	const CHAIN_EXPLOIT_NAME = 'secpreset_exploit_name_v1';
+	const CHAIN_EXPLOIT_PATH = 'secpreset_exploit_path_v1';
+	const CHAIN_EXPLOIT_COOKIE = 'secpreset_exploit_cookie_v1';
+	const CHAIN_EXPLOIT_REFERER = 'secpreset_exploit_referer_v1';
+	const CHAIN_EXPLOIT_UA = 'secpreset_exploit_ua_v1';
+	const CHAIN_EXPLOIT_XFF = 'secpreset_exploit_xff_v1';
 	const CHAIN_RESP_HSTS = 'secpreset_resp_hsts_v1';
 	const CHAIN_RESP_HARDENING = 'secpreset_resp_hardening_v1';
 	const CHAIN_HTTPS_REDIRECT = 'secpreset_https_redirect_v1';
 	const META_STRICT = 'secpreset_mode_strict_v1';
 	const META_BALANCED = 'secpreset_mode_balanced_v1';
-	const META_VERSION = 'secpreset_version_v3';
+	const META_VERSION = 'secpreset_version_v4';
 
 	const STATIC_EXTS = 'css|js|jpg|jpeg|png|gif|ico|svg|webp|woff|woff2|ttf|eot|map';
 
@@ -88,7 +96,7 @@ class SecpresetAPI extends API
 				'ip_rate' => array('request' => 600, 'second' => 10),
 				'param_guard' => array('max_count' => 128),
 				'block_methods' => array('TRACE', 'TRACK', 'CONNECT'),
-				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles',
+				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun',
 			),
 			self::MODE_BALANCED => array(
 				'label' => '均衡防护',
@@ -99,7 +107,7 @@ class SecpresetAPI extends API
 				'ip_rate' => array('request' => 1200, 'second' => 10),
 				'param_guard' => array('max_count' => 256),
 				'block_methods' => array('TRACE', 'TRACK', 'CONNECT'),
-				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles',
+				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun',
 			),
 		);
 	}
@@ -139,6 +147,41 @@ class SecpresetAPI extends API
 			'extractvalue[[:space:]]*\(',
 			'updatexml[[:space:]]*\(',
 			'(or|and)[[:space:]]+[0-9]+[[:space:]]*=[[:space:]]*[0-9]+',
+			'order[[:space:]]+by[[:space:]]+[0-9]+',
+			'group[[:space:]]+by[[:space:]]+[0-9]+',
+			'into[[:space:]]+dumpfile',
+			'load[[:space:]]+data[[:space:]]+local',
+			'@@version',
+			'procedure[[:space:]]+analyse',
+			'utl_http',
+			'dbms_pipe',
+			'sys_eval',
+		);
+
+		return '.*(' . implode('|', $alts) . ').*';
+	}
+
+	/**
+	 * 漏洞利用/污染载荷正则（JNDI/Log4Shell 混淆、PHP/数据封装器、
+	 * 命令注入、敏感文件读取等）。
+	 *
+	 * 与 SQL 正则同口径：属性值不含引号/尖括号/&/]]>，可安全经 Access
+	 * 写入 XML，并对 GET/POST 参数值/参数名/部分切片/常见请求头统一匹配。
+	 */
+	public function exploitPattern()
+	{
+		$alts = array(
+			'\$\{[^}]{0,120}(?:jndi|lower:j|upper:j|env:|sys:|date:)',
+			'\$\{jndi',
+			'php://(?:filter|input|expect)',
+			'(?:expect|phar|zip|data)://[^/]',
+			'(?:^|/)etc/(?:passwd|shadow|hosts)',
+			'proc/self/environ',
+			'win\.ini',
+			'(?:;|\|\|?)[[:space:]]*(?:wget|curl|nc|netcat|bash|sh|powershell|cmd|python|perl)[[:space:]]',
+			'\$\((?:id|whoami|uname|hostname|cat|ls|pwd|wget|curl|nc|bash|sh)\b',
+			'`[[:space:]]*(?:id|whoami|uname|cat|ls|pwd|wget|curl|nc|bash|sh)\b',
+			'\$\{IFS\}',
 		);
 
 		return '.*(' . implode('|', $alts) . ').*';
@@ -923,7 +966,7 @@ class SecpresetAPI extends API
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_UPLOAD, $upErrors)) {
 			$exts = isset($cfg['upload']) && is_array($cfg['upload']) ? $cfg['upload'] : array();
-			$pattern = '\\.(' . implode('|', array_map('strval', $exts)) . ')(?:[. %].*)?$';
+			$pattern = '\\.(' . implode('|', array_map('strval', $exts)) . ')(?:[. %;:].*)?$|\\.(?:htaccess|htpasswd|user\\.ini)(?:[. %;:].*)?$|web\\.config$';
 			$upModels = array('mark_post_file' => array('filename' => $pattern, 'icase' => 1));
 			$upExists = $access->findChain(self::TABLE_UPLOAD, self::CHAIN_UPLOAD);
 
@@ -1068,7 +1111,7 @@ class SecpresetAPI extends API
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $pathErrors)) {
 			$passModels = array('acl_reg_path' => array(
-				'path' => '(^|/)(?:\.|%2e){2}(/|$)|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%5c',
+				'path' => '(^|/)(?:\.|%2e){2}(/|$)|(?:\.|%2e){2}%2f|(?:\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%5c|%252f|%255c|%c0%ae|%e0%80%ae|%u002e|%uff0e',
 				'nc' => 1,
 			));
 
@@ -1123,7 +1166,7 @@ class SecpresetAPI extends API
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $exposeErrors)) {
 			$exposeModels = array('acl_reg_path' => array(
-				'path' => '(^|/)(\.DS_Store|Thumbs\.db|\.htaccess|\.htpasswd|\.user\.ini|\.dockerignore|\.editorconfig|composer\.(?:json|lock)|package(?:-lock)?\.json|yarn\.lock|web\.config|Dockerfile|docker-compose\.ya?ml)$',
+				'path' => '(^|/)(\.DS_Store|Thumbs\.db|\.htaccess|\.htpasswd|\.user\.ini|\.dockerignore|\.editorconfig|\.npmrc|\.pypirc|\.bash_history|composer\.(?:json|lock)|package(?:-lock)?\.json|yarn\.lock|web\.config|Dockerfile|docker-compose\.ya?ml|id_rsa|\.aws/credentials)$|(^|/)(\.idea|\.vscode|__pycache__|\.ssh)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)',
 				'nc' => 1,
 			));
 
@@ -1168,6 +1211,109 @@ class SecpresetAPI extends API
 		}
 		else {
 			$this->applyFeatureState($res, 'expose_guard', $exposeAdded ? 'applied' : 'skipped');
+		}
+
+		/* ── 4d. 漏洞利用/污染载荷拦截 ─────────────────────────────
+		 * 对参数值/参数名/URL 路径与常见请求头扫描 JNDI(Log4Shell)、
+		 * PHP/数据封装器、命令注入、敏感文件读取等高危载荷，阻断
+		 * 注入/反序列化探测与污染流量进入后端。 */
+		$exploitErrors = array();
+		$exploitAdded = false;
+
+		if ($this->ensureTable($access, $tableMap, self::TABLE_EXPLOIT, $exploitErrors)) {
+			$exploitPid = $this->exploitPattern();
+			$exploitRules = array(
+				self::CHAIN_EXPLOIT_PARAM => array('models' => array('mark_param' => array(
+					'value' => $exploitPid,
+					'charset' => 'utf-8',
+					'get' => 1,
+					'post' => 1,
+					'icase' => 1,
+				))),
+				self::CHAIN_EXPLOIT_NAME => array('models' => array('acl_reg_param' => array(
+					'param' => $exploitPid,
+					'nc' => 1,
+				))),
+				self::CHAIN_EXPLOIT_PATH => array('models' => array('acl_reg_path' => array(
+					'path' => $exploitPid,
+					'nc' => 1,
+				))),
+				self::CHAIN_EXPLOIT_COOKIE => array('models' => array('acl_header' => array(
+					'header' => 'Cookie',
+					'regex' => 1,
+					'nc' => 1,
+					'val' => $exploitPid,
+				))),
+				self::CHAIN_EXPLOIT_REFERER => array('models' => array('acl_header' => array(
+					'header' => 'Referer',
+					'regex' => 1,
+					'nc' => 1,
+					'val' => $exploitPid,
+				))),
+				self::CHAIN_EXPLOIT_UA => array('models' => array('acl_header' => array(
+					'header' => 'User-Agent',
+					'regex' => 1,
+					'nc' => 1,
+					'val' => $exploitPid,
+				))),
+				self::CHAIN_EXPLOIT_XFF => array('models' => array('acl_header' => array(
+					'header' => 'X-Forwarded-For',
+					'regex' => 1,
+					'nc' => 1,
+					'val' => $exploitPid,
+				))),
+			);
+			$exploitLabels = array(
+				self::CHAIN_EXPLOIT_PARAM => '参数值',
+				self::CHAIN_EXPLOIT_NAME => '参数名',
+				self::CHAIN_EXPLOIT_PATH => 'URL 路径',
+				self::CHAIN_EXPLOIT_COOKIE => 'Cookie 头',
+				self::CHAIN_EXPLOIT_REFERER => 'Referer 头',
+				self::CHAIN_EXPLOIT_UA => 'User-Agent 头',
+				self::CHAIN_EXPLOIT_XFF => 'X-Forwarded-For 头',
+			);
+
+			foreach ($exploitRules as $chainName => $rule) {
+				$arr = array('action' => 'deny', 'name' => $chainName);
+
+				if (!$access->findChain(self::TABLE_EXPLOIT, $chainName)) {
+					if ($access->addChain(self::TABLE_EXPLOIT, $arr, $rule['models'])) {
+						$exploitAdded = true;
+					}
+					else {
+						$exploitErrors[] = '漏洞利用载荷拦截规则写入失败: ' . $exploitLabels[$chainName];
+						break;
+					}
+				}
+				else if ($needRefresh) {
+					if ($access->editChain(self::TABLE_EXPLOIT, $arr, $rule['models'])) {
+						$exploitAdded = true;
+					}
+					else {
+						$exploitErrors[] = '漏洞利用载荷拦截规则更新失败: ' . $exploitLabels[$chainName];
+						break;
+					}
+				}
+			}
+
+			if (empty($exploitErrors)) {
+				$mount = $this->ensureMount($access, self::TABLE_EXPLOIT, $exploitErrors);
+
+				if ($mount === false) {
+					$exploitErrors[] = '挂载漏洞利用载荷拦截表失败';
+				}
+				else if ($mount === 'added') {
+					$exploitAdded = true;
+				}
+			}
+		}
+
+		if (!empty($exploitErrors)) {
+			$res['errors'] = array_merge($res['errors'], $exploitErrors);
+			$this->applyFeatureState($res, 'exploit_guard', 'failed');
+		}
+		else {
+			$this->applyFeatureState($res, 'exploit_guard', $exploitAdded ? 'applied' : 'skipped');
 		}
 
 		/* ── 5. DDoS 连接层频率上限（排除静态资源，避免误杀正常静态访问）── */
@@ -1754,6 +1900,11 @@ class SecpresetAPI extends API
 			'mark_add_header#referrer' => array(
 				'attr' => 'Referrer-Policy',
 				'val' => 'strict-origin-when-cross-origin',
+				'force' => 0,
+			),
+			'mark_add_header#frame' => array(
+				'attr' => 'X-Frame-Options',
+				'val' => 'SAMEORIGIN',
 				'force' => 0,
 			),
 		);
