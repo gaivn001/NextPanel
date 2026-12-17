@@ -216,6 +216,10 @@ ext_check('严格/均衡 BIND 配置均压缩 ANY 并限制 UDP 报文防 DNS �
 	&& strpos($strictConf, 'max-udp-size 1232;') !== false
 	&& strpos($balancedConf, 'minimal-any yes;') !== false
 	&& strpos($balancedConf, 'max-udp-size 1232;') !== false);
+ext_check('严格/均衡 BIND 配置限制 EDNS UDP 载荷避免分片放大与污染',
+	strpos($strictConf, 'edns-udp-size 1232;') !== false
+	&& strpos($balancedConf, 'edns-udp-size 1232;') !== false
+	&& strpos($offConf, 'edns-udp-size') === false);
 ext_check('严格/均衡 BIND 配置拒绝非授权 NOTIFY 并显式启用空区拦截',
 	strpos($strictConf, 'allow-notify { none; };') !== false
 	&& strpos($strictConf, 'empty-zones-enable yes;') !== false
@@ -846,7 +850,10 @@ ext_check('CDN 边缘路径拦截控制字符编码/Overlong 点号与新增凭�
 	&& preg_match($cdnPathsRe, '/php_errors.log') === 1
 	&& preg_match($cdnPathsRe, '/normal/app.log') === 0
 	&& strpos($cdnPaths, '%u0000') !== false
-	&& preg_match($cdnPathsRe, '/a%u0000b') === 1);
+	&& preg_match($cdnPathsRe, '/a%u0000b') === 1
+	&& preg_match($cdnPathsRe, '/.config/gh/hosts.yml') === 1
+	&& preg_match($cdnPathsRe, '/.config/gcloud/credentials.db') === 1
+	&& preg_match($cdnPathsRe, '/normal/config.json') === 0);
 ext_check('CDN 边缘路径拦截 SQLite/DB/SQL 数据库文件下载',
 	$cdnPathsRe !== ''
 	&& preg_match($cdnPathsRe, '/data/app.db') === 1
@@ -1154,6 +1161,14 @@ ext_check('CDN 漏洞利用规则同步覆盖无 ${} JNDI/ERB 算术/mkfifo 反�
 	&& preg_match($cdnExploitRe, 'mkfifo /tmp/f; cat /tmp/f') === 1
 	&& preg_match($cdnExploitRe, 'create_function($a,$b)') === 1
 	&& preg_match($cdnExploitRe, 'SYSTEM "http://evil/a.dtd">') === 1
+	&& preg_match($cdnExploitRe, 'normal-value') === 0);
+ext_check('CDN 漏洞利用规则同步覆盖 Fastjson @type 类前缀与 PowerShell -ec / shell -i',
+	$cdnExploitVal !== ''
+	&& preg_match($cdnExploitRe, '{"@type":"java.lang.AutoCloseable","x":1}') === 1
+	&& preg_match($cdnExploitRe, '{"@type":"org.apache.xbean.propertyeditor.JndiConverter"}') === 1
+	&& preg_match($cdnExploitRe, '{"@type":"Person"}') === 0
+	&& preg_match($cdnExploitRe, 'powershell -ec SQBFAFgASQBFAFgA') === 1
+	&& preg_match($cdnExploitRe, 'bash -i >& /tmp/x 0<&1') === 1
 	&& preg_match($cdnExploitRe, 'normal-value') === 0);
 	$respMount = null;
 	$respTable = false;
@@ -1475,7 +1490,8 @@ ext_check('安全页文案说明 X-Forwarded-Path/X-Real-IP/X-Forwarded-Server �
 	&& strpos($tpl, 'Forwarded 转发头') !== false
 	&& strpos($tpl, 'mkfifo') !== false
 	&& strpos($tpl, '%u0000') !== false
-	&& strpos($tpl, 'Cross-Origin-Opener-Policy') !== false);
+	&& strpos($tpl, 'Cross-Origin-Opener-Policy') !== false
+	&& strpos($tpl, 'Fastjson @type') !== false);
 $bindApi = (string) @file_get_contents($web . '/framework/api/bind.api.php');
 ext_check('BIND 生成器接入预设渲染与在线应用（含校验/重载）',
 	strpos($bindApi, 'public function renderNamedConf') !== false

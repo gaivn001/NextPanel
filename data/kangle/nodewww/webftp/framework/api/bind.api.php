@@ -911,6 +911,7 @@ class BindAPI extends API
 			$string .= "\t\tadditional-from-cache no;\n";
 			$string .= "\t\tminimal-any yes;\n";
 			$string .= "\t\tmax-udp-size 1232;\n";
+			$string .= "\t\tedns-udp-size 1232;\n";
 
 			if ($mode === 'strict') {
 				$string .= "\t\tmax-cache-ttl 3600;\n";

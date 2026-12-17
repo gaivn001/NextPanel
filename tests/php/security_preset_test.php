@@ -331,6 +331,11 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($sqlRe, 'select opendatasource(1)') === 1
 		&& preg_match($sqlRe, 'waitfor time 00:00:05') === 1
 		&& preg_match($sqlRe, 'hello world') === 0);
+	preset_check('SQL 注入正则扩展覆盖 sp_executesql 与 OPENQUERY',
+		is_string($sql)
+		&& preg_match($sqlRe, 'exec sp_executesql Nselect 1') === 1
+		&& preg_match($sqlRe, 'select * from openquery(linked, x)') === 1
+		&& preg_match($sqlRe, 'hello world') === 0);
 	$exploit = $api->exploitPattern();
 	preset_check('漏洞利用载荷正则覆盖 JNDI/混淆/封装器/命令注入/LFI 且 XML 安全',
 		is_string($exploit)
@@ -584,6 +589,14 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exploitRe, 'mkfifo /tmp/f; cat /tmp/f') === 1
 		&& preg_match($exploitRe, 'create_function($a,$b)') === 1
 		&& preg_match($exploitRe, 'SYSTEM "http://evil/a.dtd">') === 1
+		&& preg_match($exploitRe, 'normal-value') === 0);
+	preset_check('漏洞利用正则扩展覆盖 Fastjson @type 类前缀与 PowerShell -ec / shell -i',
+		is_string($exploit)
+		&& preg_match($exploitRe, '{"@type":"java.lang.AutoCloseable","x":1}') === 1
+		&& preg_match($exploitRe, '{"@type":"org.apache.xbean.propertyeditor.JndiConverter"}') === 1
+		&& preg_match($exploitRe, '{"@type":"Person"}') === 0
+		&& preg_match($exploitRe, 'powershell -ec SQBFAFgASQBFAFgA') === 1
+		&& preg_match($exploitRe, 'bash -i >& /tmp/x 0<&1') === 1
 		&& preg_match($exploitRe, 'normal-value') === 0);
 	preset_check('防 CC 挑战页包含引擎占位符与 HTTP 头',
 		strpos($api->challengeHtml(), 'HTTP/1.1 200 OK') === 0
@@ -1053,6 +1066,12 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exposeRe, '/dump.sql') === 1
 		&& preg_match($exposeRe, '/normal/file.db.txt') === 0
 		&& preg_match($exposeRe, '/index.php') === 0);
+	preset_check('暴露拦截扩展 .config 目录（GitHub/容器等工具凭据）',
+		$exposeRe !== ''
+		&& preg_match($exposeRe, '/.config/gh/hosts.yml') === 1
+		&& preg_match($exposeRe, '/.config/rclone/rclone.conf') === 1
+		&& preg_match($exposeRe, '/.config/gcloud/credentials.db') === 1
+		&& preg_match($exposeRe, '/normal/config.json') === 0);
 	preset_check('暴露拦截扩展 WEB-INF/META-INF 目录',
 		$exposeRe !== ''
 		&& preg_match($exposeRe, '/WEB-INF/web.xml') === 1
@@ -2066,7 +2085,8 @@ preset_check('安全页文案说明 X-Forwarded-Path/X-Real-IP/X-Forwarded-Serve
 	&& strpos($tpl, 'Forwarded 转发头') !== false
 	&& strpos($tpl, 'mkfifo') !== false
 	&& strpos($tpl, '%u0000') !== false
-	&& strpos($tpl, 'Cross-Origin-Opener-Policy') !== false);
+	&& strpos($tpl, 'Cross-Origin-Opener-Policy') !== false
+	&& strpos($tpl, 'Fastjson @type') !== false);
 $vhostApi = (string) @file_get_contents($web . '/framework/api/vhost.api.php');
 preset_check('建站成功后按预设自动套用（失败不阻断建站）',
 	strpos($vhostApi, "'secpreset', 'applyForNewVhost'") !== false

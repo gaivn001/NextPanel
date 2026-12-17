@@ -220,6 +220,8 @@ class SecpresetAPI extends API
 			'dblink[[:space:]]*\(',
 			'dblink_[a-z]+[[:space:]]*\(',
 			'opendatasource',
+			'openquery[[:space:]]*\(',
+			'sp_executesql',
 			'xp_dirtree',
 			'sp_oacreate',
 			'utl_file',
@@ -305,6 +307,7 @@ class SecpresetAPI extends API
 			'\x3c%=[[:space:]]*[0-9]+[[:space:]]*[*+][[:space:]]*[0-9]+',
 			'secrets/kubernetes\.io/serviceaccount',
 			'(?:^|/)\.config/gcloud/(?:credentials|application_default_credentials\.json)',
+			'(?:^|/)\.config/(?:gh|rclone|filezilla)/',
 			'(?:^|/)\.azure/(?:accessTokens\.json|accounts)',
 			'metadata\.tencentyun\.com',
 			'proc/sysrq-trigger',
@@ -312,14 +315,15 @@ class SecpresetAPI extends API
 			'(?:gopher|dict)://',
 			'\$\{[^}]{0,120}(?:lower:[a-z]|upper:[a-z]|::-j)',
 			'(?:ldap|ldaps|rmi|iiop|dns)://',
-			'(?:powershell|pwsh)[[:space:]]+-(?:e|enc|encodedcommand)[[:space:]]+[[:alnum:]+/=]{16,}',
-			'(?:powershell|pwsh)(?:[[:space:]]+[a-z0-9-]{1,32}){0,8}[[:space:]]+-(?:e|enc|encodedcommand)[[:space:]]+[[:alnum:]+/=]{16,}',
+			'(?:powershell|pwsh)[[:space:]]+-(?:e|ec|enc|encodedcommand)[[:space:]]+[[:alnum:]+/=]{16,}',
+			'(?:powershell|pwsh)(?:[[:space:]]+[a-z0-9-]{1,32}){0,8}[[:space:]]+-(?:e|ec|enc|encodedcommand)[[:space:]]+[[:alnum:]+/=]{16,}',
 			'(?:certutil[[:space:]]+-(?:urlcache|decode|decodehex)|bitsadmin[[:space:]]+/transfer)',
 			'freemarker\.template\.utility|\$class\.inspect\(',
 			'!!(?:javax|java)\.',
 			'(?:Runtime\.getRuntime\(\)\.exec|new[[:space:]]+java\.lang\.ProcessBuilder)',
 			'AAEAAAD/////',
 			'(?:TemplatesImpl|JdbcRowSetImpl)',
+			'@type[^a-z0-9]{0,6}(?:java\.|com\.sun\.|org\.apache\.)',
 			'proc/1/(?:environ|cmdline|root|fd)',
 			'proc/self/(?:mountinfo|cgroup)',
 			'docker\.sock',
@@ -332,6 +336,7 @@ class SecpresetAPI extends API
 			'%80%0[45]%95',
 			'\.(?:php[0-9]?|phtml|phtm|pht|phps|phar|jsp|jspx|jspf|asp|aspx|cer|asa|cfm|cfc|cgi|pl|py|sh)(?:\x00|%00)',
 			'(?:^|/)(?:ba|z|k|da)?sh[[:space:]]+-c[[:space:]]',
+			'(?:^|/)(?:ba|z|k|da)?sh[[:space:]]+-i[[:space:]]',
 			'(?:nc|netcat|ncat)[[:space:]]+(?:-[a-z]{1,6}[[:space:]]+){0,3}-e[[:space:]]',
 			'(?:curl|wget)[^|]{0,120}\|[[:space:]]*(?:ba|z|k)?sh\b',
 			'socat[[:space:]][^;|]{0,120}(?:exec:|system:|tcp:)',
@@ -1351,7 +1356,7 @@ class SecpresetAPI extends API
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $exposeErrors)) {
 			$exposeModels = array('acl_reg_path' => array(
-				'path' => '(^|/)(\.DS_Store|Thumbs\.db|\.htaccess|\.htpasswd|\.user\.ini|\.dockerignore|\.editorconfig|\.gitignore|\.gitattributes|\.npmrc|\.pypirc|\.bash_history|\.git-credentials|\.netrc|\.pgpass|\.my\.cnf|id_dsa|id_ecdsa|id_ed25519|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|composer\.(?:json|lock|phar)|package(?:-lock)?\.json|pnpm-lock\.yaml|bun\.lockb|Jenkinsfile|\.gitlab-ci\.yml|\.travis\.yml|azure-pipelines\.yml|bitbucket-pipelines\.yml|yarn\.lock|web\.config|Dockerfile(?:\..*)?|docker-compose(?:\.override)?\.ya?ml|compose\.ya?ml|id_rsa|\.aws/(?:credentials|config)|\.kube/config|\.docker/config\.json|terraform\.tfstate(?:\.backup)?|error_log|php_errorlog|php_errors\.log|debug\.log|laravel\.log|application\.log|php\.ini|nginx\.conf|httpd\.conf|access\.log|error\.log)$|(^|/)(\.idea|\.vscode|__pycache__|\.ssh|\.github|\.gitlab|\.circleci|\.terraform|\.gnupg|\.kube|\.docker|\.azure|\.config/gcloud|WEB-INF|META-INF)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)|(^|/)[^/]+\.(?:sqlite3?|db|sql)$',
+				'path' => '(^|/)(\.DS_Store|Thumbs\.db|\.htaccess|\.htpasswd|\.user\.ini|\.dockerignore|\.editorconfig|\.gitignore|\.gitattributes|\.npmrc|\.pypirc|\.bash_history|\.git-credentials|\.netrc|\.pgpass|\.my\.cnf|id_dsa|id_ecdsa|id_ed25519|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|composer\.(?:json|lock|phar)|package(?:-lock)?\.json|pnpm-lock\.yaml|bun\.lockb|Jenkinsfile|\.gitlab-ci\.yml|\.travis\.yml|azure-pipelines\.yml|bitbucket-pipelines\.yml|yarn\.lock|web\.config|Dockerfile(?:\..*)?|docker-compose(?:\.override)?\.ya?ml|compose\.ya?ml|id_rsa|\.aws/(?:credentials|config)|\.kube/config|\.docker/config\.json|terraform\.tfstate(?:\.backup)?|error_log|php_errorlog|php_errors\.log|debug\.log|laravel\.log|application\.log|php\.ini|nginx\.conf|httpd\.conf|access\.log|error\.log)$|(^|/)(\.idea|\.vscode|__pycache__|\.ssh|\.github|\.gitlab|\.circleci|\.terraform|\.gnupg|\.kube|\.docker|\.azure|\.config|WEB-INF|META-INF)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)|(^|/)[^/]+\.(?:sqlite3?|db|sql)$',
 				'nc' => 1,
 			));
 

@@ -185,6 +185,17 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：BIND 限制 EDNS UDP 载荷、拦截 Fastjson @type 类前缀与 PowerShell -ec/shell -i、扩展 .config 凭据与 sp_executesql/OPENQUERY：
+  - BIND 严格/均衡配置新增 `edns-udp-size 1232;`，与 `max-udp-size 1232;` 配合限制
+    EDNS 响应载荷、降低 UDP 分片放大与缓存污染风险；off 档保持原样。
+  - Web/CDN `exploitPattern()` 新增 Fastjson `@type` 指向 `java.`/`com.sun.`/`org.apache.`
+    类的反序列化探测（不误伤普通 JSON-LD/业务 `@type`）、PowerShell `-ec` 编码命令与
+    `/bin/bash -i` 交互式反弹连接拦截。
+  - Web `sqlPattern()` 新增 MSSQL `sp_executesql` 与 `OPENQUERY(` 拦截。
+  - Web/CDN 暴露与路径规则将 `.config/gcloud` 扩展为整个 `.config` 目录拦截，并补充
+    `.config/gh`、`.config/rclone`、`.config/filezilla` 凭据路径识别。
+  - 预设版本号保持 V1 不变，规则变化由规则指纹自动刷新既有链。
+  - 回归：`security_preset_test` 208 PASS、`security_preset_ext_test` 142 PASS、`security-test.sh` 108 PASS。
 - 安全保护：新增 Forwarded 转发头校验、ERB/mkfifo/JNDI 直连与外部 DTD 拦截、Unicode NUL 路径与 COOP 响应头：
   - Web 与 CDN 新增 RFC 7239 `Forwarded` 转发头语法校验：缺头放行，仅允许标准
     主机/协议/IPv6/端口/引号包裹值与代理列表字符集，拒绝尖括号、斜杠、花括号、
