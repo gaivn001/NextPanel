@@ -185,6 +185,16 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：新增 Web Host 语法兜底校验、JSP EL/file 协议变体拦截与 mysql.user/pg_shadow/pg_authid 系统表拦截：
+  - Web 预设在 `!sec_preset_deny` 新增 `secpreset_host_syntax_v1`：即使站点使用泛域名或
+    未绑定域名而跳过 Host 白名单，仍校验 Host 语法（缺头放行），拒绝带路径、空白、
+    分号、协议或越界端口的 Host，阻断缓存键与路由污染；随 `host_guard` 特性一并统计。
+  - Web/CDN `exploitPattern()` 新增 JSP EL `${pageContext.`、`file://localhost/...`
+    与双斜杠 `file://etc/...` 本地文件读取变体拦截。
+  - Web `sqlPattern()` 新增 `mysql.user`/`pg_shadow`/`pg_authid` 系统权限表枚举拦截。
+  - 安全页文案同步说明 Host 语法兜底与 CDN Host 主机语法校验。
+  - 预设版本号保持 V1 不变，规则变化由规则指纹自动刷新既有链。
+  - 回归：`security_preset_test` 219 PASS、`security_preset_ext_test` 148 PASS、`security-test.sh` 110 PASS。
 - 安全保护：扩展 WebDAV 危险方法拦截、CDN Host 语法校验、XStream/preg_replace /e 与 SSH X11 转发审计：
   - Web 与 CDN 危险方法拦截扩展 `COPY`/`MOVE`/`MKACTIVITY`/`CHECKOUT`/`MERGE`，
     CDN 边缘方法聚合到已有 `trace` 特性，保持 16 项边缘特性计数不变。

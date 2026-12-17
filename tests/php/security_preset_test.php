@@ -343,6 +343,12 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($sqlRe, 'dba_users') === 1
 		&& preg_match($sqlRe, 'select * from sysobjects') === 1
 		&& preg_match($sqlRe, 'hello world') === 0);
+	preset_check('SQL 注入正则扩展覆盖 mysql.user/pg_shadow/pg_authid 系统表',
+		is_string($sql)
+		&& preg_match($sqlRe, 'mysql.user') === 1
+		&& preg_match($sqlRe, 'pg_shadow') === 1
+		&& preg_match($sqlRe, 'pg_authid') === 1
+		&& preg_match($sqlRe, 'hello world') === 0);
 	$exploit = $api->exploitPattern();
 	preset_check('漏洞利用载荷正则覆盖 JNDI/混淆/封装器/命令注入/LFI 且 XML 安全',
 		is_string($exploit)
@@ -624,6 +630,14 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exploitRe, '<dynamic-proxy><interface>java.lang.Runnable</interface>') === 1
 		&& preg_match($exploitRe, '<java.util.PriorityQueue serialization="custom">') === 1
 		&& preg_match($exploitRe, "preg_replace('/x/e', \$a, \$b)") === 1
+		&& preg_match($exploitRe, 'normal-value') === 0);
+	preset_check('漏洞利用正则扩展覆盖 JSP EL pageContext 与 file://localhost/双斜杠变体',
+		is_string($exploit)
+		&& preg_match($exploitRe, '${pageContext.request.getSession()}') === 1
+		&& preg_match($exploitRe, 'file://localhost/etc/passwd') === 1
+		&& preg_match($exploitRe, 'file://etc/passwd') === 1
+		&& preg_match($exploitRe, 'file:///etc/passwd') === 1
+		&& preg_match($exploitRe, 'file://example.com/a') === 0
 		&& preg_match($exploitRe, 'normal-value') === 0);
 	preset_check('防 CC 挑战页包含引擎占位符与 HTTP 头',
 		strpos($api->challengeHtml(), 'HTTP/1.1 200 OK') === 0
@@ -1275,6 +1289,25 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($hostPat, 'example.com:abc') === 0
 		&& preg_match($hostPat, 'example.com.evil.test') === 0
 		&& preg_match($hostPat, 'evil.test') === 0);
+	$hostSyntax = isset($chains['secpreset_host_syntax_v1']) ? $chains['secpreset_host_syntax_v1'] : null;
+	$hostSyntaxRe = is_array($hostSyntax) && isset($hostSyntax['models']['acl_header#allow']['val'])
+		? '~' . $hostSyntax['models']['acl_header#allow']['val'] . '~' : '';
+	preset_check('Host 语法兜底校验拒绝畸形主机/路径/分号污染（缺头放行）',
+		is_array($hostSyntax) && $hostSyntax['table'] === '!sec_preset_deny'
+		&& $hostSyntax['arr']['action'] === 'deny'
+		&& isset($hostSyntax['models']['acl_header#present'], $hostSyntax['models']['acl_header#allow'])
+		&& $hostSyntax['models']['acl_header#present']['header'] === 'Host'
+		&& $hostSyntax['models']['acl_header#allow']['header'] === 'Host'
+		&& intval($hostSyntax['models']['acl_header#allow']['revers']) === 1
+		&& $hostSyntaxRe !== ''
+		&& preg_match($hostSyntaxRe, 'example.com') === 1
+		&& preg_match($hostSyntaxRe, 'example.com:8443') === 1
+		&& preg_match($hostSyntaxRe, '[2001:db8::1]:443') === 1
+		&& preg_match($hostSyntaxRe, 'example.com/path') === 0
+		&& preg_match($hostSyntaxRe, 'example.com evil') === 0
+		&& preg_match($hostSyntaxRe, 'example.com;x') === 0
+		&& preg_match($hostSyntaxRe, 'example.com:99999') === 0
+		&& preg_match($hostSyntaxRe, '//evil.com') === 0);
 	preset_check('污染型重写头 X-Original-URL / X-Rewrite-URL 被拒绝',
 		isset($chains['secpreset_poison_xorig_v1'], $chains['secpreset_poison_xrewrite_v1'])
 		&& $chains['secpreset_poison_xorig_v1']['arr']['action'] === 'deny'
@@ -2145,7 +2178,8 @@ preset_check('安全页文案说明 X-Forwarded-Path/X-Real-IP/X-Forwarded-Serve
 	&& strpos($tpl, 'wp-config.php') !== false
 	&& strpos($tpl, 'storage/logs') !== false
 	&& strpos($tpl, 'COPY/MOVE') !== false
-	&& strpos($tpl, 'dynamic-proxy') !== false);
+	&& strpos($tpl, 'dynamic-proxy') !== false
+	&& strpos($tpl, 'Host 语法') !== false);
 $vhostApi = (string) @file_get_contents($web . '/framework/api/vhost.api.php');
 preset_check('建站成功后按预设自动套用（失败不阻断建站）',
 	strpos($vhostApi, "'secpreset', 'applyForNewVhost'") !== false

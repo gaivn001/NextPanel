@@ -41,6 +41,7 @@ class SecpresetAPI extends API
 	const CHAIN_METHOD_PREFIX = 'secpreset_method_';
 	const CHAIN_CC_PATHINFO = 'secpreset_cc_pathinfo_v1';
 	const CHAIN_HOST_GUARD = 'secpreset_host_guard_v1';
+	const CHAIN_HOST_SYNTAX = 'secpreset_host_syntax_v1';
 	const CHAIN_POISON_XORIG = 'secpreset_poison_xorig_v1';
 	const CHAIN_POISON_XREWRITE = 'secpreset_poison_xrewrite_v1';
 	const CHAIN_POISON_XMETHOD = 'secpreset_poison_xmethod_v1';
@@ -223,6 +224,7 @@ class SecpresetAPI extends API
 			'openquery[[:space:]]*\(',
 			'sp_executesql',
 			'(?:sysobjects|all_tables|dba_users)',
+			'(?:mysql\.user|pg_shadow|pg_authid)',
 			'xp_dirtree',
 			'sp_oacreate',
 			'utl_file',
@@ -283,6 +285,7 @@ class SecpresetAPI extends API
 			'kubernetes\.default\.svc',
 			'H4sIA',
 			'class\.module\.classLoader',
+			'\$\{pageContext\.',
 			'%\{#',
 			'#_memberAccess',
 			'\(\)[[:space:]]*\{[[:space:]]*:[[:space:]]*;',
@@ -358,6 +361,8 @@ class SecpresetAPI extends API
 			'(?:powershell|pwsh)(?:[[:space:]]+[a-z0-9-]{1,32}){0,8}[[:space:]]+-(?:c|command)[[:space:]]+',
 			'\{\{[^}]{0,80}__class__',
 			'file:///(?:etc|proc|var|home|root|www)',
+			'file://localhost/(?:etc|proc|var|home|root|www)',
+			'file://(?:etc|proc|var|home|root|www)',
 			'(?:;|\|\|?)[[:space:]]*(?:id|whoami|uname|hostname|cat|ls|pwd)(?:[[:space:];|]|$)',
 			'(?:base64[[:space:]]+(?:-d|--decode)|xxd[[:space:]]+-r)[^|]{0,40}\|',
 			'/dev/(?:tcp|udp)/',
@@ -1817,6 +1822,59 @@ class SecpresetAPI extends API
 			}
 			else {
 				$hostErrors[] = '移除旧 Host 白名单失败';
+			}
+		}
+
+		/* Host 语法兜底校验：即使站点为泛域名/未绑定域名而跳过白名单，
+		 * 仍拒绝带路径/空白/分号/协议或畸形端口的 Host，降低缓存键与路由污染。 */
+		$hostSyntaxExists = $access->findChain(self::TABLE_DENY, self::CHAIN_HOST_SYNTAX);
+
+		if (empty($hostErrors) && $this->ensureTable($access, $tableMap, self::TABLE_DENY, $hostErrors)) {
+			$hostSyntaxPort = '(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])';
+			$hostSyntaxItem = '(?:[A-Za-z0-9](?:[A-Za-z0-9._-]{0,251}[A-Za-z0-9])?(?::' . $hostSyntaxPort . ')?|\[[0-9A-Fa-f:]+\](?::' . $hostSyntaxPort . ')?)';
+			$hostSyntaxArr = array('action' => 'deny', 'name' => self::CHAIN_HOST_SYNTAX);
+			$hostSyntaxModels = array(
+				'acl_header#present' => array(
+					'header' => 'Host',
+					'regex' => 1,
+					'nc' => 1,
+					'val' => '.*',
+				),
+				'acl_header#allow' => array(
+					'header' => 'Host',
+					'revers' => 1,
+					'regex' => 1,
+					'nc' => 1,
+					'val' => '^' . $hostSyntaxItem . '$',
+				),
+			);
+
+			if (!$hostSyntaxExists) {
+				if ($access->addChain(self::TABLE_DENY, $hostSyntaxArr, $hostSyntaxModels)) {
+					$hostAdded = true;
+				}
+				else {
+					$hostErrors[] = 'Host 语法校验规则写入失败';
+				}
+			}
+			else if ($needRefresh) {
+				if ($access->editChain(self::TABLE_DENY, $hostSyntaxArr, $hostSyntaxModels)) {
+					$hostAdded = true;
+				}
+				else {
+					$hostErrors[] = 'Host 语法校验规则更新失败';
+				}
+			}
+
+			if (empty($hostErrors)) {
+				$mount = $this->ensureMount($access, self::TABLE_DENY, $hostErrors);
+
+				if ($mount === false) {
+					$hostErrors[] = '挂载 Host 语法校验表失败';
+				}
+				else if ($mount === 'added') {
+					$hostAdded = true;
+				}
 			}
 		}
 

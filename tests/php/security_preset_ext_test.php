@@ -1230,6 +1230,14 @@ ext_check('CDN 漏洞利用规则同步覆盖 XStream 反序列化标签与 preg
 	&& preg_match($cdnExploitRe, '<java.util.PriorityQueue serialization="custom">') === 1
 	&& preg_match($cdnExploitRe, "preg_replace('/x/e', \$a, \$b)") === 1
 	&& preg_match($cdnExploitRe, 'normal-value') === 0);
+ext_check('CDN 漏洞利用规则同步覆盖 JSP EL pageContext 与 file://localhost/双斜杠变体',
+	$cdnExploitVal !== ''
+	&& preg_match($cdnExploitRe, '${pageContext.request.getSession()}') === 1
+	&& preg_match($cdnExploitRe, 'file://localhost/etc/passwd') === 1
+	&& preg_match($cdnExploitRe, 'file://etc/passwd') === 1
+	&& preg_match($cdnExploitRe, 'file:///etc/passwd') === 1
+	&& preg_match($cdnExploitRe, 'file://example.com/a') === 0
+	&& preg_match($cdnExploitRe, 'normal-value') === 0);
 	$respMount = null;
 	$respTable = false;
 	foreach ($GLOBALS['ext_edge_calls'] as $call) {
@@ -1556,7 +1564,8 @@ ext_check('安全页文案说明 X-Forwarded-Path/X-Real-IP/X-Forwarded-Server �
 	&& strpos($tpl, 'wp-config.php') !== false
 	&& strpos($tpl, 'storage/logs') !== false
 	&& strpos($tpl, 'COPY/MOVE') !== false
-	&& strpos($tpl, 'dynamic-proxy') !== false);
+	&& strpos($tpl, 'dynamic-proxy') !== false
+	&& strpos($tpl, 'Host 语法') !== false);
 $bindApi = (string) @file_get_contents($web . '/framework/api/bind.api.php');
 ext_check('BIND 生成器接入预设渲染与在线应用（含校验/重载）',
 	strpos($bindApi, 'public function renderNamedConf') !== false
