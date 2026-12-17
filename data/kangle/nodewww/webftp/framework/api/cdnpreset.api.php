@@ -45,6 +45,9 @@ class CdnpresetAPI extends API
 	const CHAIN_POISON_XPROTOCOL = 'secpreset_cdn_poison_xprotocol_v1';
 	const CHAIN_POISON_FRONTENDHTTPS = 'secpreset_cdn_poison_frontendhttps_v1';
 	const CHAIN_POISON_XHOST = 'secpreset_cdn_poison_xhost_v1';
+	const CHAIN_POISON_XPATH = 'secpreset_cdn_poison_xpath_v1';
+	const CHAIN_POISON_XREALIP = 'secpreset_cdn_poison_xrealip_v1';
+	const CHAIN_POISON_XSERVER = 'secpreset_cdn_poison_xserver_v1';
 
 	public function rulesFingerprint()
 	{
@@ -68,14 +71,14 @@ class CdnpresetAPI extends API
 				'web_mode' => 'strict',
 				'block_methods' => array('TRACE', 'TRACK', 'CONNECT', 'PROPFIND', 'PROPPATCH', 'MKCOL', 'LOCK', 'UNLOCK'),
 				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun|xray|burp|zaproxy|netsparker|appscan|dirsearch|wfuzz|subfinder|amass|shodan|censys|zoomeye|httrack|katana|httpx|naabu|dnsx|gau|waybackurls|assetfinder|shuffledns|theharvester|metasploit',
-				'paths' => '^/(\\.git|\\.svn|\\.hg|\\.bzr|CVS)(/|$)|(^|/)\\.env(\\.|$)|(^|/)(?:\\.|%2e){2}(/|$)|(?:\\.|%2e){2}%2f|(?:\\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%5c|%252f|%255c|%c0%ae|%c0%af|%e0%80%ae|%ef%bc%8e|%ef%bc%8f|%e2%88%95|%c1%9c|%e0%80%af|%u002e|%u002f|%u005c|%uff0e|%u2215|%u2044|%e3%80%82|%ef%bd%a1|%e2%80%a4|%ef%b9%92|%ef%bc%bc|\x5c|\.{3,}(?:/|\x5c)|%c0%80|%e0%80%80|%25%32%65|%25%32%66|%25%35%63|%2525(?:2e|2f|5c)|%c0%2f|%c1%1c|(^|/)(\\.DS_Store|Thumbs\\.db|\\.htaccess|\\.htpasswd|\\.user\\.ini|\\.dockerignore|\\.editorconfig|\.gitignore|\.gitattributes|\\.npmrc|\\.pypirc|\\.bash_history|\\.git-credentials|\\.netrc|\\.pgpass|\\.my\\.cnf|id_dsa|id_ecdsa|id_ed25519|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|composer\\.(?:json|lock|phar)|package(?:-lock)?\\.json|pnpm-lock\\.yaml|bun\\.lockb|Jenkinsfile|\\.gitlab-ci\\.yml|\\.travis\\.yml|azure-pipelines\\.yml|bitbucket-pipelines\\.yml|yarn\\.lock|web\\.config|Dockerfile(?:\\..*)?|docker-compose(?:\\.override)?\\.ya?ml|compose\\.ya?ml|id_rsa|\\.kube/config|\\.docker/config\\.json|terraform\\.tfstate(?:\\.backup)?|error_log|php_errorlog|debug\\.log|php\\.ini|nginx\\.conf|httpd\\.conf|access\\.log|error\\.log)$|(^|/)(\\.idea|\\.vscode|__pycache__|\\.ssh|\\.github|\\.gitlab|\\.circleci|\\.terraform|WEB-INF|META-INF)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)',
+				'paths' => '^/(\\.git|\\.svn|\\.hg|\\.bzr|CVS)(/|$)|(^|/)\\.env(\\.|$)|(^|/)(?:\\.|%2e){2}(/|$)|(?:\\.|%2e){2}%2f|(?:\\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%09|%0b|%0c|%5c|%252f|%255c|%c0%ae|%c0%af|%e0%80%ae|%ef%bc%8e|%ef%bc%8f|%e2%88%95|%c1%9c|%e0%80%af|%u002e|%u002f|%u005c|%uff0e|%u2215|%u2044|%e3%80%82|%ef%bd%a1|%e2%80%a4|%ef%b9%92|%ef%bc%bc|\x5c|\.{3,}(?:/|\x5c)|%c0%80|%e0%80%80|%25%32%65|%25%32%66|%25%35%63|%2525(?:2e|2f|5c)|%c0%2f|%c1%1c|%c0%2e|%e0%80%2e|(^|/)(\\.DS_Store|Thumbs\\.db|\\.htaccess|\\.htpasswd|\\.user\\.ini|\\.dockerignore|\\.editorconfig|\.gitignore|\.gitattributes|\\.npmrc|\\.pypirc|\\.bash_history|\\.git-credentials|\\.netrc|\\.pgpass|\\.my\\.cnf|id_dsa|id_ecdsa|id_ed25519|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|composer\\.(?:json|lock|phar)|package(?:-lock)?\\.json|pnpm-lock\\.yaml|bun\\.lockb|Jenkinsfile|\\.gitlab-ci\\.yml|\\.travis\\.yml|azure-pipelines\\.yml|bitbucket-pipelines\\.yml|yarn\\.lock|web\\.config|Dockerfile(?:\\..*)?|docker-compose(?:\\.override)?\\.ya?ml|compose\\.ya?ml|id_rsa|\\.aws/(?:credentials|config)|\\.kube/config|\\.docker/config\\.json|terraform\\.tfstate(?:\\.backup)?|error_log|php_errorlog|php_errors\\.log|debug\\.log|laravel\\.log|application\\.log|php\\.ini|nginx\\.conf|httpd\\.conf|access\\.log|error\\.log)$|(^|/)(\\.idea|\\.vscode|__pycache__|\\.ssh|\\.github|\\.gitlab|\\.circleci|\\.terraform|\\.gnupg|\\.kube|\\.docker|\\.azure|\\.config/gcloud|WEB-INF|META-INF)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)',
 			),
 			self::MODE_BALANCED => array(
 				'label' => '均衡防护',
 				'web_mode' => 'balanced',
 				'block_methods' => array('TRACE', 'TRACK', 'CONNECT', 'PROPFIND', 'PROPPATCH', 'MKCOL', 'LOCK', 'UNLOCK'),
 				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun|xray|burp|zaproxy|netsparker|appscan|dirsearch|wfuzz|subfinder|amass|shodan|censys|zoomeye|httrack|katana|httpx|naabu|dnsx|gau|waybackurls|assetfinder|shuffledns|theharvester|metasploit',
-				'paths' => '^/(\\.git|\\.svn|\\.hg|\\.bzr|CVS)(/|$)|(^|/)\\.env(\\.|$)|(^|/)(?:\\.|%2e){2}(/|$)|(?:\\.|%2e){2}%2f|(?:\\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%5c|%252f|%255c|%c0%ae|%c0%af|%e0%80%ae|%ef%bc%8e|%ef%bc%8f|%e2%88%95|%c1%9c|%e0%80%af|%u002e|%u002f|%u005c|%uff0e|%u2215|%u2044|%e3%80%82|%ef%bd%a1|%e2%80%a4|%ef%b9%92|%ef%bc%bc|\x5c|\.{3,}(?:/|\x5c)|%c0%80|%e0%80%80|%25%32%65|%25%32%66|%25%35%63|%2525(?:2e|2f|5c)|%c0%2f|%c1%1c|(^|/)(\\.DS_Store|Thumbs\\.db|\\.htaccess|\\.htpasswd|\\.user\\.ini|\\.dockerignore|\\.editorconfig|\.gitignore|\.gitattributes|\\.npmrc|\\.pypirc|\\.bash_history|\\.git-credentials|\\.netrc|\\.pgpass|\\.my\\.cnf|id_dsa|id_ecdsa|id_ed25519|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|composer\\.(?:json|lock|phar)|package(?:-lock)?\\.json|pnpm-lock\\.yaml|bun\\.lockb|Jenkinsfile|\\.gitlab-ci\\.yml|\\.travis\\.yml|azure-pipelines\\.yml|bitbucket-pipelines\\.yml|yarn\\.lock|web\\.config|Dockerfile(?:\\..*)?|docker-compose(?:\\.override)?\\.ya?ml|compose\\.ya?ml|id_rsa|\\.kube/config|\\.docker/config\\.json|terraform\\.tfstate(?:\\.backup)?|error_log|php_errorlog|debug\\.log|php\\.ini|nginx\\.conf|httpd\\.conf|access\\.log|error\\.log)$|(^|/)(\\.idea|\\.vscode|__pycache__|\\.ssh|\\.github|\\.gitlab|\\.circleci|\\.terraform|WEB-INF|META-INF)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)',
+				'paths' => '^/(\\.git|\\.svn|\\.hg|\\.bzr|CVS)(/|$)|(^|/)\\.env(\\.|$)|(^|/)(?:\\.|%2e){2}(/|$)|(?:\\.|%2e){2}%2f|(?:\\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%09|%0b|%0c|%5c|%252f|%255c|%c0%ae|%c0%af|%e0%80%ae|%ef%bc%8e|%ef%bc%8f|%e2%88%95|%c1%9c|%e0%80%af|%u002e|%u002f|%u005c|%uff0e|%u2215|%u2044|%e3%80%82|%ef%bd%a1|%e2%80%a4|%ef%b9%92|%ef%bc%bc|\x5c|\.{3,}(?:/|\x5c)|%c0%80|%e0%80%80|%25%32%65|%25%32%66|%25%35%63|%2525(?:2e|2f|5c)|%c0%2f|%c1%1c|%c0%2e|%e0%80%2e|(^|/)(\\.DS_Store|Thumbs\\.db|\\.htaccess|\\.htpasswd|\\.user\\.ini|\\.dockerignore|\\.editorconfig|\.gitignore|\.gitattributes|\\.npmrc|\\.pypirc|\\.bash_history|\\.git-credentials|\\.netrc|\\.pgpass|\\.my\\.cnf|id_dsa|id_ecdsa|id_ed25519|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|composer\\.(?:json|lock|phar)|package(?:-lock)?\\.json|pnpm-lock\\.yaml|bun\\.lockb|Jenkinsfile|\\.gitlab-ci\\.yml|\\.travis\\.yml|azure-pipelines\\.yml|bitbucket-pipelines\\.yml|yarn\\.lock|web\\.config|Dockerfile(?:\\..*)?|docker-compose(?:\\.override)?\\.ya?ml|compose\\.ya?ml|id_rsa|\\.aws/(?:credentials|config)|\\.kube/config|\\.docker/config\\.json|terraform\\.tfstate(?:\\.backup)?|error_log|php_errorlog|php_errors\\.log|debug\\.log|laravel\\.log|application\\.log|php\\.ini|nginx\\.conf|httpd\\.conf|access\\.log|error\\.log)$|(^|/)(\\.idea|\\.vscode|__pycache__|\\.ssh|\\.github|\\.gitlab|\\.circleci|\\.terraform|\\.gnupg|\\.kube|\\.docker|\\.azure|\\.config/gcloud|WEB-INF|META-INF)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)',
 			),
 		);
 	}
@@ -147,7 +150,7 @@ class CdnpresetAPI extends API
 			'cfm', 'cfc', 'ashx', 'asmx', 'jspa', 'jsw', 'jsv',
 		);
 
-		return '\\.(' . implode('|', $exts) . ')(?:[. %;:].*)?$|\\.(?:htaccess|htpasswd|user\\.ini|vimrc|bashrc|profile|env)(?:[. %;:].*)?$|php\\.ini(?:[. %;:].*)?$|web\\.config$';
+		return '\\.(' . implode('|', $exts) . ')(?:[. %;:].*)?$|\\.(?:htaccess|htpasswd|user\\.ini|vimrc|bashrc|profile|env)(?:[. %;:].*)?$|php\\.ini(?:[. %;:].*)?$|web\\.config(?:[. %;:].*)?$';
 	}
 
 	public function exploitPattern()
@@ -186,13 +189,20 @@ class CdnpresetAPI extends API
 			'#\s*\([^)]{0,40}(?:exec|getRuntime|class|forName)',
 			'(?:#|\*)\{[^}]{0,160}(?:T[[:space:]]*\(|java\.lang\.|@java\.lang\.)',
 			'(?:#|\*)\{[0-9]+[*+][0-9]+\}',
+			'[aA][cC][eE][dD]0005',
+			'\{\{[[:space:]]*[0-9]+[[:space:]]*[*+][[:space:]]*[0-9]+[[:space:]]*\}\}',
+			'secrets/kubernetes\.io/serviceaccount',
+			'(?:^|/)\.config/gcloud/(?:credentials|application_default_credentials\.json)',
+			'(?:^|/)\.azure/(?:accessTokens\.json|accounts)',
+			'metadata\.tencentyun\.com',
+			'proc/sysrq-trigger',
 			'@java\.lang\.[A-Za-z]+@',
 			'(?:gopher|dict)://',
 			'\$\{[^}]{0,120}(?:lower:[a-z]|upper:[a-z]|::-j)',
 			'(?:ldap|ldaps|rmi|iiop|dns)://',
 			'(?:powershell|pwsh)[[:space:]]+-(?:e|enc|encodedcommand)[[:space:]]+[[:alnum:]+/=]{16,}',
 			'(?:powershell|pwsh)(?:[[:space:]]+[a-z0-9-]{1,32}){0,8}[[:space:]]+-(?:e|enc|encodedcommand)[[:space:]]+[[:alnum:]+/=]{16,}',
-			'(?:certutil[[:space:]]+-urlcache|bitsadmin[[:space:]]+/transfer)',
+			'(?:certutil[[:space:]]+-(?:urlcache|decode|decodehex)|bitsadmin[[:space:]]+/transfer)',
 			'freemarker\.template\.utility|\$class\.inspect\(',
 			'!!(?:javax|java)\.',
 			'(?:Runtime\.getRuntime\(\)\.exec|new[[:space:]]+java\.lang\.ProcessBuilder)',
@@ -202,7 +212,7 @@ class CdnpresetAPI extends API
 			'proc/self/(?:mountinfo|cgroup)',
 			'docker\.sock',
 			'fd00:ec2::254',
-			'cmd(?:\.exe)?[[:space:]]+/c[[:space:]]',
+			'cmd(?:\.exe)?[[:space:]]+/[ck][[:space:]]',
 			'(?:eval|assert|system|passthru|shell_exec|popen|proc_open)[[:space:]]*\([^)]{0,120}\$_(?:GET|POST|REQUEST|COOKIE|SERVER)',
 			'%80%0[45]%95',
 			'\.(?:php[0-9]?|phtml|phtm|pht|phps|phar|jsp|jspx|jspf|asp|aspx|cer|asa|cfm|cfc|cgi|pl|py|sh)(?:\x00|%00)',
@@ -500,6 +510,69 @@ class CdnpresetAPI extends API
 				),
 			),
 		);
+		$cdnPathSeg = '(?:[A-Za-z0-9_:@-][A-Za-z0-9._:@-]*|\.[A-Za-z0-9_:@-][A-Za-z0-9._:@-]*)';
+		$rules['xpath'] = array(
+			'chain' => self::CHAIN_POISON_XPATH,
+			'feature' => 'xorig',
+			'models' => array(
+				'acl_header#present' => array(
+					'header' => 'X-Forwarded-Path',
+					'regex' => 1,
+					'nc' => 1,
+					'val' => '.*',
+				),
+				'acl_header#allow' => array(
+					'header' => 'X-Forwarded-Path',
+					'revers' => 1,
+					'regex' => 1,
+					'nc' => 1,
+					'val' => '^(?:/' . $cdnPathSeg . ')*/?$',
+				),
+			),
+		);
+		$cdnRealOct = '(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])';
+		$cdnRealIpv4 = $cdnRealOct . '(?:\.' . $cdnRealOct . '){3}';
+		$cdnRealIpv6 = '(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}|\[[0-9A-Fa-f:]{2,39}\]';
+		$cdnRealIpItem = '(?:' . $cdnRealIpv4 . '|' . $cdnRealIpv6 . ')';
+		$rules['xrealip'] = array(
+			'chain' => self::CHAIN_POISON_XREALIP,
+			'feature' => 'xorig',
+			'models' => array(
+				'acl_header#present' => array(
+					'header' => 'X-Real-IP',
+					'regex' => 1,
+					'nc' => 1,
+					'val' => '.*',
+				),
+				'acl_header#allow' => array(
+					'header' => 'X-Real-IP',
+					'revers' => 1,
+					'regex' => 1,
+					'nc' => 1,
+					'val' => '^' . $cdnRealIpItem . '(?:[[:space:]]*,[[:space:]]*' . $cdnRealIpItem . ')*$',
+				),
+			),
+		);
+		$cdnSrvItem = '(?:[A-Za-z0-9](?:[A-Za-z0-9._-]{0,251}[A-Za-z0-9])?(?::' . $cdnPortNum . ')?|\[[0-9A-Fa-f:]+\](?::' . $cdnPortNum . ')?)';
+		$rules['xserver'] = array(
+			'chain' => self::CHAIN_POISON_XSERVER,
+			'feature' => 'xorig',
+			'models' => array(
+				'acl_header#present' => array(
+					'header' => 'X-Forwarded-Server',
+					'regex' => 1,
+					'nc' => 1,
+					'val' => '.*',
+				),
+				'acl_header#allow' => array(
+					'header' => 'X-Forwarded-Server',
+					'revers' => 1,
+					'regex' => 1,
+					'nc' => 1,
+					'val' => '^' . $cdnSrvItem . '(?:[[:space:]]*,[[:space:]]*' . $cdnSrvItem . ')*$',
+				),
+			),
+		);
 		$rules['upload'] = array(
 			'chain' => self::CHAIN_UPLOAD,
 			'models' => array('mark_post_file' => array(
@@ -729,6 +802,11 @@ class CdnpresetAPI extends API
 						'mark_add_header#crossdomain' => array(
 							'attr' => 'X-Permitted-Cross-Domain-Policies',
 							'val' => 'none',
+							'force' => 0,
+						),
+						'mark_add_header#permissions' => array(
+							'attr' => 'Permissions-Policy',
+							'val' => 'geolocation=(), microphone=(), camera=(), payment=(), usb=(), magnetometer=(), gyroscope=(), accelerometer=()',
 							'force' => 0,
 						),
 						'mark_add_header#hsts' => array(

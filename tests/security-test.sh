@@ -111,7 +111,8 @@ for needle in "net.ipv4.conf.all.secure_redirects = 0" "net.ipv4.conf.default.se
               "vm.unprivileged_userfaultfd = 0" \
               "net.ipv4.conf.default.accept_local = 0" \
               "net.ipv4.conf.default.log_martians = 1" \
-              "kernel.sysrq = 0" "kernel.kexec_load_disabled = 1"; do
+              "kernel.sysrq = 0" "kernel.kexec_load_disabled = 1" \
+              "kernel.io_uring_disabled = 1"; do
   [[ "$sec_strict" == *"$needle"* ]] && ok "严格 DDoS/CC 网络基线包含: $needle" || bad "严格 DDoS/CC 网络基线缺少: $needle"
 done
 if [[ "$sec" == *"kernel.randomize_va_space"* ]]; then
@@ -151,6 +152,10 @@ has lib/security.sh 'permitemptypasswords' \
   && ok "安全体检审计 SSH 空密码登录风险" || bad "未审计 SSH PermitEmptyPasswords"
 has lib/security.sh 'SSH 允许空密码登录' \
   && ok "空密码登录风险有明确告警" || bad "空密码风险告警缺失"
+has lib/security.sh 'permituserenvironment' \
+  && ok "安全体检审计 SSH PermitUserEnvironment 风险" || bad "未审计 SSH PermitUserEnvironment"
+has lib/security.sh 'SSH 允许用户环境配置' \
+  && ok "用户环境变量注入风险有明确告警" || bad "用户环境风险告警缺失"
 
 # ── status 只读 & JSON 结构 ───────────────────────────────
 out="$("$ROOT/security.sh" --check --json 2>/dev/null)"
@@ -164,7 +169,7 @@ if command -v python3 >/dev/null 2>&1; then
   if python3 - "$out" <<'PY'
 import json, sys
 d = json.loads(sys.argv[1])
-for k in ("env", "strict", "bbr_supported", "cc", "qdisc", "kernel", "sysctl_baseline", "fail2ban", "firewall", "warnings", "ssh_empty_passwords"):
+for k in ("env", "strict", "bbr_supported", "cc", "qdisc", "kernel", "sysctl_baseline", "fail2ban", "firewall", "warnings", "ssh_empty_passwords", "ssh_user_env"):
     assert k in d, k
 assert isinstance(d["warnings"], list)
 assert isinstance(d["strict"], bool)

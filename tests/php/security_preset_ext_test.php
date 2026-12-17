@@ -616,6 +616,55 @@ ext_check('CDN 边缘校验 X-Forwarded-Proto 非法协议值并聚合到已有�
 		&& preg_match($cdnFehRe, 'off') === 1
 		&& preg_match($cdnFehRe, 'on;evil') === 0
 		&& preg_match($cdnFehRe, 'javascript') === 0);
+	$cdnXpath = isset($edgeChains['secpreset_cdn_poison_xpath_v1']) ? $edgeChains['secpreset_cdn_poison_xpath_v1'] : null;
+	$cdnXpathRe = is_array($cdnXpath) && isset($cdnXpath['models']['acl_header#allow']['val'])
+		? '~' . $cdnXpath['models']['acl_header#allow']['val'] . '~i' : '';
+	ext_check('CDN 边缘校验 X-Forwarded-Path 路径前缀污染（缺头放行）',
+		is_array($cdnXpath) && $cdnXpath['table'] === '!sec_cdn_edge'
+		&& $cdnXpath['arr']['action'] === 'deny'
+		&& isset($cdnXpath['models']['acl_header#present'], $cdnXpath['models']['acl_header#allow'])
+		&& $cdnXpath['models']['acl_header#present']['header'] === 'X-Forwarded-Path'
+		&& $cdnXpath['models']['acl_header#allow']['header'] === 'X-Forwarded-Path'
+		&& intval($cdnXpath['models']['acl_header#allow']['revers']) === 1
+		&& $cdnXpathRe !== ''
+		&& preg_match($cdnXpathRe, '/app/v1') === 1
+		&& preg_match($cdnXpathRe, '//evil.com') === 0
+		&& preg_match($cdnXpathRe, '/../etc') === 0
+		&& preg_match($cdnXpathRe, '/a%2e%2e/b') === 0);
+	$cdnXrealip = isset($edgeChains['secpreset_cdn_poison_xrealip_v1']) ? $edgeChains['secpreset_cdn_poison_xrealip_v1'] : null;
+	$cdnXrealipRe = is_array($cdnXrealip) && isset($cdnXrealip['models']['acl_header#allow']['val'])
+		? '~' . $cdnXrealip['models']['acl_header#allow']['val'] . '~i' : '';
+	ext_check('CDN 边缘校验 X-Real-IP 非法地址污染（缺头放行）',
+		is_array($cdnXrealip) && $cdnXrealip['table'] === '!sec_cdn_edge'
+		&& $cdnXrealip['arr']['action'] === 'deny'
+		&& isset($cdnXrealip['models']['acl_header#present'], $cdnXrealip['models']['acl_header#allow'])
+		&& $cdnXrealip['models']['acl_header#present']['header'] === 'X-Real-IP'
+		&& $cdnXrealip['models']['acl_header#allow']['header'] === 'X-Real-IP'
+		&& intval($cdnXrealip['models']['acl_header#allow']['revers']) === 1
+		&& $cdnXrealipRe !== ''
+		&& preg_match($cdnXrealipRe, '203.0.113.10') === 1
+		&& preg_match($cdnXrealipRe, '2001:db8::1') === 1
+		&& preg_match($cdnXrealipRe, '203.0.113.10, 198.51.100.7') === 1
+		&& preg_match($cdnXrealipRe, 'evil') === 0
+		&& preg_match($cdnXrealipRe, '203.0.113.10;x') === 0
+		&& preg_match($cdnXrealipRe, '203.0.113.10/path') === 0);
+	$cdnXserver = isset($edgeChains['secpreset_cdn_poison_xserver_v1']) ? $edgeChains['secpreset_cdn_poison_xserver_v1'] : null;
+	$cdnXserverRe = is_array($cdnXserver) && isset($cdnXserver['models']['acl_header#allow']['val'])
+		? '~' . $cdnXserver['models']['acl_header#allow']['val'] . '~i' : '';
+	ext_check('CDN 边缘校验 X-Forwarded-Server 主机语法污染（缺头放行）',
+		is_array($cdnXserver) && $cdnXserver['table'] === '!sec_cdn_edge'
+		&& $cdnXserver['arr']['action'] === 'deny'
+		&& isset($cdnXserver['models']['acl_header#present'], $cdnXserver['models']['acl_header#allow'])
+		&& $cdnXserver['models']['acl_header#present']['header'] === 'X-Forwarded-Server'
+		&& $cdnXserver['models']['acl_header#allow']['header'] === 'X-Forwarded-Server'
+		&& intval($cdnXserver['models']['acl_header#allow']['revers']) === 1
+		&& $cdnXserverRe !== ''
+		&& preg_match($cdnXserverRe, 'proxy.internal') === 1
+		&& preg_match($cdnXserverRe, 'cdn.example.com:8443') === 1
+		&& preg_match($cdnXserverRe, 'proxy.internal, cdn.example.com') === 1
+		&& preg_match($cdnXserverRe, 'proxy evil') === 0
+		&& preg_match($cdnXserverRe, 'proxy/path') === 0
+		&& preg_match($cdnXserverRe, 'proxy;evil') === 0);
 	$cdnPaths = isset($edgeChains['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'])
 		? $edgeChains['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'] : '';
 	$cdnPathsRe = $cdnPaths !== '' ? '~' . $cdnPaths . '~i' : '';
@@ -747,6 +796,20 @@ ext_check('CDN 边缘路径拦截 access.log/error.log 访问日志',
 	&& preg_match($cdnPathsRe, '/access.log') === 1
 	&& preg_match($cdnPathsRe, '/error.log') === 1
 	&& preg_match($cdnPathsRe, '/normal/file.log') === 0);
+ext_check('CDN 边缘路径拦截控制字符编码/Overlong 点号与新增凭据/日志暴露',
+	$cdnPathsRe !== ''
+	&& strpos($cdnPaths, '%09') !== false
+	&& preg_match($cdnPathsRe, '/a%09b') === 1
+	&& preg_match($cdnPathsRe, '/..%0b/admin') === 1
+	&& preg_match($cdnPathsRe, '/..%0c/admin') === 1
+	&& preg_match($cdnPathsRe, '/%c0%2e%c0%2e/') === 1
+	&& preg_match($cdnPathsRe, '/.aws/config') === 1
+	&& preg_match($cdnPathsRe, '/.gnupg/secring.gpg') === 1
+	&& preg_match($cdnPathsRe, '/.azure/accessTokens.json') === 1
+	&& preg_match($cdnPathsRe, '/.config/gcloud/credentials.db') === 1
+	&& preg_match($cdnPathsRe, '/storage/logs/laravel.log') === 1
+	&& preg_match($cdnPathsRe, '/php_errors.log') === 1
+	&& preg_match($cdnPathsRe, '/normal/app.log') === 0);
 	$cdnUpload = isset($edgeChains['secpreset_cdn_upload_v1']) ? $edgeChains['secpreset_cdn_upload_v1'] : null;
 	$cdnUploadFile = is_array($cdnUpload) && isset($cdnUpload['models']['mark_post_file']['filename'])
 		? strval($cdnUpload['models']['mark_post_file']['filename']) : '';
@@ -780,6 +843,12 @@ ext_check('CDN 边缘上传规则扩展拦截 pht/phps/jspf/war/shtml/cer 与 ph
 	&& preg_match($cdnUploadRe, '.vimrc') === 1
 	&& preg_match($cdnUploadRe, '.env') === 1
 	&& preg_match($cdnUploadRe, '.env.local') === 1);
+ext_check('CDN 边缘上传拦截 web.config 尾点/ADS 变体',
+	$cdnUploadRe !== ''
+	&& preg_match($cdnUploadRe, 'web.config.') === 1
+	&& preg_match($cdnUploadRe, 'web.config::$DATA') === 1
+	&& preg_match($cdnUploadRe, 'upload/web.config.bak') === 1
+	&& preg_match($cdnUploadRe, 'normal.jpg') === 0);
 	$cdnReqNoCache = isset($edgeChains['secpreset_cdn_req_cookie_nocache_v1']) ? $edgeChains['secpreset_cdn_req_cookie_nocache_v1'] : null;
 	ext_check('CDN 边缘携带 Cookie 的动态请求绕过共享缓存',
 		is_array($cdnReqNoCache) && $cdnReqNoCache['table'] === '!sec_cdn_edge'
@@ -1003,6 +1072,20 @@ ext_check('CDN 漏洞利用规则同步覆盖 SpEL/OGNL 算术表达式',
 	&& preg_match($cdnExploitRe, '#{7*7}') === 1
 	&& preg_match($cdnExploitRe, '*{7+7}') === 1
 	&& preg_match($cdnExploitRe, 'normal-value') === 0);
+ext_check('CDN 漏洞利用规则同步覆盖 Java 十六进制序列化/模板算术/容器云凭据与 LOLBins',
+	$cdnExploitVal !== ''
+	&& strpos($cdnExploitVal, '[aA][cC][eE][dD]0005') !== false
+	&& strpos($cdnExploitVal, 'secrets/kubernetes\\.io/serviceaccount') !== false
+	&& preg_match($cdnExploitRe, 'aced0005') === 1
+	&& preg_match($cdnExploitRe, '{{7*7}}') === 1
+	&& preg_match($cdnExploitRe, '/var/run/secrets/kubernetes.io/serviceaccount/token') === 1
+	&& preg_match($cdnExploitRe, '/.config/gcloud/credentials') === 1
+	&& preg_match($cdnExploitRe, '/.azure/accessTokens.json') === 1
+	&& preg_match($cdnExploitRe, 'http://metadata.tencentyun.com/latest') === 1
+	&& preg_match($cdnExploitRe, '/proc/sysrq-trigger') === 1
+	&& preg_match($cdnExploitRe, 'cmd /k whoami') === 1
+	&& preg_match($cdnExploitRe, 'certutil -decode a.b64 a.exe') === 1
+	&& preg_match($cdnExploitRe, 'normal-value') === 0);
 	$respMount = null;
 	$respTable = false;
 	foreach ($GLOBALS['ext_edge_calls'] as $call) {
@@ -1071,6 +1154,13 @@ ext_check('CDN 全局响应链补充 HSTS 防明文降级劫持',
 	&& $edgeHardChain['models']['mark_add_header#hsts']['attr'] === 'Strict-Transport-Security'
 	&& strpos($edgeHardChain['models']['mark_add_header#hsts']['val'], 'max-age=31536000') !== false
 	&& intval($edgeHardChain['models']['mark_add_header#hsts']['force']) === 0);
+ext_check('CDN 全局响应链补充 Permissions-Policy 限制敏感浏览器能力',
+	is_array($edgeHardChain)
+	&& isset($edgeHardChain['models']['mark_add_header#permissions'])
+	&& $edgeHardChain['models']['mark_add_header#permissions']['attr'] === 'Permissions-Policy'
+	&& strpos($edgeHardChain['models']['mark_add_header#permissions']['val'], 'geolocation=()') !== false
+	&& strpos($edgeHardChain['models']['mark_add_header#permissions']['val'], 'camera=()') !== false
+	&& intval($edgeHardChain['models']['mark_add_header#permissions']['force']) === 0);
 	ext_check('CDN 边缘预设写入版本标记用于后续升级迁移',
 		isset($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge_meta']['secpreset_cdn_version_v1']));
 	$cdnFpMeta = method_exists($cdn, 'rulesMetaName') ? strval($cdn->rulesMetaName()) : '';
@@ -1287,6 +1377,14 @@ ext_check('安全页文案说明版本注释 SQL/CRLF 头注入/PowerShell -c �
 	&& strpos($tpl, 'PowerShell -c') !== false
 	&& strpos($tpl, '%0a') !== false
 	&& strpos($tpl, '/*!50000') !== false);
+ext_check('安全页文案说明 X-Forwarded-Path/X-Real-IP/X-Forwarded-Server 与 Permissions-Policy',
+	strpos($tpl, 'X-Forwarded-Path') !== false
+	&& strpos($tpl, 'X-Real-IP') !== false
+	&& strpos($tpl, 'X-Forwarded-Server') !== false
+	&& strpos($tpl, 'Permissions-Policy') !== false
+	&& strpos($tpl, 'aced0005') !== false
+	&& strpos($tpl, '7*7') !== false
+	&& strpos($tpl, 'kubernetes') !== false);
 $bindApi = (string) @file_get_contents($web . '/framework/api/bind.api.php');
 ext_check('BIND 生成器接入预设渲染与在线应用（含校验/重载）',
 	strpos($bindApi, 'public function renderNamedConf') !== false

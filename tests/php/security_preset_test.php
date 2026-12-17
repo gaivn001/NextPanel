@@ -306,6 +306,19 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($sqlRe, 'select pg_ls_dir(1)') === 1
 		&& preg_match($sqlRe, 'select pg_stat_file(1)') === 1
 		&& preg_match($sqlRe, 'select user_id') === 0);
+	preset_check('SQL 注入正则扩展覆盖 SQLite 扩展加载/扩展过程与 PostgreSQL 命令执行',
+		is_string($sql)
+		&& stripos($sql, 'load_extension') !== false
+		&& stripos($sql, 'xp_reg') !== false
+		&& stripos($sql, 'sp_addextendedproc') !== false
+		&& stripos($sql, 'dbms_java') !== false
+		&& stripos($sql, 'utl_smtp') !== false
+		&& preg_match($sqlRe, 'select load_extension(1)') === 1
+		&& preg_match($sqlRe, 'exec xp_regread x') === 1
+		&& preg_match($sqlRe, 'exec sp_addextendedproc x') === 1
+		&& preg_match($sqlRe, 'select pg_execute_server_program(1)') === 1
+		&& preg_match($sqlRe, 'select pg_sleep/**/(5)') === 1
+		&& preg_match($sqlRe, 'hello world') === 0);
 	$exploit = $api->exploitPattern();
 	preset_check('漏洞利用载荷正则覆盖 JNDI/混淆/封装器/命令注入/LFI 且 XML 安全',
 		is_string($exploit)
@@ -521,6 +534,20 @@ if (class_exists('SecpresetAPI')) {
 		is_string($exploit)
 		&& preg_match($exploitRe, '#{7*7}') === 1
 		&& preg_match($exploitRe, '*{7+7}') === 1
+		&& preg_match($exploitRe, 'normal-value') === 0);
+	preset_check('漏洞利用正则扩展覆盖 Java 十六进制序列化/模板算术/容器云凭据与 LOLBins',
+		is_string($exploit)
+		&& strpos($exploit, '[aA][cC][eE][dD]0005') !== false
+		&& strpos($exploit, 'secrets/kubernetes\\.io/serviceaccount') !== false
+		&& preg_match($exploitRe, 'aced0005') === 1
+		&& preg_match($exploitRe, '{{7*7}}') === 1
+		&& preg_match($exploitRe, '/var/run/secrets/kubernetes.io/serviceaccount/token') === 1
+		&& preg_match($exploitRe, '/.config/gcloud/credentials') === 1
+		&& preg_match($exploitRe, '/.azure/accessTokens.json') === 1
+		&& preg_match($exploitRe, 'http://metadata.tencentyun.com/latest') === 1
+		&& preg_match($exploitRe, '/proc/sysrq-trigger') === 1
+		&& preg_match($exploitRe, 'cmd /k whoami') === 1
+		&& preg_match($exploitRe, 'certutil -decode a.b64 a.exe') === 1
 		&& preg_match($exploitRe, 'normal-value') === 0);
 	preset_check('防 CC 挑战页包含引擎占位符与 HTTP 头',
 		strpos($api->challengeHtml(), 'HTTP/1.1 200 OK') === 0
@@ -756,6 +783,12 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($upPat, 'upload/.htaccess') === 1
 		&& preg_match($upPat, '.user.ini') === 1
 		&& preg_match($upPat, 'web.config') === 1);
+	preset_check('上传规则拒绝 web.config 尾点与 ADS 变体',
+		$upPat !== ''
+		&& preg_match($upPat, 'web.config.') === 1
+		&& preg_match($upPat, 'web.config::$DATA') === 1
+		&& preg_match($upPat, 'upload/web.config.bak') === 1
+		&& preg_match($upPat, 'normal.jpg') === 0);
 	preset_check('上传规则扩展拦截 pht/phtm/phps/jspf/war/shtml/cer 与 php.ini/.vimrc',
 		$upPat !== ''
 		&& preg_match($upPat, 'shell.pht') === 1
@@ -886,6 +919,19 @@ if (class_exists('SecpresetAPI')) {
 		&& strpos($pathGuardPath, '%0d') !== false
 		&& strpos($pathGuardPath, '%0a') !== false
 		&& preg_match($pathGuardRe, '/a%0d%0aSet-Cookie:x') === 1);
+	preset_check('路径污染规则拦截控制字符编码与 Overlong 点号变体',
+		$pathGuardRe !== ''
+		&& strpos($pathGuardPath, '%09') !== false
+		&& strpos($pathGuardPath, '%0b') !== false
+		&& strpos($pathGuardPath, '%0c') !== false
+		&& strpos($pathGuardPath, '%c0%2e') !== false
+		&& strpos($pathGuardPath, '%e0%80%2e') !== false
+		&& preg_match($pathGuardRe, '/a%09b') === 1
+		&& preg_match($pathGuardRe, '/..%0b/admin') === 1
+		&& preg_match($pathGuardRe, '/..%0c/admin') === 1
+		&& preg_match($pathGuardRe, '/%c0%2e%c0%2e/') === 1
+		&& preg_match($pathGuardRe, '/%e0%80%2e%2e/') === 1
+		&& preg_match($pathGuardRe, '/normal/path') === 0);
 	$exposeGuard = isset($chains['secpreset_expose_guard_v1']) ? $chains['secpreset_expose_guard_v1'] : null;
 	$exposePath = is_array($exposeGuard) && isset($exposeGuard['models']['acl_reg_path']['path'])
 		? strval($exposeGuard['models']['acl_reg_path']['path']) : '';
@@ -904,7 +950,7 @@ if (class_exists('SecpresetAPI')) {
 		&& strpos($exposePath, 'actuator') !== false
 		&& strpos($exposePath, 'server-status') !== false
 		&& strpos($exposePath, 'id_rsa') !== false
-		&& strpos($exposePath, '\\.aws/credentials') !== false
+		&& strpos($exposePath, '\\.aws/(?:credentials|config)') !== false
 		&& preg_match($exposeRe, '/actuator/env') === 1
 		&& preg_match($exposeRe, '/actuator/heapdump') === 1
 		&& preg_match($exposeRe, '/server-status') === 1
@@ -947,6 +993,16 @@ if (class_exists('SecpresetAPI')) {
 		&& strpos($exposePath, '.docker/config\\.json') !== false
 		&& preg_match($exposeRe, '/.kube/config') === 1
 		&& preg_match($exposeRe, '/.docker/config.json') === 1
+		&& preg_match($exposeRe, '/normal/file.txt') === 0);
+	preset_check('暴露拦截扩展 .gnupg/.azure/gcloud 凭据与 Laravel/php_errors 日志',
+		$exposeRe !== ''
+		&& strpos($exposePath, '\\.aws/(?:credentials|config)') !== false
+		&& preg_match($exposeRe, '/.aws/config') === 1
+		&& preg_match($exposeRe, '/.gnupg/secring.gpg') === 1
+		&& preg_match($exposeRe, '/.azure/accessTokens.json') === 1
+		&& preg_match($exposeRe, '/.config/gcloud/credentials.db') === 1
+		&& preg_match($exposeRe, '/storage/logs/laravel.log') === 1
+		&& preg_match($exposeRe, '/php_errors.log') === 1
 		&& preg_match($exposeRe, '/normal/file.txt') === 0);
 	preset_check('暴露拦截扩展 WEB-INF/META-INF 目录',
 		$exposeRe !== ''
@@ -1269,6 +1325,68 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($fehRe, 'true') === 1
 		&& preg_match($fehRe, 'on;evil') === 0
 		&& preg_match($fehRe, 'javascript') === 0);
+	$xfwdPath = isset($chains['secpreset_poison_xfwdpath_v1']) ? $chains['secpreset_poison_xfwdpath_v1'] : null;
+	$xfwdPathRe = is_array($xfwdPath) && isset($xfwdPath['models']['acl_header#allow']['val'])
+		? '~' . $xfwdPath['models']['acl_header#allow']['val'] . '~i' : '';
+	preset_check('X-Forwarded-Path 路径前缀污染请求被拒绝（缺头放行）',
+		is_array($xfwdPath) && $xfwdPath['table'] === '!sec_preset_deny'
+		&& $xfwdPath['arr']['action'] === 'deny'
+		&& isset($xfwdPath['models']['acl_header#present'], $xfwdPath['models']['acl_header#allow'])
+		&& $xfwdPath['models']['acl_header#present']['header'] === 'X-Forwarded-Path'
+		&& intval($xfwdPath['models']['acl_header#present']['regex']) === 1
+		&& $xfwdPath['models']['acl_header#present']['val'] === '.*'
+		&& $xfwdPath['models']['acl_header#allow']['header'] === 'X-Forwarded-Path'
+		&& intval($xfwdPath['models']['acl_header#allow']['revers']) === 1
+		&& $xfwdPathRe !== ''
+		&& preg_match($xfwdPathRe, '/') === 1
+		&& preg_match($xfwdPathRe, '/app/v1') === 1
+		&& preg_match($xfwdPathRe, '//evil.com') === 0
+		&& preg_match($xfwdPathRe, '/../etc') === 0
+		&& preg_match($xfwdPathRe, '/a%2e%2e/b') === 0
+		&& preg_match($xfwdPathRe, '/app?x=1') === 0
+		&& preg_match($xfwdPathRe, 'http://evil') === 0);
+	$realIp = isset($chains['secpreset_poison_xrealip_v1']) ? $chains['secpreset_poison_xrealip_v1'] : null;
+	$realIpRe = is_array($realIp) && isset($realIp['models']['acl_header#allow']['val'])
+		? '~' . $realIp['models']['acl_header#allow']['val'] . '~i' : '';
+	preset_check('X-Real-IP 非法地址污染请求被拒绝（缺头放行）',
+		is_array($realIp) && $realIp['table'] === '!sec_preset_deny'
+		&& $realIp['arr']['action'] === 'deny'
+		&& isset($realIp['models']['acl_header#present'], $realIp['models']['acl_header#allow'])
+		&& $realIp['models']['acl_header#present']['header'] === 'X-Real-IP'
+		&& intval($realIp['models']['acl_header#present']['regex']) === 1
+		&& $realIp['models']['acl_header#present']['val'] === '.*'
+		&& $realIp['models']['acl_header#allow']['header'] === 'X-Real-IP'
+		&& intval($realIp['models']['acl_header#allow']['revers']) === 1
+		&& $realIpRe !== ''
+		&& preg_match($realIpRe, '203.0.113.10') === 1
+		&& preg_match($realIpRe, '2001:db8::1') === 1
+		&& preg_match($realIpRe, '[2001:db8::1]') === 1
+		&& preg_match($realIpRe, '203.0.113.10, 198.51.100.7') === 1
+		&& preg_match($realIpRe, 'evil') === 0
+		&& preg_match($realIpRe, '999.999.999.999') === 0
+		&& preg_match($realIpRe, '203.0.113.10;x') === 0
+		&& preg_match($realIpRe, '203.0.113.10/path') === 0);
+	$xfwdServer = isset($chains['secpreset_poison_xfwdsrv_v1']) ? $chains['secpreset_poison_xfwdsrv_v1'] : null;
+	$xfwdServerRe = is_array($xfwdServer) && isset($xfwdServer['models']['acl_header#allow']['val'])
+		? '~' . $xfwdServer['models']['acl_header#allow']['val'] . '~i' : '';
+	preset_check('X-Forwarded-Server 非法主机语法污染请求被拒绝（缺头放行）',
+		is_array($xfwdServer) && $xfwdServer['table'] === '!sec_preset_deny'
+		&& $xfwdServer['arr']['action'] === 'deny'
+		&& isset($xfwdServer['models']['acl_header#present'], $xfwdServer['models']['acl_header#allow'])
+		&& $xfwdServer['models']['acl_header#present']['header'] === 'X-Forwarded-Server'
+		&& intval($xfwdServer['models']['acl_header#present']['regex']) === 1
+		&& $xfwdServer['models']['acl_header#present']['val'] === '.*'
+		&& $xfwdServer['models']['acl_header#allow']['header'] === 'X-Forwarded-Server'
+		&& intval($xfwdServer['models']['acl_header#allow']['revers']) === 1
+		&& $xfwdServerRe !== ''
+		&& preg_match($xfwdServerRe, 'proxy.internal') === 1
+		&& preg_match($xfwdServerRe, 'cdn.example.com:8443') === 1
+		&& preg_match($xfwdServerRe, '10.0.0.1') === 1
+		&& preg_match($xfwdServerRe, 'proxy.internal, cdn.example.com') === 1
+		&& preg_match($xfwdServerRe, 'proxy evil') === 0
+		&& preg_match($xfwdServerRe, 'proxy/path') === 0
+		&& preg_match($xfwdServerRe, 'proxy;evil') === 0
+		&& preg_match($xfwdServerRe, '//evil.com') === 0);
 	$cacheGuard = null;
 	foreach ($GLOBALS['pf_calls'] as $call) {
 		if ($call['method'] === 'addChain' && $call['args'][0] === 'BEGIN'
@@ -1352,6 +1470,13 @@ if (class_exists('SecpresetAPI')) {
 		&& isset($hardChain['models']['mark_remove_header#xdebugtoken'], $hardChain['models']['mark_remove_header#xdebugtokenlink'])
 		&& $hardChain['models']['mark_remove_header#xdebugtoken']['attr'] === 'X-Debug-Token'
 		&& $hardChain['models']['mark_remove_header#xdebugtokenlink']['attr'] === 'X-Debug-Token-Link');
+	preset_check('响应链补充 Permissions-Policy 限制敏感浏览器能力',
+		is_array($hardChain)
+		&& isset($hardChain['models']['mark_add_header#permissions'])
+		&& $hardChain['models']['mark_add_header#permissions']['attr'] === 'Permissions-Policy'
+		&& strpos($hardChain['models']['mark_add_header#permissions']['val'], 'geolocation=()') !== false
+		&& strpos($hardChain['models']['mark_add_header#permissions']['val'], 'camera=()') !== false
+		&& intval($hardChain['models']['mark_add_header#permissions']['force']) === 0);
 	preset_check('未启用 SSL 端口时不写入 HTTP→HTTPS 强制跳转链',
 		!isset($GLOBALS['pf_state']['site1']['chains']['BEGIN']['secpreset_https_redirect_v1']));
 	preset_check('首次应用写入预设版本标记用于后续升级迁移',
@@ -1818,6 +1943,14 @@ preset_check('安全页文案说明版本注释 SQL/CRLF 头注入/PowerShell -c
 	&& strpos($tpl, 'PowerShell -c') !== false
 	&& strpos($tpl, '%0a') !== false
 	&& strpos($tpl, '/*!50000') !== false);
+preset_check('安全页文案说明 X-Forwarded-Path/X-Real-IP/X-Forwarded-Server 与 Permissions-Policy',
+	strpos($tpl, 'X-Forwarded-Path') !== false
+	&& strpos($tpl, 'X-Real-IP') !== false
+	&& strpos($tpl, 'X-Forwarded-Server') !== false
+	&& strpos($tpl, 'Permissions-Policy') !== false
+	&& strpos($tpl, 'aced0005') !== false
+	&& strpos($tpl, '7*7') !== false
+	&& strpos($tpl, 'kubernetes') !== false);
 $vhostApi = (string) @file_get_contents($web . '/framework/api/vhost.api.php');
 preset_check('建站成功后按预设自动套用（失败不阻断建站）',
 	strpos($vhostApi, "'secpreset', 'applyForNewVhost'") !== false
@@ -1847,6 +1980,11 @@ preset_check('宿主严格基线限制 ptrace/perf/空指针映射降低提权�
 	strpos($libSecurity, 'kernel.yama.ptrace_scope = 1') !== false
 	&& strpos($libSecurity, 'kernel.perf_event_paranoid = 3') !== false
 	&& strpos($libSecurity, 'vm.mmap_min_addr = 65536') !== false);
+preset_check('宿主严格基线禁用非特权 io_uring 降低内核攻击面',
+	strpos($libSecurity, 'kernel.io_uring_disabled = 1') !== false);
+preset_check('宿主安全体检审计 SSH PermitUserEnvironment 风险',
+	strpos($libSecurity, 'permituserenvironment') !== false
+	&& strpos($libSecurity, 'SSH 允许用户环境配置') !== false);
 $mk = (string) @file_get_contents($root . '/Makefile');
 preset_check('Makefile 提供 security-preset 一键入口',
 	strpos($mk, 'security-preset:') !== false);

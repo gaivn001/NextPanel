@@ -60,6 +60,9 @@ class SecpresetAPI extends API
 	const CHAIN_POISON_XORIGMETHOD = 'secpreset_poison_xorigmethod_v1';
 	const CHAIN_POISON_XORIGSCHEME = 'secpreset_poison_xorigscheme_v1';
 	const CHAIN_POISON_XORIGQUERY = 'secpreset_poison_xorigquery_v1';
+	const CHAIN_POISON_XFWDPATH = 'secpreset_poison_xfwdpath_v1';
+	const CHAIN_POISON_XREALIP = 'secpreset_poison_xrealip_v1';
+	const CHAIN_POISON_XFWDSRV = 'secpreset_poison_xfwdsrv_v1';
 	const CHAIN_PARAM_COUNT = 'secpreset_param_count_v1';
 	const CHAIN_PARAM_NAME = 'secpreset_sql_name_v1';
 	const CHAIN_SQL_COOKIE = 'secpreset_sql_cookie_v1';
@@ -198,7 +201,12 @@ class SecpresetAPI extends API
 			'sqlite_master',
 			'pragma[[:space:]]+table_info',
 			'pg_read_file[[:space:]]*\(',
-			'pg_(?:read_binary_file|ls_dir|stat_file)[[:space:]]*\(',
+			'pg_(?:read_binary_file|ls_dir|stat_file|execute_server_program)[[:space:]]*\(',
+			'load_extension[[:space:]]*\(',
+			'xp_reg(?:read|write)',
+			'sp_addextendedproc',
+			'dbms_java',
+			'utl_smtp',
 			'lo_import[[:space:]]*\(',
 			'dbms_lock',
 			'openrowset',
@@ -219,6 +227,7 @@ class SecpresetAPI extends API
 			'drop' . $sep . '+table',
 			'order' . $sep . '+by' . $sep . '+[0-9]+',
 			'sleep' . $sep . '*\([0-9]',
+			'pg_sleep' . $sep . '*\(',
 			'benchmark' . $sep . '*\(',
 			'(or|and)' . $sep . '+[0-9]+' . $sep . '*=' . $sep . '*[0-9]+',
 			'into' . $sep . '+outfile',
@@ -277,13 +286,20 @@ class SecpresetAPI extends API
 			'#\s*\([^)]{0,40}(?:exec|getRuntime|class|forName)',
 			'(?:#|\*)\{[^}]{0,160}(?:T[[:space:]]*\(|java\.lang\.|@java\.lang\.)',
 			'(?:#|\*)\{[0-9]+[*+][0-9]+\}',
+			'[aA][cC][eE][dD]0005',
+			'\{\{[[:space:]]*[0-9]+[[:space:]]*[*+][[:space:]]*[0-9]+[[:space:]]*\}\}',
+			'secrets/kubernetes\.io/serviceaccount',
+			'(?:^|/)\.config/gcloud/(?:credentials|application_default_credentials\.json)',
+			'(?:^|/)\.azure/(?:accessTokens\.json|accounts)',
+			'metadata\.tencentyun\.com',
+			'proc/sysrq-trigger',
 			'@java\.lang\.[A-Za-z]+@',
 			'(?:gopher|dict)://',
 			'\$\{[^}]{0,120}(?:lower:[a-z]|upper:[a-z]|::-j)',
 			'(?:ldap|ldaps|rmi|iiop|dns)://',
 			'(?:powershell|pwsh)[[:space:]]+-(?:e|enc|encodedcommand)[[:space:]]+[[:alnum:]+/=]{16,}',
 			'(?:powershell|pwsh)(?:[[:space:]]+[a-z0-9-]{1,32}){0,8}[[:space:]]+-(?:e|enc|encodedcommand)[[:space:]]+[[:alnum:]+/=]{16,}',
-			'(?:certutil[[:space:]]+-urlcache|bitsadmin[[:space:]]+/transfer)',
+			'(?:certutil[[:space:]]+-(?:urlcache|decode|decodehex)|bitsadmin[[:space:]]+/transfer)',
 			'freemarker\.template\.utility|\$class\.inspect\(',
 			'!!(?:javax|java)\.',
 			'(?:Runtime\.getRuntime\(\)\.exec|new[[:space:]]+java\.lang\.ProcessBuilder)',
@@ -293,7 +309,7 @@ class SecpresetAPI extends API
 			'proc/self/(?:mountinfo|cgroup)',
 			'docker\.sock',
 			'fd00:ec2::254',
-			'cmd(?:\.exe)?[[:space:]]+/c[[:space:]]',
+			'cmd(?:\.exe)?[[:space:]]+/[ck][[:space:]]',
 			'(?:eval|assert|system|passthru|shell_exec|popen|proc_open)[[:space:]]*\([^)]{0,120}\$_(?:GET|POST|REQUEST|COOKIE|SERVER)',
 			'%80%0[45]%95',
 			'\.(?:php[0-9]?|phtml|phtm|pht|phps|phar|jsp|jspx|jspf|asp|aspx|cer|asa|cfm|cfc|cgi|pl|py|sh)(?:\x00|%00)',
@@ -1116,7 +1132,7 @@ class SecpresetAPI extends API
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_UPLOAD, $upErrors)) {
 			$exts = isset($cfg['upload']) && is_array($cfg['upload']) ? $cfg['upload'] : array();
-			$pattern = '\\.(' . implode('|', array_map('strval', $exts)) . ')(?:[. %;:].*)?$|\\.(?:htaccess|htpasswd|user\\.ini|vimrc|bashrc|profile|env)(?:[. %;:].*)?$|php\\.ini(?:[. %;:].*)?$|web\\.config$';
+			$pattern = '\\.(' . implode('|', array_map('strval', $exts)) . ')(?:[. %;:].*)?$|\\.(?:htaccess|htpasswd|user\\.ini|vimrc|bashrc|profile|env)(?:[. %;:].*)?$|php\\.ini(?:[. %;:].*)?$|web\\.config(?:[. %;:].*)?$';
 			$upModels = array('mark_post_file' => array('filename' => $pattern, 'icase' => 1));
 			$upExists = $access->findChain(self::TABLE_UPLOAD, self::CHAIN_UPLOAD);
 
@@ -1261,7 +1277,7 @@ class SecpresetAPI extends API
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $pathErrors)) {
 			$passModels = array('acl_reg_path' => array(
-				'path' => '(^|/)(?:\.|%2e){2}(/|$)|(?:\.|%2e){2}%2f|(?:\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%5c|%252f|%255c|%c0%ae|%c0%af|%e0%80%ae|%ef%bc%8e|%ef%bc%8f|%e2%88%95|%c1%9c|%e0%80%af|%u002e|%u002f|%u005c|%uff0e|%u2215|%u2044|%e3%80%82|%ef%bd%a1|%e2%80%a4|%ef%b9%92|%ef%bc%bc|\x5c|\.{3,}(?:/|\x5c)|%c0%80|%e0%80%80|%25%32%65|%25%32%66|%25%35%63|%2525(?:2e|2f|5c)|%c0%2f|%c1%1c',
+				'path' => '(^|/)(?:\.|%2e){2}(/|$)|(?:\.|%2e){2}%2f|(?:\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%09|%0b|%0c|%5c|%252f|%255c|%c0%ae|%c0%af|%e0%80%ae|%ef%bc%8e|%ef%bc%8f|%e2%88%95|%c1%9c|%e0%80%af|%u002e|%u002f|%u005c|%uff0e|%u2215|%u2044|%e3%80%82|%ef%bd%a1|%e2%80%a4|%ef%b9%92|%ef%bc%bc|\x5c|\.{3,}(?:/|\x5c)|%c0%80|%e0%80%80|%25%32%65|%25%32%66|%25%35%63|%2525(?:2e|2f|5c)|%c0%2f|%c1%1c|%c0%2e|%e0%80%2e',
 				'nc' => 1,
 			));
 
@@ -1316,7 +1332,7 @@ class SecpresetAPI extends API
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $exposeErrors)) {
 			$exposeModels = array('acl_reg_path' => array(
-				'path' => '(^|/)(\.DS_Store|Thumbs\.db|\.htaccess|\.htpasswd|\.user\.ini|\.dockerignore|\.editorconfig|\.gitignore|\.gitattributes|\.npmrc|\.pypirc|\.bash_history|\.git-credentials|\.netrc|\.pgpass|\.my\.cnf|id_dsa|id_ecdsa|id_ed25519|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|composer\.(?:json|lock|phar)|package(?:-lock)?\.json|pnpm-lock\.yaml|bun\.lockb|Jenkinsfile|\.gitlab-ci\.yml|\.travis\.yml|azure-pipelines\.yml|bitbucket-pipelines\.yml|yarn\.lock|web\.config|Dockerfile(?:\..*)?|docker-compose(?:\.override)?\.ya?ml|compose\.ya?ml|id_rsa|\.aws/credentials|\.kube/config|\.docker/config\.json|terraform\.tfstate(?:\.backup)?|error_log|php_errorlog|debug\.log|php\.ini|nginx\.conf|httpd\.conf|access\.log|error\.log)$|(^|/)(\.idea|\.vscode|__pycache__|\.ssh|\.github|\.gitlab|\.circleci|\.terraform|WEB-INF|META-INF)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)',
+				'path' => '(^|/)(\.DS_Store|Thumbs\.db|\.htaccess|\.htpasswd|\.user\.ini|\.dockerignore|\.editorconfig|\.gitignore|\.gitattributes|\.npmrc|\.pypirc|\.bash_history|\.git-credentials|\.netrc|\.pgpass|\.my\.cnf|id_dsa|id_ecdsa|id_ed25519|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|composer\.(?:json|lock|phar)|package(?:-lock)?\.json|pnpm-lock\.yaml|bun\.lockb|Jenkinsfile|\.gitlab-ci\.yml|\.travis\.yml|azure-pipelines\.yml|bitbucket-pipelines\.yml|yarn\.lock|web\.config|Dockerfile(?:\..*)?|docker-compose(?:\.override)?\.ya?ml|compose\.ya?ml|id_rsa|\.aws/(?:credentials|config)|\.kube/config|\.docker/config\.json|terraform\.tfstate(?:\.backup)?|error_log|php_errorlog|php_errors\.log|debug\.log|laravel\.log|application\.log|php\.ini|nginx\.conf|httpd\.conf|access\.log|error\.log)$|(^|/)(\.idea|\.vscode|__pycache__|\.ssh|\.github|\.gitlab|\.circleci|\.terraform|\.gnupg|\.kube|\.docker|\.azure|\.config/gcloud|WEB-INF|META-INF)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)',
 				'nc' => 1,
 			));
 
@@ -2159,6 +2175,130 @@ class SecpresetAPI extends API
 				}
 			}
 
+			/* X-Forwarded-Path 路径前缀污染校验：部分框架/网关按该头重写请求路径，
+			 * 与 X-Forwarded-Prefix 同口径，缺头放行，仅允许无点段/编码/查询串的安全路径。 */
+			if (empty($poisonErrors)) {
+				$fwdPathSeg = '(?:[A-Za-z0-9_:@-][A-Za-z0-9._:@-]*|\.[A-Za-z0-9_:@-][A-Za-z0-9._:@-]*)';
+				$fwdPathArr = array('action' => 'deny', 'name' => self::CHAIN_POISON_XFWDPATH);
+				$fwdPathModels = array(
+					'acl_header#present' => array(
+						'header' => 'X-Forwarded-Path',
+						'regex' => 1,
+						'nc' => 1,
+						'val' => '.*',
+					),
+					'acl_header#allow' => array(
+						'header' => 'X-Forwarded-Path',
+						'revers' => 1,
+						'regex' => 1,
+						'nc' => 1,
+						'val' => '^(?:/' . $fwdPathSeg . ')*/?$',
+					),
+				);
+				$fwdPathExists = $access->findChain(self::TABLE_DENY, self::CHAIN_POISON_XFWDPATH);
+
+				if (!$fwdPathExists) {
+					if ($access->addChain(self::TABLE_DENY, $fwdPathArr, $fwdPathModels)) {
+						$poisonAdded = true;
+					}
+					else {
+						$poisonErrors[] = 'X-Forwarded-Path 污染校验规则写入失败';
+					}
+				}
+				else if ($needRefresh) {
+					if ($access->editChain(self::TABLE_DENY, $fwdPathArr, $fwdPathModels)) {
+						$poisonAdded = true;
+					}
+					else {
+						$poisonErrors[] = 'X-Forwarded-Path 污染校验规则更新失败';
+					}
+				}
+			}
+
+			/* X-Real-IP 地址污染校验：仅允许合法 IPv4/IPv6（支持代理逗号列表），
+			 * 拒绝任意字符串污染日志、ACL 与限速键。 */
+			if (empty($poisonErrors)) {
+				$realOct = '(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])';
+				$realIpv4 = $realOct . '(?:\.' . $realOct . '){3}';
+				$realIpv6 = '(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}|\[[0-9A-Fa-f:]{2,39}\]';
+				$realIpItem = '(?:' . $realIpv4 . '|' . $realIpv6 . ')';
+				$realIpArr = array('action' => 'deny', 'name' => self::CHAIN_POISON_XREALIP);
+				$realIpModels = array(
+					'acl_header#present' => array(
+						'header' => 'X-Real-IP',
+						'regex' => 1,
+						'nc' => 1,
+						'val' => '.*',
+					),
+					'acl_header#allow' => array(
+						'header' => 'X-Real-IP',
+						'revers' => 1,
+						'regex' => 1,
+						'nc' => 1,
+						'val' => '^' . $realIpItem . '(?:[[:space:]]*,[[:space:]]*' . $realIpItem . ')*$',
+					),
+				);
+				$realIpExists = $access->findChain(self::TABLE_DENY, self::CHAIN_POISON_XREALIP);
+
+				if (!$realIpExists) {
+					if ($access->addChain(self::TABLE_DENY, $realIpArr, $realIpModels)) {
+						$poisonAdded = true;
+					}
+					else {
+						$poisonErrors[] = 'X-Real-IP 污染校验规则写入失败';
+					}
+				}
+				else if ($needRefresh) {
+					if ($access->editChain(self::TABLE_DENY, $realIpArr, $realIpModels)) {
+						$poisonAdded = true;
+					}
+					else {
+						$poisonErrors[] = 'X-Real-IP 污染校验规则更新失败';
+					}
+				}
+			}
+
+			/* X-Forwarded-Server 主机语法污染校验：仅允许合法主机名/IP 与 1-65535 端口
+			 * 及代理逗号列表，拒绝路径、空白、分号或协议拼接污染路由与日志。 */
+			if (empty($poisonErrors)) {
+				$srvPort = '(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])';
+				$srvItem = '(?:[A-Za-z0-9](?:[A-Za-z0-9._-]{0,251}[A-Za-z0-9])?(?::' . $srvPort . ')?|\[[0-9A-Fa-f:]+\](?::' . $srvPort . ')?)';
+				$srvArr = array('action' => 'deny', 'name' => self::CHAIN_POISON_XFWDSRV);
+				$srvModels = array(
+					'acl_header#present' => array(
+						'header' => 'X-Forwarded-Server',
+						'regex' => 1,
+						'nc' => 1,
+						'val' => '.*',
+					),
+					'acl_header#allow' => array(
+						'header' => 'X-Forwarded-Server',
+						'revers' => 1,
+						'regex' => 1,
+						'nc' => 1,
+						'val' => '^' . $srvItem . '(?:[[:space:]]*,[[:space:]]*' . $srvItem . ')*$',
+					),
+				);
+				$srvExists = $access->findChain(self::TABLE_DENY, self::CHAIN_POISON_XFWDSRV);
+
+				if (!$srvExists) {
+					if ($access->addChain(self::TABLE_DENY, $srvArr, $srvModels)) {
+						$poisonAdded = true;
+					}
+					else {
+						$poisonErrors[] = 'X-Forwarded-Server 污染校验规则写入失败';
+					}
+				}
+				else if ($needRefresh) {
+					if ($access->editChain(self::TABLE_DENY, $srvArr, $srvModels)) {
+						$poisonAdded = true;
+					}
+					else {
+						$poisonErrors[] = 'X-Forwarded-Server 污染校验规则更新失败';
+					}
+				}
+			}
+
 			if (empty($poisonErrors)) {
 				$mount = $this->ensureMount($access, self::TABLE_DENY, $poisonErrors);
 
@@ -2391,6 +2531,11 @@ class SecpresetAPI extends API
 			'mark_add_header#crossdomain' => array(
 				'attr' => 'X-Permitted-Cross-Domain-Policies',
 				'val' => 'none',
+				'force' => 0,
+			),
+			'mark_add_header#permissions' => array(
+				'attr' => 'Permissions-Policy',
+				'val' => 'geolocation=(), microphone=(), camera=(), payment=(), usb=(), magnetometer=(), gyroscope=(), accelerometer=()',
 				'force' => 0,
 			),
 		);

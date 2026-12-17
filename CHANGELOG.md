@@ -185,6 +185,27 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：新增路径/客户端/上游主机污染头校验、Java 序列化十六进制与模板算术拦截、控制字符路径与权限策略响应头：
+  - Web 与 CDN 新增 `X-Forwarded-Path` 路径前缀校验（拒绝 `//host`、`../` 与编码穿越）、
+    `X-Real-IP` 合法 IPv4/IPv6 列表校验、`X-Forwarded-Server` 主机/IP/端口语法校验，
+    缺头放行；CDN 聚合到已有 `xorig` 特性，保持 16 项边缘特性计数不变。
+  - Web 与 CDN `exploitPattern()` 新增 Java 十六进制序列化头 `aced0005`、模板算术
+    `{{7*7}}`、Kubernetes `secrets/kubernetes.io/serviceaccount`、GCP/Azure 凭据路径、
+    腾讯云元数据 `metadata.tencentyun.com`、`/proc/sysrq-trigger`、`cmd /k` 与
+    `certutil -decode/-decodehex` 拦截。
+  - Web `sqlPattern()` 新增 SQLite `load_extension(`、MSSQL `xp_regread/xp_regwrite`/
+    `sp_addextendedproc`、Oracle `dbms_java`/`utl_smtp`、PostgreSQL `pg_execute_server_program`
+    与注释分隔 `pg_sleep/**/(` 拦截。
+  - Web/CDN 路径污染规则新增控制字符编码 `%09`/`%0b`/`%0c` 与 Overlong 点号
+    `%c0%2e`/`%e0%80%2e`；上传规则补 `web.config` 尾点/空格/ADS 变体；暴露拦截扩展
+    `.aws/config`、`.gnupg`/`.kube`/`.docker`/`.azure`/`.config/gcloud` 目录与
+    `php_errors.log`/`laravel.log`/`application.log`。
+  - Web 与 CDN 响应链新增 `Permissions-Policy`（`force=0` 不覆盖站点既有值）限制
+    geolocation/microphone/camera/payment/usb 等敏感浏览器能力。
+  - 宿主严格基线新增 `kernel.io_uring_disabled = 1` 收敛非特权 io_uring 攻击面；
+    安全体检新增 `PermitUserEnvironment` 审计与 `ssh_user_env` JSON 字段。
+  - 预设版本号保持 V1 不变，规则变化由规则指纹自动刷新既有链。
+  - 回归：`security_preset_test` 194 PASS、`security_preset_ext_test` 133 PASS、`security-test.sh` 104 PASS。
 - 安全保护：ASP.NET/JSP 上传与 CC 后缀扩展、SpEL 算术表达式、PostgreSQL 文件函数与宿主禁用 kexec：
   - Web 严格上传列表与 CDN 上传规则新增 `ashx`/`asmx`/`jspa`/`jsw`/`jsv` 脚本后缀拦截，
     补齐 ASP.NET Handler 与 JSP 源/视图后缀的上传面；Web 防 CC `secpreset_cc_pathinfo_v1`
