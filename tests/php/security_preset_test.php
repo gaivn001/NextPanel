@@ -598,6 +598,20 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exploitRe, 'powershell -ec SQBFAFgASQBFAFgA') === 1
 		&& preg_match($exploitRe, 'bash -i >& /tmp/x 0<&1') === 1
 		&& preg_match($exploitRe, 'normal-value') === 0);
+	preset_check('漏洞利用正则扩展覆盖 Java/.NET 反序列化链、原型污染与 nis/corbaname JNDI',
+		is_string($exploit)
+		&& preg_match($exploitRe, 'org.apache.commons.collections.functors.InvokerTransformer') === 1
+		&& preg_match($exploitRe, 'BeanComparator') === 1
+		&& preg_match($exploitRe, 'TypeConfuseDelegate') === 1
+		&& preg_match($exploitRe, 'ObjectStateFormatter') === 1
+		&& preg_match($exploitRe, '__proto__[polluted]=1') === 1
+		&& preg_match($exploitRe, 'constructor.prototype.x=1') === 1
+		&& preg_match($exploitRe, 'nis://127.0.0.1/a') === 1
+		&& preg_match($exploitRe, 'corbaname:iiop:127.0.0.1#x') === 1
+		&& preg_match($exploitRe, '/.kube/config') === 1
+		&& preg_match($exploitRe, '/.docker/config.json') === 1
+		&& preg_match($exploitRe, 'http://metadata.azure.internal/latest') === 1
+		&& preg_match($exploitRe, 'normal-value') === 0);
 	preset_check('防 CC 挑战页包含引擎占位符与 HTTP 头',
 		strpos($api->challengeHtml(), 'HTTP/1.1 200 OK') === 0
 		&& strpos($api->challengeHtml(), 'cbk_defender_') !== false);
@@ -609,6 +623,9 @@ if (class_exists('SecpresetAPI')) {
 		strpos($api->challengeHtml(), "Content-Security-Policy: default-src 'none'") !== false
 		&& strpos($api->challengeHtml(), "script-src 'unsafe-inline'") !== false
 		&& strpos($api->challengeHtml(), "base-uri 'none'") !== false);
+	preset_check('防 CC 挑战页附加 Permissions-Policy 与 COOP 防能力滥用/跨源窗口',
+		strpos($api->challengeHtml(), 'Permissions-Policy: geolocation=()') !== false
+		&& strpos($api->challengeHtml(), 'Cross-Origin-Opener-Policy: same-origin-allow-popups') !== false);
 	preset_check('动态静态资源白名单覆盖现代媒体字体',
 		strpos(SecpresetAPI::STATIC_EXTS, 'avif') !== false
 		&& strpos(SecpresetAPI::STATIC_EXTS, 'bmp') !== false
@@ -986,6 +1003,13 @@ if (class_exists('SecpresetAPI')) {
 		&& strpos($pathGuardPath, '%u0000') !== false
 		&& preg_match($pathGuardRe, '/a%u0000b') === 1
 		&& preg_match($pathGuardRe, '/normal/path') === 0);
+	preset_check('路径污染规则拦截四字节 Overlong 点号与斜杠',
+		$pathGuardRe !== ''
+		&& strpos($pathGuardPath, '%f0%80%80%ae') !== false
+		&& strpos($pathGuardPath, '%f0%80%80%af') !== false
+		&& preg_match($pathGuardRe, '/%f0%80%80%ae%f0%80%80%ae/') === 1
+		&& preg_match($pathGuardRe, '/%f0%80%80%af') === 1
+		&& preg_match($pathGuardRe, '/normal/path') === 0);
 	$exposeGuard = isset($chains['secpreset_expose_guard_v1']) ? $chains['secpreset_expose_guard_v1'] : null;
 	$exposePath = is_array($exposeGuard) && isset($exposeGuard['models']['acl_reg_path']['path'])
 		? strval($exposeGuard['models']['acl_reg_path']['path']) : '';
@@ -1072,6 +1096,13 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exposeRe, '/.config/rclone/rclone.conf') === 1
 		&& preg_match($exposeRe, '/.config/gcloud/credentials.db') === 1
 		&& preg_match($exposeRe, '/normal/config.json') === 0);
+	preset_check('暴露拦截扩展 wp-config/configuration.php 与框架日志目录',
+		$exposeRe !== ''
+		&& preg_match($exposeRe, '/wp-config.php') === 1
+		&& preg_match($exposeRe, '/configuration.php') === 1
+		&& preg_match($exposeRe, '/storage/logs/app-2026.txt') === 1
+		&& preg_match($exposeRe, '/runtime/log/app.txt') === 1
+		&& preg_match($exposeRe, '/normal/settings.php') === 0);
 	preset_check('暴露拦截扩展 WEB-INF/META-INF 目录',
 		$exposeRe !== ''
 		&& preg_match($exposeRe, '/WEB-INF/web.xml') === 1
@@ -2086,7 +2117,10 @@ preset_check('安全页文案说明 X-Forwarded-Path/X-Real-IP/X-Forwarded-Serve
 	&& strpos($tpl, 'mkfifo') !== false
 	&& strpos($tpl, '%u0000') !== false
 	&& strpos($tpl, 'Cross-Origin-Opener-Policy') !== false
-	&& strpos($tpl, 'Fastjson @type') !== false);
+	&& strpos($tpl, 'Fastjson @type') !== false
+	&& strpos($tpl, '__proto__') !== false
+	&& strpos($tpl, 'wp-config.php') !== false
+	&& strpos($tpl, 'storage/logs') !== false);
 $vhostApi = (string) @file_get_contents($web . '/framework/api/vhost.api.php');
 preset_check('建站成功后按预设自动套用（失败不阻断建站）',
 	strpos($vhostApi, "'secpreset', 'applyForNewVhost'") !== false

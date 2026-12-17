@@ -851,6 +851,10 @@ ext_check('CDN 边缘路径拦截控制字符编码/Overlong 点号与新增凭�
 	&& preg_match($cdnPathsRe, '/normal/app.log') === 0
 	&& strpos($cdnPaths, '%u0000') !== false
 	&& preg_match($cdnPathsRe, '/a%u0000b') === 1
+	&& strpos($cdnPaths, '%f0%80%80%ae') !== false
+	&& strpos($cdnPaths, '%f0%80%80%af') !== false
+	&& preg_match($cdnPathsRe, '/%f0%80%80%ae%f0%80%80%ae/') === 1
+	&& preg_match($cdnPathsRe, '/%f0%80%80%af') === 1
 	&& preg_match($cdnPathsRe, '/.config/gh/hosts.yml') === 1
 	&& preg_match($cdnPathsRe, '/.config/gcloud/credentials.db') === 1
 	&& preg_match($cdnPathsRe, '/normal/config.json') === 0);
@@ -862,6 +866,13 @@ ext_check('CDN 边缘路径拦截 SQLite/DB/SQL 数据库文件下载',
 	&& preg_match($cdnPathsRe, '/dump.sql') === 1
 	&& preg_match($cdnPathsRe, '/normal/file.db.txt') === 0
 	&& preg_match($cdnPathsRe, '/index.php') === 0);
+ext_check('CDN 边缘路径拦截 wp-config/configuration.php 与框架日志目录',
+	$cdnPathsRe !== ''
+	&& preg_match($cdnPathsRe, '/wp-config.php') === 1
+	&& preg_match($cdnPathsRe, '/configuration.php') === 1
+	&& preg_match($cdnPathsRe, '/storage/logs/app-2026.txt') === 1
+	&& preg_match($cdnPathsRe, '/runtime/log/app.txt') === 1
+	&& preg_match($cdnPathsRe, '/normal/settings.php') === 0);
 	$cdnUpload = isset($edgeChains['secpreset_cdn_upload_v1']) ? $edgeChains['secpreset_cdn_upload_v1'] : null;
 	$cdnUploadFile = is_array($cdnUpload) && isset($cdnUpload['models']['mark_post_file']['filename'])
 		? strval($cdnUpload['models']['mark_post_file']['filename']) : '';
@@ -1169,6 +1180,20 @@ ext_check('CDN 漏洞利用规则同步覆盖 Fastjson @type 类前缀与 PowerS
 	&& preg_match($cdnExploitRe, '{"@type":"Person"}') === 0
 	&& preg_match($cdnExploitRe, 'powershell -ec SQBFAFgASQBFAFgA') === 1
 	&& preg_match($cdnExploitRe, 'bash -i >& /tmp/x 0<&1') === 1
+	&& preg_match($cdnExploitRe, 'normal-value') === 0);
+ext_check('CDN 漏洞利用规则同步覆盖 Java/.NET 反序列化链、原型污染与 nis/corbaname JNDI',
+	$cdnExploitVal !== ''
+	&& preg_match($cdnExploitRe, 'org.apache.commons.collections.functors.InvokerTransformer') === 1
+	&& preg_match($cdnExploitRe, 'BeanComparator') === 1
+	&& preg_match($cdnExploitRe, 'TypeConfuseDelegate') === 1
+	&& preg_match($cdnExploitRe, 'ObjectStateFormatter') === 1
+	&& preg_match($cdnExploitRe, '__proto__[polluted]=1') === 1
+	&& preg_match($cdnExploitRe, 'constructor.prototype.x=1') === 1
+	&& preg_match($cdnExploitRe, 'nis://127.0.0.1/a') === 1
+	&& preg_match($cdnExploitRe, 'corbaname:iiop:127.0.0.1#x') === 1
+	&& preg_match($cdnExploitRe, '/.kube/config') === 1
+	&& preg_match($cdnExploitRe, '/.docker/config.json') === 1
+	&& preg_match($cdnExploitRe, 'http://metadata.azure.internal/latest') === 1
 	&& preg_match($cdnExploitRe, 'normal-value') === 0);
 	$respMount = null;
 	$respTable = false;
@@ -1491,7 +1516,10 @@ ext_check('安全页文案说明 X-Forwarded-Path/X-Real-IP/X-Forwarded-Server �
 	&& strpos($tpl, 'mkfifo') !== false
 	&& strpos($tpl, '%u0000') !== false
 	&& strpos($tpl, 'Cross-Origin-Opener-Policy') !== false
-	&& strpos($tpl, 'Fastjson @type') !== false);
+	&& strpos($tpl, 'Fastjson @type') !== false
+	&& strpos($tpl, '__proto__') !== false
+	&& strpos($tpl, 'wp-config.php') !== false
+	&& strpos($tpl, 'storage/logs') !== false);
 $bindApi = (string) @file_get_contents($web . '/framework/api/bind.api.php');
 ext_check('BIND 生成器接入预设渲染与在线应用（含校验/重载）',
 	strpos($bindApi, 'public function renderNamedConf') !== false

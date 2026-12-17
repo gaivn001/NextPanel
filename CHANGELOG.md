@@ -185,6 +185,19 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：扩展 Java/.NET 反序列化链与原型污染拦截、wp-config/日志目录暴露拦截、四字节 Overlong 路径与挑战页权限头：
+  - Web/CDN `exploitPattern()` 新增 CommonsCollections 链类（`BeanComparator`/`LazyMap`/
+    `ChainedTransformer`/`InvokerTransformer`）、.NET 反序列化链（`TypeConfuseDelegate`/
+    `ObjectStateFormatter`/`TextFormattingRunProperties`）、原型污染 `__proto__`/
+    `constructor.prototype`、`nis://` 与 `corbaname:` JNDI、`.kube/config` 与
+    `.docker/config.json` 凭据路径及 Azure 元数据主机 `metadata.azure.internal` 拦截。
+  - Web/CDN 路径污染规则新增四字节 Overlong 点号/斜杠 `%f0%80%80%ae`/`%f0%80%80%af`。
+  - Web/CDN 暴露与路径规则新增 `wp-config.php`、`configuration.php` 及
+    `storage/logs`/`runtime/log` 目录拦截，防止配置与框架日志泄露。
+  - Web 防 CC 挑战页新增 `Permissions-Policy`（禁用定位/麦克风/摄像头）与
+    `Cross-Origin-Opener-Policy: same-origin-allow-popups`。
+  - 预设版本号保持 V1 不变，规则变化由规则指纹自动刷新既有链。
+  - 回归：`security_preset_test` 212 PASS、`security_preset_ext_test` 144 PASS、`security-test.sh` 108 PASS。
 - 安全保护：BIND 限制 EDNS UDP 载荷、拦截 Fastjson @type 类前缀与 PowerShell -ec/shell -i、扩展 .config 凭据与 sp_executesql/OPENQUERY：
   - BIND 严格/均衡配置新增 `edns-udp-size 1232;`，与 `max-udp-size 1232;` 配合限制
     EDNS 响应载荷、降低 UDP 分片放大与缓存污染风险；off 档保持原样。
