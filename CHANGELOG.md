@@ -185,6 +185,20 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：新增 Forwarded 转发头校验、ERB/mkfifo/JNDI 直连与外部 DTD 拦截、Unicode NUL 路径与 COOP 响应头：
+  - Web 与 CDN 新增 RFC 7239 `Forwarded` 转发头语法校验：缺头放行，仅允许标准
+    主机/协议/IPv6/端口/引号包裹值与代理列表字符集，拒绝尖括号、斜杠、花括号、
+    百分号编码等污染载荷；CDN 聚合到已有 `xorig` 特性，保持 16 项边缘特性计数不变。
+  - Web/CDN `exploitPattern()` 新增无 `${}` 包裹的 `jndi:ldap/rmi/dns/iiop:` 直连、
+    ERB 模板算术 `<%= 7*7 %>`（以 `\x3c` 表示避免 XML 危险字符）、`mkfifo` 命名管道
+    反连、PHP `create_function(` 与 XML 外部 DTD `SYSTEM http(s)://` 拦截。
+  - Web `sqlPattern()` 新增 PostgreSQL `dblink_*`、MSSQL `opendatasource` 与
+    `WAITFOR TIME` 拦截。
+  - Web/CDN 路径污染规则新增 Unicode NUL `%u0000` 编码拦截。
+  - Web 与 CDN 响应链补充 `Cross-Origin-Opener-Policy: same-origin-allow-popups`
+    （`force=0`），隔离跨源窗口引用降低窗口劫持风险。
+  - 预设版本号保持 V1 不变，规则变化由规则指纹自动刷新既有链。
+  - 回归：`security_preset_test` 205 PASS、`security_preset_ext_test` 140 PASS、`security-test.sh` 108 PASS。
 - 安全保护：新增 X-Forwarded-For 校验、容器运行时 socket 与数据库文件拦截、CSP frame-ancestors 与 SSH 隧道审计：
   - Web 与 CDN 新增 `X-Forwarded-For` 地址列表校验（允许合法 IPv4/IPv6、1-65535 端口、
     代理逗号列表与 `unknown`，拒绝任意字符串污染日志/ACL/限速键），缺头放行；CDN

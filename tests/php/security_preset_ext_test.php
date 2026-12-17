@@ -683,6 +683,23 @@ ext_check('CDN 边缘校验 X-Forwarded-Proto 非法协议值并聚合到已有�
 		&& preg_match($cdnXffRe, 'evil') === 0
 		&& preg_match($cdnXffRe, '203.0.113.10;x') === 0
 		&& preg_match($cdnXffRe, '203.0.113.10/path') === 0);
+	$cdnFwd = isset($edgeChains['secpreset_cdn_poison_forwarded_v1']) ? $edgeChains['secpreset_cdn_poison_forwarded_v1'] : null;
+	$cdnFwdRe = is_array($cdnFwd) && isset($cdnFwd['models']['acl_header#allow']['val'])
+		? '~' . $cdnFwd['models']['acl_header#allow']['val'] . '~i' : '';
+	ext_check('CDN 边缘校验 Forwarded 转发头语法污染（缺头放行）',
+		is_array($cdnFwd) && $cdnFwd['table'] === '!sec_cdn_edge'
+		&& $cdnFwd['arr']['action'] === 'deny'
+		&& isset($cdnFwd['models']['acl_header#present'], $cdnFwd['models']['acl_header#allow'])
+		&& $cdnFwd['models']['acl_header#present']['header'] === 'Forwarded'
+		&& $cdnFwd['models']['acl_header#allow']['header'] === 'Forwarded'
+		&& intval($cdnFwd['models']['acl_header#allow']['revers']) === 1
+		&& $cdnFwdRe !== ''
+		&& preg_match($cdnFwdRe, 'for=192.0.2.43') === 1
+		&& preg_match($cdnFwdRe, 'for=192.0.2.60;proto=http;by=203.0.113.43') === 1
+		&& preg_match($cdnFwdRe, 'proto=https;host=example.com') === 1
+		&& preg_match($cdnFwdRe, 'for=192.0.2.43 <script>') === 0
+		&& preg_match($cdnFwdRe, 'for=1.2.3.4/path') === 0
+		&& preg_match($cdnFwdRe, 'for=1.2.3.4;eval{') === 0);
 	$cdnPaths = isset($edgeChains['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'])
 		? $edgeChains['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'] : '';
 	$cdnPathsRe = $cdnPaths !== '' ? '~' . $cdnPaths . '~i' : '';
@@ -827,7 +844,9 @@ ext_check('CDN 边缘路径拦截控制字符编码/Overlong 点号与新增凭�
 	&& preg_match($cdnPathsRe, '/.config/gcloud/credentials.db') === 1
 	&& preg_match($cdnPathsRe, '/storage/logs/laravel.log') === 1
 	&& preg_match($cdnPathsRe, '/php_errors.log') === 1
-	&& preg_match($cdnPathsRe, '/normal/app.log') === 0);
+	&& preg_match($cdnPathsRe, '/normal/app.log') === 0
+	&& strpos($cdnPaths, '%u0000') !== false
+	&& preg_match($cdnPathsRe, '/a%u0000b') === 1);
 ext_check('CDN 边缘路径拦截 SQLite/DB/SQL 数据库文件下载',
 	$cdnPathsRe !== ''
 	&& preg_match($cdnPathsRe, '/data/app.db') === 1
@@ -1128,6 +1147,14 @@ ext_check('CDN 漏洞利用规则同步覆盖容器运行时 socket/多类 SSH �
 	&& preg_match($cdnExploitRe, 'C:11:"ArrayObject":1:{') === 1
 	&& preg_match($cdnExploitRe, 'iex(New-Object Net.WebClient)') === 1
 	&& preg_match($cdnExploitRe, 'normal-value') === 0);
+ext_check('CDN 漏洞利用规则同步覆盖无 ${} JNDI/ERB 算术/mkfifo 反连/create_function 与外部 DTD',
+	$cdnExploitVal !== ''
+	&& preg_match($cdnExploitRe, 'jndi:ldap://evil/a') === 1
+	&& preg_match($cdnExploitRe, '<%= 7*7 %>') === 1
+	&& preg_match($cdnExploitRe, 'mkfifo /tmp/f; cat /tmp/f') === 1
+	&& preg_match($cdnExploitRe, 'create_function($a,$b)') === 1
+	&& preg_match($cdnExploitRe, 'SYSTEM "http://evil/a.dtd">') === 1
+	&& preg_match($cdnExploitRe, 'normal-value') === 0);
 	$respMount = null;
 	$respTable = false;
 	foreach ($GLOBALS['ext_edge_calls'] as $call) {
@@ -1209,6 +1236,12 @@ ext_check('CDN 全局响应链补充 CSP frame-ancestors 防点击劫持',
 	&& $edgeHardChain['models']['mark_add_header#csp']['attr'] === 'Content-Security-Policy'
 	&& strpos($edgeHardChain['models']['mark_add_header#csp']['val'], "frame-ancestors 'self'") !== false
 	&& intval($edgeHardChain['models']['mark_add_header#csp']['force']) === 0);
+ext_check('CDN 全局响应链补充 Cross-Origin-Opener-Policy 隔离跨源窗口',
+	is_array($edgeHardChain)
+	&& isset($edgeHardChain['models']['mark_add_header#coop'])
+	&& $edgeHardChain['models']['mark_add_header#coop']['attr'] === 'Cross-Origin-Opener-Policy'
+	&& $edgeHardChain['models']['mark_add_header#coop']['val'] === 'same-origin-allow-popups'
+	&& intval($edgeHardChain['models']['mark_add_header#coop']['force']) === 0);
 	ext_check('CDN 边缘预设写入版本标记用于后续升级迁移',
 		isset($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge_meta']['secpreset_cdn_version_v1']));
 	$cdnFpMeta = method_exists($cdn, 'rulesMetaName') ? strval($cdn->rulesMetaName()) : '';
@@ -1438,7 +1471,11 @@ ext_check('安全页文案说明 X-Forwarded-Path/X-Real-IP/X-Forwarded-Server �
 	&& strpos($tpl, 'crio.sock') !== false
 	&& strpos($tpl, 'H4sIA') !== false
 	&& strpos($tpl, 'frame-ancestors') !== false
-	&& strpos($tpl, 'SQLite') !== false);
+	&& strpos($tpl, 'SQLite') !== false
+	&& strpos($tpl, 'Forwarded 转发头') !== false
+	&& strpos($tpl, 'mkfifo') !== false
+	&& strpos($tpl, '%u0000') !== false
+	&& strpos($tpl, 'Cross-Origin-Opener-Policy') !== false);
 $bindApi = (string) @file_get_contents($web . '/framework/api/bind.api.php');
 ext_check('BIND 生成器接入预设渲染与在线应用（含校验/重载）',
 	strpos($bindApi, 'public function renderNamedConf') !== false

@@ -64,6 +64,7 @@ class SecpresetAPI extends API
 	const CHAIN_POISON_XREALIP = 'secpreset_poison_xrealip_v1';
 	const CHAIN_POISON_XFWDSRV = 'secpreset_poison_xfwdsrv_v1';
 	const CHAIN_POISON_XFF = 'secpreset_poison_xff_v1';
+	const CHAIN_POISON_FORWARDED = 'secpreset_poison_forwarded_v1';
 	const CHAIN_PARAM_COUNT = 'secpreset_param_count_v1';
 	const CHAIN_PARAM_NAME = 'secpreset_sql_name_v1';
 	const CHAIN_SQL_COOKIE = 'secpreset_sql_cookie_v1';
@@ -217,6 +218,8 @@ class SecpresetAPI extends API
 			'(or|and)[[:space:]]+0x[0-9a-f]+[[:space:]]*=[[:space:]]*0x[0-9a-f]+',
 			'copy[[:space:]].{0,80}[[:space:]]+(?:from|to)[[:space:]]+program',
 			'dblink[[:space:]]*\(',
+			'dblink_[a-z]+[[:space:]]*\(',
+			'opendatasource',
 			'xp_dirtree',
 			'sp_oacreate',
 			'utl_file',
@@ -237,6 +240,7 @@ class SecpresetAPI extends API
 			'load' . $sep . '+data' . $sep . '+local',
 			'group' . $sep . '+by' . $sep . '+[0-9]+',
 			'waitfor' . $sep . '+delay',
+			'waitfor[[:space:]]+time',
 			'extractvalue' . $sep . '*\(',
 			'updatexml' . $sep . '*\(',
 			'/\*![0-9]{0,5}[[:space:]]*(?:union|select|from|where|or|and|sleep|benchmark)',
@@ -258,6 +262,7 @@ class SecpresetAPI extends API
 			'\$\{[^}]{0,120}(?:jndi|lower:j|upper:j|env:|sys:|date:|ctx:|main:|marker:|java:|docker:|kubernetes:|spring:|log4j:)',
 			'\$\{[^}]{0,120}(?:script:|url:|dns:|file:)',
 			'\$\{jndi',
+			'jndi:(?:ldap|ldaps|rmi|iiop|dns):',
 			'php://(?:filter|input|expect|fd)',
 			'(?:expect|phar|zip|data)://[^/]',
 			'(?:glob|compress\.zlib|zlib|ogg|rar)://',
@@ -285,6 +290,7 @@ class SecpresetAPI extends API
 			'\$\{IFS\}',
 			'ENTITY[[:space:]]+[a-z0-9%]+[[:space:]]+SYSTEM[[:space:]]+[^a-z]{0,4}(?:file|expect|php)://',
 			'SYSTEM[[:space:]]+[^a-z]{0,4}(?:file|expect|php)://',
+			'SYSTEM[[:space:]]+[^a-z]{0,4}https?://',
 			'rO0AB',
 			'O:[0-9]+:.{0,2}\x22[^\x22]{1,80}.{0,2}\x22:[0-9]+:\{',
 			'C:[0-9]+:.{0,2}\x22[^\x22]{1,80}.{0,2}\x22:[0-9]+:\{',
@@ -296,6 +302,7 @@ class SecpresetAPI extends API
 			'(?:#|\*)\{[0-9]+[*+][0-9]+\}',
 			'[aA][cC][eE][dD]0005',
 			'\{\{[[:space:]]*[0-9]+[[:space:]]*[*+][[:space:]]*[0-9]+[[:space:]]*\}\}',
+			'\x3c%=[[:space:]]*[0-9]+[[:space:]]*[*+][[:space:]]*[0-9]+',
 			'secrets/kubernetes\.io/serviceaccount',
 			'(?:^|/)\.config/gcloud/(?:credentials|application_default_credentials\.json)',
 			'(?:^|/)\.azure/(?:accessTokens\.json|accounts)',
@@ -321,12 +328,14 @@ class SecpresetAPI extends API
 			'fd00:ec2::254',
 			'cmd(?:\.exe)?[[:space:]]+/[ck][[:space:]]',
 			'(?:eval|assert|system|passthru|shell_exec|popen|proc_open)[[:space:]]*\([^)]{0,120}\$_(?:GET|POST|REQUEST|COOKIE|SERVER)',
+			'create_function[[:space:]]*\(',
 			'%80%0[45]%95',
 			'\.(?:php[0-9]?|phtml|phtm|pht|phps|phar|jsp|jspx|jspf|asp|aspx|cer|asa|cfm|cfc|cgi|pl|py|sh)(?:\x00|%00)',
 			'(?:^|/)(?:ba|z|k|da)?sh[[:space:]]+-c[[:space:]]',
 			'(?:nc|netcat|ncat)[[:space:]]+(?:-[a-z]{1,6}[[:space:]]+){0,3}-e[[:space:]]',
 			'(?:curl|wget)[^|]{0,120}\|[[:space:]]*(?:ba|z|k)?sh\b',
 			'socat[[:space:]][^;|]{0,120}(?:exec:|system:|tcp:)',
+			'mkfifo[[:space:]]+(?:/tmp|/dev/shm)/',
 			'(?:php|python|perl|ruby|node)[[:space:]]+-(?:r|c|e)[[:space:]]+',
 			'(?:mshta|rundll32|regsvr32|wscript|cscript)(?:\.exe)?[[:space:]]+',
 			'wmic[[:space:]]+process[[:space:]]+call[[:space:]]+create',
@@ -1287,7 +1296,7 @@ class SecpresetAPI extends API
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $pathErrors)) {
 			$passModels = array('acl_reg_path' => array(
-				'path' => '(^|/)(?:\.|%2e){2}(/|$)|(?:\.|%2e){2}%2f|(?:\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%09|%0b|%0c|%5c|%252f|%255c|%c0%ae|%c0%af|%e0%80%ae|%ef%bc%8e|%ef%bc%8f|%e2%88%95|%c1%9c|%e0%80%af|%u002e|%u002f|%u005c|%uff0e|%u2215|%u2044|%e3%80%82|%ef%bd%a1|%e2%80%a4|%ef%b9%92|%ef%bc%bc|\x5c|\.{3,}(?:/|\x5c)|%c0%80|%e0%80%80|%25%32%65|%25%32%66|%25%35%63|%2525(?:2e|2f|5c)|%c0%2f|%c1%1c|%c0%2e|%e0%80%2e',
+				'path' => '(^|/)(?:\.|%2e){2}(/|$)|(?:\.|%2e){2}%2f|(?:\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%09|%0b|%0c|%5c|%252f|%255c|%c0%ae|%c0%af|%e0%80%ae|%ef%bc%8e|%ef%bc%8f|%e2%88%95|%c1%9c|%e0%80%af|%u002e|%u002f|%u005c|%u0000|%uff0e|%u2215|%u2044|%e3%80%82|%ef%bd%a1|%e2%80%a4|%ef%b9%92|%ef%bc%bc|\x5c|\.{3,}(?:/|\x5c)|%c0%80|%e0%80%80|%25%32%65|%25%32%66|%25%35%63|%2525(?:2e|2f|5c)|%c0%2f|%c1%1c|%c0%2e|%e0%80%2e',
 				'nc' => 1,
 			));
 
@@ -2353,6 +2362,46 @@ class SecpresetAPI extends API
 				}
 			}
 
+			/* Forwarded（RFC 7239）转发头污染校验：仅允许标准主机/协议/IPv6/端口与
+			 * 引号包裹值的字符集，拒绝尖括号、斜杠、花括号、百分号编码等载荷污染
+			 * 路由、绝对 URL 与缓存键。 */
+			if (empty($poisonErrors)) {
+				$fwdArr = array('action' => 'deny', 'name' => self::CHAIN_POISON_FORWARDED);
+				$fwdModels = array(
+					'acl_header#present' => array(
+						'header' => 'Forwarded',
+						'regex' => 1,
+						'nc' => 1,
+						'val' => '.*',
+					),
+					'acl_header#allow' => array(
+						'header' => 'Forwarded',
+						'revers' => 1,
+						'regex' => 1,
+						'nc' => 1,
+						'val' => '^[A-Za-z0-9._:\[\],;=\x22 -]{1,512}$',
+					),
+				);
+				$fwdExists = $access->findChain(self::TABLE_DENY, self::CHAIN_POISON_FORWARDED);
+
+				if (!$fwdExists) {
+					if ($access->addChain(self::TABLE_DENY, $fwdArr, $fwdModels)) {
+						$poisonAdded = true;
+					}
+					else {
+						$poisonErrors[] = 'Forwarded 转发头污染校验规则写入失败';
+					}
+				}
+				else if ($needRefresh) {
+					if ($access->editChain(self::TABLE_DENY, $fwdArr, $fwdModels)) {
+						$poisonAdded = true;
+					}
+					else {
+						$poisonErrors[] = 'Forwarded 转发头污染校验规则更新失败';
+					}
+				}
+			}
+
 			if (empty($poisonErrors)) {
 				$mount = $this->ensureMount($access, self::TABLE_DENY, $poisonErrors);
 
@@ -2595,6 +2644,11 @@ class SecpresetAPI extends API
 			'mark_add_header#csp' => array(
 				'attr' => 'Content-Security-Policy',
 				'val' => "frame-ancestors 'self'",
+				'force' => 0,
+			),
+			'mark_add_header#coop' => array(
+				'attr' => 'Cross-Origin-Opener-Policy',
+				'val' => 'same-origin-allow-popups',
 				'force' => 0,
 			),
 		);
