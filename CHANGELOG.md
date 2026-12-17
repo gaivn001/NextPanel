@@ -185,6 +185,23 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：新增 X-Forwarded-For 校验、容器运行时 socket 与数据库文件拦截、CSP frame-ancestors 与 SSH 隧道审计：
+  - Web 与 CDN 新增 `X-Forwarded-For` 地址列表校验（允许合法 IPv4/IPv6、1-65535 端口、
+    代理逗号列表与 `unknown`，拒绝任意字符串污染日志/ACL/限速键），缺头放行；CDN
+    聚合到已有 `xorig` 特性，保持 16 项边缘特性计数不变。
+  - Web/CDN `exploitPattern()` 新增 `containerd.sock`/`crio.sock`、多类 SSH 私钥
+    （`id_dsa`/`id_ecdsa`/`id_ed25519`）、`.aws/config`、`kubernetes.default.svc`、
+    gzip Base64 `H4sIA`、PHP 自定义序列化 `C:`、`iex/invoke-expression` 与 Log4j
+    `java:`/`docker:`/`kubernetes:`/`spring:`/`log4j:` Lookup 拦截。
+  - Web `sqlPattern()` 新增引号包裹恒真式 `' or '1'='1` 拦截。
+  - Web/CDN 暴露与路径规则新增 `*.sqlite`/`*.sqlite3`/`*.db`/`*.sql` 下载拦截，
+    防止整库/数据文件泄露。
+  - Web 与 CDN 响应链补充 `Content-Security-Policy: frame-ancestors 'self'`（`force=0`），
+    与 X-Frame-Options 双层防点击劫持/嵌套劫持。
+  - 宿主安全体检新增 SSH `PermitTunnel` 与 `GatewayPorts` 审计及
+    `ssh_permit_tunnel`/`ssh_gateway_ports` JSON 字段，风险时返回非零退出码。
+  - 预设版本号保持 V1 不变，规则变化由规则指纹自动刷新既有链。
+  - 回归：`security_preset_test` 200 PASS、`security_preset_ext_test` 137 PASS、`security-test.sh` 108 PASS。
 - 安全保护：新增路径/客户端/上游主机污染头校验、Java 序列化十六进制与模板算术拦截、控制字符路径与权限策略响应头：
   - Web 与 CDN 新增 `X-Forwarded-Path` 路径前缀校验（拒绝 `//host`、`../` 与编码穿越）、
     `X-Real-IP` 合法 IPv4/IPv6 列表校验、`X-Forwarded-Server` 主机/IP/端口语法校验，

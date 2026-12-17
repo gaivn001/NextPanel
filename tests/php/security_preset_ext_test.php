@@ -665,6 +665,24 @@ ext_check('CDN 边缘校验 X-Forwarded-Proto 非法协议值并聚合到已有�
 		&& preg_match($cdnXserverRe, 'proxy evil') === 0
 		&& preg_match($cdnXserverRe, 'proxy/path') === 0
 		&& preg_match($cdnXserverRe, 'proxy;evil') === 0);
+	$cdnXff = isset($edgeChains['secpreset_cdn_poison_xff_v1']) ? $edgeChains['secpreset_cdn_poison_xff_v1'] : null;
+	$cdnXffRe = is_array($cdnXff) && isset($cdnXff['models']['acl_header#allow']['val'])
+		? '~' . $cdnXff['models']['acl_header#allow']['val'] . '~i' : '';
+	ext_check('CDN 边缘校验 X-Forwarded-For 地址列表污染（缺头放行）',
+		is_array($cdnXff) && $cdnXff['table'] === '!sec_cdn_edge'
+		&& $cdnXff['arr']['action'] === 'deny'
+		&& isset($cdnXff['models']['acl_header#present'], $cdnXff['models']['acl_header#allow'])
+		&& $cdnXff['models']['acl_header#present']['header'] === 'X-Forwarded-For'
+		&& $cdnXff['models']['acl_header#allow']['header'] === 'X-Forwarded-For'
+		&& intval($cdnXff['models']['acl_header#allow']['revers']) === 1
+		&& $cdnXffRe !== ''
+		&& preg_match($cdnXffRe, '203.0.113.10') === 1
+		&& preg_match($cdnXffRe, '203.0.113.10, 198.51.100.7') === 1
+		&& preg_match($cdnXffRe, '2001:db8::1') === 1
+		&& preg_match($cdnXffRe, 'unknown') === 1
+		&& preg_match($cdnXffRe, 'evil') === 0
+		&& preg_match($cdnXffRe, '203.0.113.10;x') === 0
+		&& preg_match($cdnXffRe, '203.0.113.10/path') === 0);
 	$cdnPaths = isset($edgeChains['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'])
 		? $edgeChains['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'] : '';
 	$cdnPathsRe = $cdnPaths !== '' ? '~' . $cdnPaths . '~i' : '';
@@ -810,6 +828,14 @@ ext_check('CDN 边缘路径拦截控制字符编码/Overlong 点号与新增凭�
 	&& preg_match($cdnPathsRe, '/storage/logs/laravel.log') === 1
 	&& preg_match($cdnPathsRe, '/php_errors.log') === 1
 	&& preg_match($cdnPathsRe, '/normal/app.log') === 0);
+ext_check('CDN 边缘路径拦截 SQLite/DB/SQL 数据库文件下载',
+	$cdnPathsRe !== ''
+	&& preg_match($cdnPathsRe, '/data/app.db') === 1
+	&& preg_match($cdnPathsRe, '/db.sqlite') === 1
+	&& preg_match($cdnPathsRe, '/db.sqlite3') === 1
+	&& preg_match($cdnPathsRe, '/dump.sql') === 1
+	&& preg_match($cdnPathsRe, '/normal/file.db.txt') === 0
+	&& preg_match($cdnPathsRe, '/index.php') === 0);
 	$cdnUpload = isset($edgeChains['secpreset_cdn_upload_v1']) ? $edgeChains['secpreset_cdn_upload_v1'] : null;
 	$cdnUploadFile = is_array($cdnUpload) && isset($cdnUpload['models']['mark_post_file']['filename'])
 		? strval($cdnUpload['models']['mark_post_file']['filename']) : '';
@@ -1086,6 +1112,22 @@ ext_check('CDN 漏洞利用规则同步覆盖 Java 十六进制序列化/模板�
 	&& preg_match($cdnExploitRe, 'cmd /k whoami') === 1
 	&& preg_match($cdnExploitRe, 'certutil -decode a.b64 a.exe') === 1
 	&& preg_match($cdnExploitRe, 'normal-value') === 0);
+ext_check('CDN 漏洞利用规则同步覆盖容器运行时 socket/多类 SSH 密钥/Log4j Lookup 与 PHP 自定义序列化',
+	$cdnExploitVal !== ''
+	&& strpos($cdnExploitVal, 'containerd\\.sock') !== false
+	&& strpos($cdnExploitVal, 'crio\\.sock') !== false
+	&& strpos($cdnExploitVal, 'H4sIA') !== false
+	&& preg_match($cdnExploitRe, '/run/containerd/containerd.sock') === 1
+	&& preg_match($cdnExploitRe, '/run/crio/crio.sock') === 1
+	&& preg_match($cdnExploitRe, '/.ssh/id_ed25519') === 1
+	&& preg_match($cdnExploitRe, '/.aws/config') === 1
+	&& preg_match($cdnExploitRe, 'http://kubernetes.default.svc/api') === 1
+	&& preg_match($cdnExploitRe, 'H4sIAABCSDF') === 1
+	&& preg_match($cdnExploitRe, '${java:version}') === 1
+	&& preg_match($cdnExploitRe, '${docker:containerId}') === 1
+	&& preg_match($cdnExploitRe, 'C:11:"ArrayObject":1:{') === 1
+	&& preg_match($cdnExploitRe, 'iex(New-Object Net.WebClient)') === 1
+	&& preg_match($cdnExploitRe, 'normal-value') === 0);
 	$respMount = null;
 	$respTable = false;
 	foreach ($GLOBALS['ext_edge_calls'] as $call) {
@@ -1161,6 +1203,12 @@ ext_check('CDN 全局响应链补充 Permissions-Policy 限制敏感浏览器能
 	&& strpos($edgeHardChain['models']['mark_add_header#permissions']['val'], 'geolocation=()') !== false
 	&& strpos($edgeHardChain['models']['mark_add_header#permissions']['val'], 'camera=()') !== false
 	&& intval($edgeHardChain['models']['mark_add_header#permissions']['force']) === 0);
+ext_check('CDN 全局响应链补充 CSP frame-ancestors 防点击劫持',
+	is_array($edgeHardChain)
+	&& isset($edgeHardChain['models']['mark_add_header#csp'])
+	&& $edgeHardChain['models']['mark_add_header#csp']['attr'] === 'Content-Security-Policy'
+	&& strpos($edgeHardChain['models']['mark_add_header#csp']['val'], "frame-ancestors 'self'") !== false
+	&& intval($edgeHardChain['models']['mark_add_header#csp']['force']) === 0);
 	ext_check('CDN 边缘预设写入版本标记用于后续升级迁移',
 		isset($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge_meta']['secpreset_cdn_version_v1']));
 	$cdnFpMeta = method_exists($cdn, 'rulesMetaName') ? strval($cdn->rulesMetaName()) : '';
@@ -1384,7 +1432,13 @@ ext_check('安全页文案说明 X-Forwarded-Path/X-Real-IP/X-Forwarded-Server �
 	&& strpos($tpl, 'Permissions-Policy') !== false
 	&& strpos($tpl, 'aced0005') !== false
 	&& strpos($tpl, '7*7') !== false
-	&& strpos($tpl, 'kubernetes') !== false);
+	&& strpos($tpl, 'kubernetes') !== false
+	&& strpos($tpl, 'X-Forwarded-For 非法地址校验') !== false
+	&& strpos($tpl, 'containerd.sock') !== false
+	&& strpos($tpl, 'crio.sock') !== false
+	&& strpos($tpl, 'H4sIA') !== false
+	&& strpos($tpl, 'frame-ancestors') !== false
+	&& strpos($tpl, 'SQLite') !== false);
 $bindApi = (string) @file_get_contents($web . '/framework/api/bind.api.php');
 ext_check('BIND 生成器接入预设渲染与在线应用（含校验/重载）',
 	strpos($bindApi, 'public function renderNamedConf') !== false

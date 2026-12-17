@@ -319,6 +319,12 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($sqlRe, 'select pg_execute_server_program(1)') === 1
 		&& preg_match($sqlRe, 'select pg_sleep/**/(5)') === 1
 		&& preg_match($sqlRe, 'hello world') === 0);
+	preset_check('SQL 注入正则扩展覆盖引号包裹恒真式绕过',
+		is_string($sql)
+		&& preg_match($sqlRe, "1 or '1'='1") === 1
+		&& preg_match($sqlRe, '1 and "1"="1"') === 1
+		&& preg_match($sqlRe, "admin' or '1'='1") === 1
+		&& preg_match($sqlRe, 'hello world') === 0);
 	$exploit = $api->exploitPattern();
 	preset_check('漏洞利用载荷正则覆盖 JNDI/混淆/封装器/命令注入/LFI 且 XML 安全',
 		is_string($exploit)
@@ -548,6 +554,22 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exploitRe, '/proc/sysrq-trigger') === 1
 		&& preg_match($exploitRe, 'cmd /k whoami') === 1
 		&& preg_match($exploitRe, 'certutil -decode a.b64 a.exe') === 1
+		&& preg_match($exploitRe, 'normal-value') === 0);
+	preset_check('漏洞利用正则扩展覆盖容器运行时 socket/多类 SSH 密钥/Log4j Lookup 与 PHP 自定义序列化',
+		is_string($exploit)
+		&& strpos($exploit, 'containerd\\.sock') !== false
+		&& strpos($exploit, 'crio\\.sock') !== false
+		&& strpos($exploit, 'H4sIA') !== false
+		&& preg_match($exploitRe, '/run/containerd/containerd.sock') === 1
+		&& preg_match($exploitRe, '/run/crio/crio.sock') === 1
+		&& preg_match($exploitRe, '/.ssh/id_ed25519') === 1
+		&& preg_match($exploitRe, '/.aws/config') === 1
+		&& preg_match($exploitRe, 'http://kubernetes.default.svc/api') === 1
+		&& preg_match($exploitRe, 'H4sIAABCSDF') === 1
+		&& preg_match($exploitRe, '${java:version}') === 1
+		&& preg_match($exploitRe, '${docker:containerId}') === 1
+		&& preg_match($exploitRe, 'C:11:"ArrayObject":1:{') === 1
+		&& preg_match($exploitRe, 'iex(New-Object Net.WebClient)') === 1
 		&& preg_match($exploitRe, 'normal-value') === 0);
 	preset_check('防 CC 挑战页包含引擎占位符与 HTTP 头',
 		strpos($api->challengeHtml(), 'HTTP/1.1 200 OK') === 0
@@ -1004,6 +1026,14 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exposeRe, '/storage/logs/laravel.log') === 1
 		&& preg_match($exposeRe, '/php_errors.log') === 1
 		&& preg_match($exposeRe, '/normal/file.txt') === 0);
+	preset_check('暴露拦截扩展 SQLite/DB/SQL 数据库文件防止整库下载',
+		$exposeRe !== ''
+		&& preg_match($exposeRe, '/data/app.db') === 1
+		&& preg_match($exposeRe, '/db.sqlite') === 1
+		&& preg_match($exposeRe, '/db.sqlite3') === 1
+		&& preg_match($exposeRe, '/dump.sql') === 1
+		&& preg_match($exposeRe, '/normal/file.db.txt') === 0
+		&& preg_match($exposeRe, '/index.php') === 0);
 	preset_check('暴露拦截扩展 WEB-INF/META-INF 目录',
 		$exposeRe !== ''
 		&& preg_match($exposeRe, '/WEB-INF/web.xml') === 1
@@ -1387,6 +1417,29 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($xfwdServerRe, 'proxy/path') === 0
 		&& preg_match($xfwdServerRe, 'proxy;evil') === 0
 		&& preg_match($xfwdServerRe, '//evil.com') === 0);
+	$xfwdFor = isset($chains['secpreset_poison_xff_v1']) ? $chains['secpreset_poison_xff_v1'] : null;
+	$xffRe = is_array($xfwdFor) && isset($xfwdFor['models']['acl_header#allow']['val'])
+		? '~' . $xfwdFor['models']['acl_header#allow']['val'] . '~i' : '';
+	preset_check('X-Forwarded-For 非法地址列表污染请求被拒绝（缺头放行）',
+		is_array($xfwdFor) && $xfwdFor['table'] === '!sec_preset_deny'
+		&& $xfwdFor['arr']['action'] === 'deny'
+		&& isset($xfwdFor['models']['acl_header#present'], $xfwdFor['models']['acl_header#allow'])
+		&& $xfwdFor['models']['acl_header#present']['header'] === 'X-Forwarded-For'
+		&& intval($xfwdFor['models']['acl_header#present']['regex']) === 1
+		&& $xfwdFor['models']['acl_header#present']['val'] === '.*'
+		&& $xfwdFor['models']['acl_header#allow']['header'] === 'X-Forwarded-For'
+		&& intval($xfwdFor['models']['acl_header#allow']['revers']) === 1
+		&& $xffRe !== ''
+		&& preg_match($xffRe, '203.0.113.10') === 1
+		&& preg_match($xffRe, '203.0.113.10, 198.51.100.7') === 1
+		&& preg_match($xffRe, '2001:db8::1') === 1
+		&& preg_match($xffRe, '[2001:db8::1]:4711') === 1
+		&& preg_match($xffRe, '203.0.113.10:8080') === 1
+		&& preg_match($xffRe, 'unknown') === 1
+		&& preg_match($xffRe, 'evil') === 0
+		&& preg_match($xffRe, '999.999.999.999') === 0
+		&& preg_match($xffRe, '203.0.113.10;x') === 0
+		&& preg_match($xffRe, '203.0.113.10/path') === 0);
 	$cacheGuard = null;
 	foreach ($GLOBALS['pf_calls'] as $call) {
 		if ($call['method'] === 'addChain' && $call['args'][0] === 'BEGIN'
@@ -1477,6 +1530,12 @@ if (class_exists('SecpresetAPI')) {
 		&& strpos($hardChain['models']['mark_add_header#permissions']['val'], 'geolocation=()') !== false
 		&& strpos($hardChain['models']['mark_add_header#permissions']['val'], 'camera=()') !== false
 		&& intval($hardChain['models']['mark_add_header#permissions']['force']) === 0);
+	preset_check('响应链补充 CSP frame-ancestors 防点击劫持与页面嵌套劫持',
+		is_array($hardChain)
+		&& isset($hardChain['models']['mark_add_header#csp'])
+		&& $hardChain['models']['mark_add_header#csp']['attr'] === 'Content-Security-Policy'
+		&& strpos($hardChain['models']['mark_add_header#csp']['val'], "frame-ancestors 'self'") !== false
+		&& intval($hardChain['models']['mark_add_header#csp']['force']) === 0);
 	preset_check('未启用 SSL 端口时不写入 HTTP→HTTPS 强制跳转链',
 		!isset($GLOBALS['pf_state']['site1']['chains']['BEGIN']['secpreset_https_redirect_v1']));
 	preset_check('首次应用写入预设版本标记用于后续升级迁移',
@@ -1950,7 +2009,13 @@ preset_check('安全页文案说明 X-Forwarded-Path/X-Real-IP/X-Forwarded-Serve
 	&& strpos($tpl, 'Permissions-Policy') !== false
 	&& strpos($tpl, 'aced0005') !== false
 	&& strpos($tpl, '7*7') !== false
-	&& strpos($tpl, 'kubernetes') !== false);
+	&& strpos($tpl, 'kubernetes') !== false
+	&& strpos($tpl, 'X-Forwarded-For 非法地址校验') !== false
+	&& strpos($tpl, 'containerd.sock') !== false
+	&& strpos($tpl, 'crio.sock') !== false
+	&& strpos($tpl, 'H4sIA') !== false
+	&& strpos($tpl, 'frame-ancestors') !== false
+	&& strpos($tpl, 'SQLite') !== false);
 $vhostApi = (string) @file_get_contents($web . '/framework/api/vhost.api.php');
 preset_check('建站成功后按预设自动套用（失败不阻断建站）',
 	strpos($vhostApi, "'secpreset', 'applyForNewVhost'") !== false
@@ -1985,6 +2050,11 @@ preset_check('宿主严格基线禁用非特权 io_uring 降低内核攻击面',
 preset_check('宿主安全体检审计 SSH PermitUserEnvironment 风险',
 	strpos($libSecurity, 'permituserenvironment') !== false
 	&& strpos($libSecurity, 'SSH 允许用户环境配置') !== false);
+preset_check('宿主安全体检审计 SSH PermitTunnel/GatewayPorts 转发风险',
+	strpos($libSecurity, 'permittunnel') !== false
+	&& strpos($libSecurity, 'gatewayports') !== false
+	&& strpos($libSecurity, 'SSH 允许隧道转发') !== false
+	&& strpos($libSecurity, 'SSH GatewayPorts') !== false);
 $mk = (string) @file_get_contents($root . '/Makefile');
 preset_check('Makefile 提供 security-preset 一键入口',
 	strpos($mk, 'security-preset:') !== false);
