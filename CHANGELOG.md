@@ -196,7 +196,8 @@
     （正则以 `\x3c`/`\x3e`/`\x2f` 表示保持 Access XML 安全）。
   - Web `sqlPattern()` 新增 `sysobjects`/`all_tables`/`dba_users` 数据字典枚举拦截。
   - 宿主安全体检新增 SSH `X11Forwarding` 风险审计及 `ssh_x11_forwarding` JSON 字段，
-    开启时返回非零退出码。
+    开启时返回非零退出码；回归脚本的 JSON 解析校验改为先忽略风险退出码再校验内容，
+    避免 CI 主机默认 X11 转发告警被误判为 JSON 非法。
   - 预设版本号保持 V1 不变，规则变化由规则指纹自动刷新既有链。
   - 回归：`security_preset_test` 216 PASS、`security_preset_ext_test` 147 PASS、`security-test.sh` 110 PASS。
 - 安全保护：扩展 Java/.NET 反序列化链与原型污染拦截、wp-config/日志目录暴露拦截、四字节 Overlong 路径与挑战页权限头：

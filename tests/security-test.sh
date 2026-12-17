@@ -267,9 +267,12 @@ grep -Fq 'ufw 放行部分端口失败' "$ROOT/lib/security.sh" \
 grep -Fq '未找到优化前参数记录' "$ROOT/lib/bbr.sh" \
   && ok "BBR 无记录回滚不再虚报「已回滚」" || bad "从未优化也报 BBR 已回滚"
 
-# 监控契约：--check --json 必须是合法 JSON
+# 监控契约：--check --json 必须是合法 JSON。
+# --check 在发现 SSH 风险时按契约返回非零退出码，不能把退出码误判为 JSON 非法；
+# 先捕获输出（忽略风险退出码），再单独校验 JSON 可解析性。
 if command -v python3 >/dev/null 2>&1; then
-  if "$ROOT/security.sh" --check --json 2>/dev/null | python3 -m json.tool >/dev/null 2>&1; then
+  json_probe="$("$ROOT/security.sh" --check --json 2>/dev/null || true)"
+  if [[ -n "$json_probe" ]] && printf '%s\n' "$json_probe" | python3 -m json.tool >/dev/null 2>&1; then
     ok "security --check --json 输出可被 JSON 解析"
   else
     bad "security --check --json 输出不是合法 JSON（监控会解析失败）"
