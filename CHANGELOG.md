@@ -185,6 +185,20 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：扩展 WebDAV 危险方法拦截、CDN Host 语法校验、XStream/preg_replace /e 与 SSH X11 转发审计：
+  - Web 与 CDN 危险方法拦截扩展 `COPY`/`MOVE`/`MKACTIVITY`/`CHECKOUT`/`MERGE`，
+    CDN 边缘方法聚合到已有 `trace` 特性，保持 16 项边缘特性计数不变。
+  - CDN 边缘新增 `Host` 主机语法校验链 `secpreset_cdn_poison_host_v1`：缺头放行，
+    仅允许合法主机/IPv6 与端口，拒绝路径、空白、分号与协议拼接污染缓存键/路由；
+    聚合到已有 `xorig` 特性。
+  - Web/CDN `exploitPattern()` 新增 XStream 反序列化标签 `<dynamic-proxy>` 与
+    `<java.util.PriorityQueue ...>`、PHP `preg_replace(.../e...)` 代码执行拦截
+    （正则以 `\x3c`/`\x3e`/`\x2f` 表示保持 Access XML 安全）。
+  - Web `sqlPattern()` 新增 `sysobjects`/`all_tables`/`dba_users` 数据字典枚举拦截。
+  - 宿主安全体检新增 SSH `X11Forwarding` 风险审计及 `ssh_x11_forwarding` JSON 字段，
+    开启时返回非零退出码。
+  - 预设版本号保持 V1 不变，规则变化由规则指纹自动刷新既有链。
+  - 回归：`security_preset_test` 216 PASS、`security_preset_ext_test` 147 PASS、`security-test.sh` 110 PASS。
 - 安全保护：扩展 Java/.NET 反序列化链与原型污染拦截、wp-config/日志目录暴露拦截、四字节 Overlong 路径与挑战页权限头：
   - Web/CDN `exploitPattern()` 新增 CommonsCollections 链类（`BeanComparator`/`LazyMap`/
     `ChainedTransformer`/`InvokerTransformer`）、.NET 反序列化链（`TypeConfuseDelegate`/

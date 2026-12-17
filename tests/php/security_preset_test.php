@@ -336,6 +336,13 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($sqlRe, 'exec sp_executesql Nselect 1') === 1
 		&& preg_match($sqlRe, 'select * from openquery(linked, x)') === 1
 		&& preg_match($sqlRe, 'hello world') === 0);
+	preset_check('SQL 注入正则扩展覆盖 sysobjects/all_tables/dba_users 枚举',
+		is_string($sql)
+		&& preg_match($sqlRe, 'sysobjects') === 1
+		&& preg_match($sqlRe, 'all_tables') === 1
+		&& preg_match($sqlRe, 'dba_users') === 1
+		&& preg_match($sqlRe, 'select * from sysobjects') === 1
+		&& preg_match($sqlRe, 'hello world') === 0);
 	$exploit = $api->exploitPattern();
 	preset_check('漏洞利用载荷正则覆盖 JNDI/混淆/封装器/命令注入/LFI 且 XML 安全',
 		is_string($exploit)
@@ -611,6 +618,12 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exploitRe, '/.kube/config') === 1
 		&& preg_match($exploitRe, '/.docker/config.json') === 1
 		&& preg_match($exploitRe, 'http://metadata.azure.internal/latest') === 1
+		&& preg_match($exploitRe, 'normal-value') === 0);
+	preset_check('漏洞利用正则扩展覆盖 XStream 反序列化标签与 preg_replace /e',
+		is_string($exploit)
+		&& preg_match($exploitRe, '<dynamic-proxy><interface>java.lang.Runnable</interface>') === 1
+		&& preg_match($exploitRe, '<java.util.PriorityQueue serialization="custom">') === 1
+		&& preg_match($exploitRe, "preg_replace('/x/e', \$a, \$b)") === 1
 		&& preg_match($exploitRe, 'normal-value') === 0);
 	preset_check('防 CC 挑战页包含引擎占位符与 HTTP 头',
 		strpos($api->challengeHtml(), 'HTTP/1.1 200 OK') === 0
@@ -1199,6 +1212,16 @@ if (class_exists('SecpresetAPI')) {
 		&& $chains['secpreset_method_mkcol_v1']['models']['acl_meth']['meth'] === 'MKCOL'
 		&& $chains['secpreset_method_lock_v1']['models']['acl_meth']['meth'] === 'LOCK'
 		&& $chains['secpreset_method_unlock_v1']['models']['acl_meth']['meth'] === 'UNLOCK');
+	preset_check('WebDAV 扩展方法 COPY/MOVE/MKACTIVITY/CHECKOUT/MERGE 同样写入 deny 链',
+		isset($chains['secpreset_method_copy_v1'], $chains['secpreset_method_move_v1'],
+			$chains['secpreset_method_mkactivity_v1'], $chains['secpreset_method_checkout_v1'],
+			$chains['secpreset_method_merge_v1'])
+		&& $chains['secpreset_method_copy_v1']['arr']['action'] === 'deny'
+		&& $chains['secpreset_method_copy_v1']['models']['acl_meth']['meth'] === 'COPY'
+		&& $chains['secpreset_method_move_v1']['models']['acl_meth']['meth'] === 'MOVE'
+		&& $chains['secpreset_method_mkactivity_v1']['models']['acl_meth']['meth'] === 'MKACTIVITY'
+		&& $chains['secpreset_method_checkout_v1']['models']['acl_meth']['meth'] === 'CHECKOUT'
+		&& $chains['secpreset_method_merge_v1']['models']['acl_meth']['meth'] === 'MERGE');
 
 	/* 新增：扫描器 User-Agent 拒绝 */
 	$scanChain = isset($chains['secpreset_scanner_v1']) ? $chains['secpreset_scanner_v1'] : null;
@@ -2120,7 +2143,9 @@ preset_check('安全页文案说明 X-Forwarded-Path/X-Real-IP/X-Forwarded-Serve
 	&& strpos($tpl, 'Fastjson @type') !== false
 	&& strpos($tpl, '__proto__') !== false
 	&& strpos($tpl, 'wp-config.php') !== false
-	&& strpos($tpl, 'storage/logs') !== false);
+	&& strpos($tpl, 'storage/logs') !== false
+	&& strpos($tpl, 'COPY/MOVE') !== false
+	&& strpos($tpl, 'dynamic-proxy') !== false);
 $vhostApi = (string) @file_get_contents($web . '/framework/api/vhost.api.php');
 preset_check('建站成功后按预设自动套用（失败不阻断建站）',
 	strpos($vhostApi, "'secpreset', 'applyForNewVhost'") !== false
@@ -2160,6 +2185,9 @@ preset_check('宿主安全体检审计 SSH PermitTunnel/GatewayPorts 转发风�
 	&& strpos($libSecurity, 'gatewayports') !== false
 	&& strpos($libSecurity, 'SSH 允许隧道转发') !== false
 	&& strpos($libSecurity, 'SSH GatewayPorts') !== false);
+preset_check('宿主安全体检审计 SSH X11Forwarding 风险',
+	strpos($libSecurity, 'x11forwarding') !== false
+	&& strpos($libSecurity, 'SSH 开启 X11 转发') !== false);
 $mk = (string) @file_get_contents($root . '/Makefile');
 preset_check('Makefile 提供 security-preset 一键入口',
 	strpos($mk, 'security-preset:') !== false);

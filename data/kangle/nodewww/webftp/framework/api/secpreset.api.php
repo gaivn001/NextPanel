@@ -133,7 +133,7 @@ class SecpresetAPI extends API
 				'sensitive' => array('vcs', 'env', 'backup'),
 				'ip_rate' => array('request' => 600, 'second' => 10),
 				'param_guard' => array('max_count' => 128),
-				'block_methods' => array('TRACE', 'TRACK', 'CONNECT', 'PROPFIND', 'PROPPATCH', 'MKCOL', 'LOCK', 'UNLOCK'),
+				'block_methods' => array('TRACE', 'TRACK', 'CONNECT', 'PROPFIND', 'PROPPATCH', 'MKCOL', 'LOCK', 'UNLOCK', 'COPY', 'MOVE', 'MKACTIVITY', 'CHECKOUT', 'MERGE'),
 				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun|xray|burp|zaproxy|netsparker|appscan|dirsearch|wfuzz|subfinder|amass|shodan|censys|zoomeye|httrack|katana|httpx|naabu|dnsx|gau|waybackurls|assetfinder|shuffledns|theharvester|metasploit',
 			),
 			self::MODE_BALANCED => array(
@@ -144,7 +144,7 @@ class SecpresetAPI extends API
 				'sensitive' => array('vcs', 'env'),
 				'ip_rate' => array('request' => 1200, 'second' => 10),
 				'param_guard' => array('max_count' => 256),
-				'block_methods' => array('TRACE', 'TRACK', 'CONNECT', 'PROPFIND', 'PROPPATCH', 'MKCOL', 'LOCK', 'UNLOCK'),
+				'block_methods' => array('TRACE', 'TRACK', 'CONNECT', 'PROPFIND', 'PROPPATCH', 'MKCOL', 'LOCK', 'UNLOCK', 'COPY', 'MOVE', 'MKACTIVITY', 'CHECKOUT', 'MERGE'),
 				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun|xray|burp|zaproxy|netsparker|appscan|dirsearch|wfuzz|subfinder|amass|shodan|censys|zoomeye|httrack|katana|httpx|naabu|dnsx|gau|waybackurls|assetfinder|shuffledns|theharvester|metasploit',
 			),
 		);
@@ -222,6 +222,7 @@ class SecpresetAPI extends API
 			'opendatasource',
 			'openquery[[:space:]]*\(',
 			'sp_executesql',
+			'(?:sysobjects|all_tables|dba_users)',
 			'xp_dirtree',
 			'sp_oacreate',
 			'utl_file',
@@ -329,7 +330,9 @@ class SecpresetAPI extends API
 			'(?:TemplatesImpl|JdbcRowSetImpl)',
 			'(?:BeanComparator|LazyMap|ChainedTransformer|InvokerTransformer)',
 			'(?:TypeConfuseDelegate|ObjectStateFormatter|TextFormattingRunProperties)',
+			'\x3cdynamic-proxy\x3e|\x3cjava\.util\.PriorityQueue[^\x3e]{0,80}\x3e',
 			'(?:__proto__|constructor[^a-z0-9]{0,4}prototype)',
+			'preg_replace[[:space:]]*\([^)]{0,120}\x2fe[^)]{0,40}\)',
 			'@type[^a-z0-9]{0,6}(?:java\.|com\.sun\.|org\.apache\.)',
 			'proc/1/(?:environ|cmdline|root|fd)',
 			'proc/self/(?:mountinfo|cgroup)',
@@ -1647,7 +1650,7 @@ class SecpresetAPI extends API
 				foreach ($methods as $meth) {
 					$meth = strtoupper(trim(strval($meth)));
 
-					if (!in_array($meth, array('TRACE', 'TRACK', 'CONNECT', 'PROPFIND', 'PROPPATCH', 'MKCOL', 'LOCK', 'UNLOCK'), true)) {
+					if (!in_array($meth, array('TRACE', 'TRACK', 'CONNECT', 'PROPFIND', 'PROPPATCH', 'MKCOL', 'LOCK', 'UNLOCK', 'COPY', 'MOVE', 'MKACTIVITY', 'CHECKOUT', 'MERGE'), true)) {
 						continue;
 					}
 

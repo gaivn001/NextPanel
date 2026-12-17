@@ -164,6 +164,10 @@ has lib/security.sh 'gatewayports' \
   && ok "安全体检审计 SSH GatewayPorts 风险" || bad "未审计 SSH GatewayPorts"
 has lib/security.sh 'SSH GatewayPorts' \
   && ok "GatewayPorts 暴露转发端口风险有明确告警" || bad "GatewayPorts 风险告警缺失"
+has lib/security.sh 'x11forwarding' \
+  && ok "安全体检审计 SSH X11Forwarding 风险" || bad "未审计 SSH X11Forwarding"
+has lib/security.sh 'SSH 开启 X11 转发' \
+  && ok "X11 转发风险有明确告警" || bad "X11 转发风险告警缺失"
 
 # ── status 只读 & JSON 结构 ───────────────────────────────
 out="$("$ROOT/security.sh" --check --json 2>/dev/null)"
@@ -177,7 +181,7 @@ if command -v python3 >/dev/null 2>&1; then
   if python3 - "$out" <<'PY'
 import json, sys
 d = json.loads(sys.argv[1])
-for k in ("env", "strict", "bbr_supported", "cc", "qdisc", "kernel", "sysctl_baseline", "fail2ban", "firewall", "warnings", "ssh_empty_passwords", "ssh_user_env", "ssh_permit_tunnel", "ssh_gateway_ports"):
+for k in ("env", "strict", "bbr_supported", "cc", "qdisc", "kernel", "sysctl_baseline", "fail2ban", "firewall", "warnings", "ssh_empty_passwords", "ssh_user_env", "ssh_permit_tunnel", "ssh_gateway_ports", "ssh_x11_forwarding"):
     assert k in d, k
 assert isinstance(d["warnings"], list)
 assert isinstance(d["strict"], bool)

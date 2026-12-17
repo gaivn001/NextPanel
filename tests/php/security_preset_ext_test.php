@@ -429,6 +429,15 @@ ext_check('CDN 边缘防护拒绝 WebDAV 方法 PROPFIND/PROPPATCH/MKCOL/LOCK/UN
 	&& $edgeChains['secpreset_cdn_method_mkcol_v1']['models']['acl_meth']['meth'] === 'MKCOL'
 	&& $edgeChains['secpreset_cdn_method_lock_v1']['models']['acl_meth']['meth'] === 'LOCK'
 	&& $edgeChains['secpreset_cdn_method_unlock_v1']['models']['acl_meth']['meth'] === 'UNLOCK');
+	ext_check('CDN 边缘拒绝 WebDAV 扩展方法 COPY/MOVE/MKACTIVITY/CHECKOUT/MERGE',
+		isset($edgeChains['secpreset_cdn_method_copy_v1'], $edgeChains['secpreset_cdn_method_move_v1'],
+			$edgeChains['secpreset_cdn_method_mkactivity_v1'], $edgeChains['secpreset_cdn_method_checkout_v1'],
+			$edgeChains['secpreset_cdn_method_merge_v1'])
+		&& $edgeChains['secpreset_cdn_method_copy_v1']['models']['acl_meth']['meth'] === 'COPY'
+		&& $edgeChains['secpreset_cdn_method_move_v1']['models']['acl_meth']['meth'] === 'MOVE'
+		&& $edgeChains['secpreset_cdn_method_mkactivity_v1']['models']['acl_meth']['meth'] === 'MKACTIVITY'
+		&& $edgeChains['secpreset_cdn_method_checkout_v1']['models']['acl_meth']['meth'] === 'CHECKOUT'
+		&& $edgeChains['secpreset_cdn_method_merge_v1']['models']['acl_meth']['meth'] === 'MERGE');
 	ext_check('CDN 边缘防护拒绝扫描器 UA、敏感路径与编码路径穿越污染',
 		isset($edgeChains['secpreset_cdn_scanner_v1'], $edgeChains['secpreset_cdn_paths_v1'])
 		&& strpos($edgeChains['secpreset_cdn_scanner_v1']['models']['acl_header']['val'], 'sqlmap') !== false
@@ -704,6 +713,26 @@ ext_check('CDN 边缘校验 X-Forwarded-Proto 非法协议值并聚合到已有�
 		&& preg_match($cdnFwdRe, 'for=192.0.2.43 <script>') === 0
 		&& preg_match($cdnFwdRe, 'for=1.2.3.4/path') === 0
 		&& preg_match($cdnFwdRe, 'for=1.2.3.4;eval{') === 0);
+	$cdnHost = isset($edgeChains['secpreset_cdn_poison_host_v1']) ? $edgeChains['secpreset_cdn_poison_host_v1'] : null;
+	$cdnHostRe = is_array($cdnHost) && isset($cdnHost['models']['acl_header#allow']['val'])
+		? '~' . $cdnHost['models']['acl_header#allow']['val'] . '~' : '';
+	ext_check('CDN 边缘校验 Host 主机语法防缓存投毒（缺头放行）',
+		is_array($cdnHost) && $cdnHost['table'] === '!sec_cdn_edge'
+		&& $cdnHost['arr']['action'] === 'deny'
+		&& isset($cdnHost['models']['acl_header#present'], $cdnHost['models']['acl_header#allow'])
+		&& $cdnHost['models']['acl_header#present']['header'] === 'Host'
+		&& $cdnHost['models']['acl_header#present']['val'] === '.*'
+		&& $cdnHost['models']['acl_header#allow']['header'] === 'Host'
+		&& intval($cdnHost['models']['acl_header#allow']['revers']) === 1
+		&& $cdnHostRe !== ''
+		&& preg_match($cdnHostRe, 'example.com') === 1
+		&& preg_match($cdnHostRe, 'example.com:8443') === 1
+		&& preg_match($cdnHostRe, '[2001:db8::1]:443') === 1
+		&& preg_match($cdnHostRe, '127.0.0.1') === 1
+		&& preg_match($cdnHostRe, 'example.com/path') === 0
+		&& preg_match($cdnHostRe, 'example.com evil') === 0
+		&& preg_match($cdnHostRe, 'example.com;x') === 0
+		&& preg_match($cdnHostRe, '//evil.com') === 0);
 	$cdnPaths = isset($edgeChains['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'])
 		? $edgeChains['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'] : '';
 	$cdnPathsRe = $cdnPaths !== '' ? '~' . $cdnPaths . '~i' : '';
@@ -1195,6 +1224,12 @@ ext_check('CDN 漏洞利用规则同步覆盖 Java/.NET 反序列化链、原型
 	&& preg_match($cdnExploitRe, '/.docker/config.json') === 1
 	&& preg_match($cdnExploitRe, 'http://metadata.azure.internal/latest') === 1
 	&& preg_match($cdnExploitRe, 'normal-value') === 0);
+ext_check('CDN 漏洞利用规则同步覆盖 XStream 反序列化标签与 preg_replace /e',
+	$cdnExploitVal !== ''
+	&& preg_match($cdnExploitRe, '<dynamic-proxy><interface>java.lang.Runnable</interface>') === 1
+	&& preg_match($cdnExploitRe, '<java.util.PriorityQueue serialization="custom">') === 1
+	&& preg_match($cdnExploitRe, "preg_replace('/x/e', \$a, \$b)") === 1
+	&& preg_match($cdnExploitRe, 'normal-value') === 0);
 	$respMount = null;
 	$respTable = false;
 	foreach ($GLOBALS['ext_edge_calls'] as $call) {
@@ -1519,7 +1554,9 @@ ext_check('安全页文案说明 X-Forwarded-Path/X-Real-IP/X-Forwarded-Server �
 	&& strpos($tpl, 'Fastjson @type') !== false
 	&& strpos($tpl, '__proto__') !== false
 	&& strpos($tpl, 'wp-config.php') !== false
-	&& strpos($tpl, 'storage/logs') !== false);
+	&& strpos($tpl, 'storage/logs') !== false
+	&& strpos($tpl, 'COPY/MOVE') !== false
+	&& strpos($tpl, 'dynamic-proxy') !== false);
 $bindApi = (string) @file_get_contents($web . '/framework/api/bind.api.php');
 ext_check('BIND 生成器接入预设渲染与在线应用（含校验/重载）',
 	strpos($bindApi, 'public function renderNamedConf') !== false
